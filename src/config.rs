@@ -1,0 +1,277 @@
+//! User configuration, read from `$XDG_CONFIG_HOME/rashell/config.toml`.
+//!
+//! Every field has a default, so the file is optional and may only contain
+//! the values that differ. See `config.example.toml` for all options.
+
+use std::path::PathBuf;
+
+use ratatui::style::Color;
+use serde::{Deserialize, Deserializer};
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
+pub struct Config {
+    /// Path to a monospace font, the system monospace font when unset.
+    pub font: Option<PathBuf>,
+    pub font_size: f32,
+    pub renderer: Renderer,
+    pub icons: IconSet,
+    pub theme: Theme,
+    pub bar: BarConfig,
+    pub notifications: NotificationConfig,
+    pub launcher: LauncherConfig,
+    pub wallpaper: WallpaperConfig,
+    pub lock: LockConfig,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            font: None,
+            font_size: 16.0,
+            renderer: Renderer::Cpu,
+            icons: IconSet::Unicode,
+            theme: Theme::default(),
+            bar: BarConfig::default(),
+            notifications: NotificationConfig::default(),
+            launcher: LauncherConfig::default(),
+            wallpaper: WallpaperConfig::default(),
+            lock: LockConfig::default(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Renderer {
+    Cpu,
+    Wgpu,
+}
+
+/// Glyphs used for the bar icons. `nerd` needs a Nerd Font, `unicode` works
+/// with any font covering basic symbols and `ascii` with every font.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum IconSet {
+    Ascii,
+    Unicode,
+    Nerd,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Position {
+    Top,
+    Bottom,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
+pub struct BarConfig {
+    pub position: Position,
+    /// Font size of the bar, defaults to the global `font_size`.
+    pub font_size: Option<f32>,
+    pub bg_alpha: f32,
+    pub left: Vec<String>,
+    pub center: Vec<String>,
+    pub right: Vec<String>,
+    /// strftime format of the clock.
+    pub clock_format: String,
+    /// Maximum width of the focused window title, in cells.
+    pub title_width: u16,
+    /// Popups close when the pointer stays outside of them for this long,
+    /// 0 keeps them open until Esc or another click on the module.
+    pub popup_autoclose_ms: u64,
+}
+
+impl Default for BarConfig {
+    fn default() -> Self {
+        let strings = |list: &[&str]| list.iter().map(|s| s.to_string()).collect();
+        Self {
+            position: Position::Top,
+            font_size: None,
+            bg_alpha: 0.92,
+            left: strings(&["launcher", "workspaces", "windows"]),
+            center: strings(&["clock"]),
+            right: strings(&[
+                "player",
+                "clipboard",
+                "bluetooth",
+                "network",
+                "volume",
+                "notifications",
+                "power",
+            ]),
+            clock_format: "%a %d %b  %H:%M".into(),
+            title_width: 40,
+            popup_autoclose_ms: 1500,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
+pub struct NotificationConfig {
+    /// Timeout used when the application does not ask for one.
+    pub timeout_ms: u64,
+    pub max_visible: usize,
+    /// Width of the popups in pixels.
+    pub width: u32,
+    pub bg_alpha: f32,
+    pub history_size: usize,
+}
+
+impl Default for NotificationConfig {
+    fn default() -> Self {
+        Self { timeout_ms: 6000, max_visible: 4, width: 420, bg_alpha: 0.95, history_size: 100 }
+    }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
+pub struct LauncherConfig {
+    pub width: u32,
+    pub height: u32,
+    pub bg_alpha: f32,
+    /// Terminal emulator used for `Terminal=true` applications.
+    pub terminal: String,
+}
+
+impl Default for LauncherConfig {
+    fn default() -> Self {
+        Self { width: 640, height: 420, bg_alpha: 0.95, terminal: "alacritty".into() }
+    }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
+pub struct WallpaperConfig {
+    /// Wallpaper shown when none was picked with `rashell wallpaper set`.
+    pub name: String,
+    pub fps: u32,
+    /// Font size of the wallpaper, defaults to the global `font_size`.
+    pub font_size: Option<f32>,
+}
+
+impl Default for WallpaperConfig {
+    fn default() -> Self {
+        Self { name: "matrix".into(), fps: 15, font_size: None }
+    }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
+pub struct LockConfig {
+    /// Font size of the lock screen, defaults to the global `font_size`.
+    pub font_size: Option<f32>,
+}
+
+impl Default for LockConfig {
+    fn default() -> Self {
+        Self { font_size: Some(20.0) }
+    }
+}
+
+/// Colors of every component. Values are `#rrggbb` hex strings in the file.
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(default)]
+pub struct Theme {
+    #[serde(deserialize_with = "hex")] pub bg: Color,
+    #[serde(deserialize_with = "hex")] pub surface: Color,
+    #[serde(deserialize_with = "hex")] pub fg: Color,
+    #[serde(deserialize_with = "hex")] pub dim: Color,
+    #[serde(deserialize_with = "hex")] pub border: Color,
+    #[serde(deserialize_with = "hex")] pub accent: Color,
+    #[serde(deserialize_with = "hex")] pub red: Color,
+    #[serde(deserialize_with = "hex")] pub green: Color,
+    #[serde(deserialize_with = "hex")] pub yellow: Color,
+    #[serde(deserialize_with = "hex")] pub blue: Color,
+    #[serde(deserialize_with = "hex")] pub magenta: Color,
+    #[serde(deserialize_with = "hex")] pub cyan: Color,
+}
+
+impl Default for Theme {
+    /// Gruvbox dark.
+    fn default() -> Self {
+        Self {
+            bg: Color::Rgb(0x1d, 0x20, 0x21),
+            surface: Color::Rgb(0x32, 0x30, 0x2f),
+            fg: Color::Rgb(0xeb, 0xdb, 0xb2),
+            dim: Color::Rgb(0x92, 0x83, 0x74),
+            border: Color::Rgb(0x50, 0x49, 0x45),
+            accent: Color::Rgb(0xfe, 0x80, 0x19),
+            red: Color::Rgb(0xfb, 0x49, 0x34),
+            green: Color::Rgb(0xb8, 0xbb, 0x26),
+            yellow: Color::Rgb(0xfa, 0xbd, 0x2f),
+            blue: Color::Rgb(0x83, 0xa5, 0x98),
+            magenta: Color::Rgb(0xd3, 0x86, 0x9b),
+            cyan: Color::Rgb(0x8e, 0xc0, 0x7c),
+        }
+    }
+}
+
+pub fn parse_hex(value: &str) -> Option<Color> {
+    let hex = value.strip_prefix('#').unwrap_or(value);
+    if hex.len() != 6 {
+        return None;
+    }
+    let channel = |i: usize| u8::from_str_radix(&hex[i..i + 2], 16).ok();
+    Some(Color::Rgb(channel(0)?, channel(2)?, channel(4)?))
+}
+
+fn hex<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Color, D::Error> {
+    let value = String::deserialize(deserializer)?;
+    parse_hex(&value).ok_or_else(|| serde::de::Error::custom(format!("invalid color `{value}`, expected #rrggbb")))
+}
+
+impl Config {
+    /// Loads the first configuration file found in the user config
+    /// directory, then in `$XDG_CONFIG_DIRS` (`/etc/xdg`), where the NixOS
+    /// module puts it. A missing file gives the defaults, an invalid one is
+    /// reported and the defaults are used instead.
+    pub fn load() -> Self {
+        let system = std::env::var("XDG_CONFIG_DIRS").unwrap_or_else(|_| "/etc/xdg".into());
+        let candidates = std::iter::once(config_dir()).chain(
+            system.split(':').filter(|d| !d.is_empty()).map(|d| PathBuf::from(d).join("rashell")),
+        );
+        for path in candidates.map(|dir| dir.join("config.toml")) {
+            if let Ok(text) = std::fs::read_to_string(&path) {
+                return toml::from_str(&text).unwrap_or_else(|e| {
+                    eprintln!("rashell: invalid {}: {e}", path.display());
+                    Self::default()
+                });
+            }
+        }
+        Self::default()
+    }
+
+    pub fn bar_font_size(&self) -> f32 {
+        self.bar.font_size.unwrap_or(self.font_size)
+    }
+}
+
+fn xdg_dir(var: &str, fallback: &str) -> PathBuf {
+    std::env::var_os(var)
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .unwrap_or_else(|| home().join(fallback))
+}
+
+pub fn home() -> PathBuf {
+    std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/"))
+}
+
+pub fn config_dir() -> PathBuf {
+    xdg_dir("XDG_CONFIG_HOME", ".config").join("rashell")
+}
+
+/// Directory for persistent state (clipboard history, launcher usage, ...).
+pub fn state_dir() -> PathBuf {
+    let dir = xdg_dir("XDG_STATE_HOME", ".local/state").join("rashell");
+    let _ = std::fs::create_dir_all(&dir);
+    dir
+}
+
+pub fn runtime_dir() -> PathBuf {
+    std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).unwrap_or_else(std::env::temp_dir)
+}

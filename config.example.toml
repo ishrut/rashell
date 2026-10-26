@@ -1,0 +1,53 @@
+# rashell configuration: copy to ~/.config/rashell/config.toml
+# Every value is optional, these are the defaults.
+
+# font = "/path/to/SomeMono.ttf"   # defaults to the system monospace font
+font_size = 16.0
+renderer = "cpu"                   # "cpu" or "wgpu" (falls back to cpu)
+icons = "unicode"                  # "ascii", "unicode" or "nerd" (needs a Nerd Font)
+
+[theme]                            # gruvbox dark
+bg = "#1d2021"
+surface = "#32302f"
+fg = "#ebdbb2"
+dim = "#928374"
+border = "#504945"
+accent = "#fe8019"
+red = "#fb4934"
+green = "#b8bb26"
+yellow = "#fabd2f"
+blue = "#83a598"
+magenta = "#d3869b"
+cyan = "#8ec07c"
+
+[bar]
+position = "top"                   # "top" or "bottom"
+# font_size = 16.0
+bg_alpha = 0.92
+left = ["launcher", "workspaces", "windows"]
+center = ["clock"]
+right = ["player", "clipboard", "bluetooth", "network", "volume", "notifications", "power"]
+clock_format = "%a %d %b  %H:%M"
+title_width = 40
+popup_autoclose_ms = 1500          # 0 keeps popups open until Esc
+
+[notifications]
+timeout_ms = 6000
+max_visible = 4
+width = 420
+bg_alpha = 0.95
+history_size = 100
+
+[launcher]
+width = 640
+height = 420
+bg_alpha = 0.95
+terminal = "alacritty"             # for Terminal=true applications
+
+[wallpaper]
+name = "matrix"                    # see `rashell wallpaper list`
+fps = 15
+# font_size = 16.0
+
+[lock]
+font_size = 20.0

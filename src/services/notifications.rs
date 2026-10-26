@@ -1,0 +1,75 @@
+//! Client side of the notification center: reads the history kept by
+//! `rashell notifyd` through its `dev.rashell.Notifications` interface.
+
+use std::time::Duration;
+
+use zbus::blocking::{Connection, Proxy};
+
+use super::{Kick, Shared};
+
+pub const BUS: &str = "org.freedesktop.Notifications";
+pub const PATH: &str = "/org/freedesktop/Notifications";
+pub const CENTER: &str = "dev.rashell.Notifications";
+
+/// `(id, app, summary, body, unix time, urgency)`
+pub type Wire = (u32, String, String, String, i64, u8);
+
+#[derive(Debug, Clone, Default)]
+pub struct Center {
+    /// Whether `rashell notifyd` is running.
+    pub available: bool,
+    pub dnd: bool,
+    pub history: Vec<Entry>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Entry {
+    pub id: u32,
+    pub app: String,
+    pub summary: String,
+    pub body: String,
+    pub time: i64,
+    pub urgency: u8,
+}
+
+pub fn run(shared: Shared, kick: Kick) {
+    let Ok(conn) = Connection::session() else { return };
+    loop {
+        let center = read(&conn).unwrap_or_default();
+        shared.lock().notifications = center;
+        kick.wait(Duration::from_secs(1));
+    }
+}
+
+fn read(conn: &Connection) -> Option<Center> {
+    let proxy = Proxy::new(conn, BUS, PATH, CENTER).ok()?;
+    let history: Vec<Wire> = proxy.call("History", &()).ok()?;
+    let dnd: bool = proxy.call("Dnd", &()).ok()?;
+    let history = history
+        .into_iter()
+        .map(|(id, app, summary, body, time, urgency)| Entry { id, app, summary, body, time, urgency })
+        .collect();
+    Some(Center { available: true, dnd, history })
+}
+
+fn call<B: serde::Serialize + zbus::zvariant::DynamicType>(method: &str, body: &B) {
+    let result = Connection::session().and_then(|conn| {
+        Proxy::new(&conn, BUS, PATH, CENTER)?.call_method(method, body)?;
+        Ok(())
+    });
+    if let Err(e) = result {
+        eprintln!("rashell: notifications {method} failed: {e}");
+    }
+}
+
+pub fn dismiss(id: u32) {
+    call("Dismiss", &(id,));
+}
+
+pub fn clear() {
+    call("Clear", &());
+}
+
+pub fn set_dnd(dnd: bool) {
+    call("SetDnd", &(dnd,));
+}
