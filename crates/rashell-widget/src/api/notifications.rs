@@ -14,6 +14,8 @@ pub struct Notification {
     pub urgency: u8,
     /// `(key, label)` of its actions.
     pub actions: Vec<(String, String)>,
+    /// Its picture: an icon name or a file path.
+    pub icon: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -32,6 +34,9 @@ pub enum NotificationAction {
     SetDnd(bool),
     /// Do not disturb for that many minutes.
     DndFor(u32),
+    /// Do not disturb until the next `hour:minute` (local time), e.g. 7:00
+    /// for "until morning".
+    DndUntil { hour: u8, minute: u8 },
     Dismiss(u32),
     Clear,
     /// Runs an action of a notification (`default` for a click).

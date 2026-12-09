@@ -1,32 +1,96 @@
 #!/usr/bin/env -S rashell widget run
 //! Notifications: the count, and do not disturb. Right click toggles do
-//! not disturb. Click for the notification center: `j`/`k` or the wheel
-//! move, Enter runs a notification's default action, `x` or a right click
-//! dismisses it, `d` toggles do not disturb, `h` silences for an hour, `c`
-//! clears all.
+//! not disturb. Click for the notification center, grouped by
+//! application:
+//!
+//! - `j`/`k`, the arrows or the wheel move;
+//! - Enter runs a notification's default action, or folds a group;
+//! - Space folds the group under the cursor;
+//! - `x` or Delete dismisses a notification, or a whole group;
+//! - `d` toggles do not disturb, `h` silences for an hour, `m` until
+//!   morning, `c` clears all.
 //!
 //! ```rashell
 //! name = "notifications"
 //! api = 1
 //! surfaces = ["bar", "popup"]
+//! [params]
+//! morning = "07:00"   # when "until morning" ends
 //! ```
 
-use rashell_widget::api::notifications::{NotificationAction, Notifications};
+use std::collections::HashSet;
+
+use rashell_widget::api::notifications::{Notification, NotificationAction, Notifications};
 use rashell_widget::prelude::*;
 use rashell_widget::ui::ellipsize;
 
 const DND: u64 = u64::MAX;
 const HOUR: u64 = u64::MAX - 1;
 const CLEAR: u64 = u64::MAX - 2;
-/// Hits of entries are `id`, their dismiss buttons `id | DISMISS`.
+const MORNING: u64 = u64::MAX - 3;
+/// Hits of notifications are their id, their dismiss buttons `id | DISMISS`,
+/// group headers `index | GROUP`.
 const DISMISS: u64 = 1 << 40;
-/// Rows used by one entry: header, summary, body, spacing.
-const ENTRY_ROWS: u16 = 4;
+const GROUP: u64 = 1 << 41;
+/// Rows of a notification: summary, body, spacing.
+const NOTE_ROWS: u16 = 3;
+
+#[derive(Deserialize)]
+#[serde(default)]
+struct Params {
+    morning: String,
+}
+
+impl Default for Params {
+    fn default() -> Self {
+        Self { morning: "07:00".into() }
+    }
+}
+
+/// A row of the center.
+#[derive(Debug, Clone, PartialEq)]
+enum Row {
+    /// An application's header: its name, how many, folded.
+    Group { app: String, count: usize, folded: bool },
+    Note(Notification),
+}
+
+impl Row {
+    fn height(&self) -> u16 {
+        match self {
+            Row::Group { .. } => 1,
+            Row::Note(_) => NOTE_ROWS,
+        }
+    }
+}
+
+/// The rows: applications in the order of their latest notification.
+fn rows(history: &[Notification], folded: &HashSet<String>) -> Vec<Row> {
+    let mut apps: Vec<&str> = Vec::new();
+    for n in history {
+        if !apps.contains(&n.app.as_str()) {
+            apps.push(&n.app);
+        }
+    }
+    let mut rows = Vec::new();
+    for app in apps {
+        let notes: Vec<&Notification> = history.iter().filter(|n| n.app == app).collect();
+        let is_folded = folded.contains(app);
+        rows.push(Row::Group { app: app.to_string(), count: notes.len(), folded: is_folded });
+        if !is_folded {
+            rows.extend(notes.into_iter().map(|n| Row::Note(n.clone())));
+        }
+    }
+    rows
+}
 
 #[derive(Default)]
 struct Center {
+    params: Params,
     selected: usize,
+    /// First row shown.
     offset: usize,
+    folded: HashSet<String>,
 }
 
 fn age(time: i64, now: i64) -> String {
@@ -43,6 +107,11 @@ fn now() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
 }
 
+/// The picture of a notification.
+fn source(icon: &str) -> ImageSource {
+    if icon.starts_with('/') { ImageSource::File(icon.to_string()) } else { ImageSource::Icon(icon.to_string()) }
+}
+
 impl Center {
     fn label(ctx: &Ctx<Self>) -> (String, Color) {
         let theme = ctx.theme();
@@ -57,8 +126,49 @@ impl Center {
         }
     }
 
-    fn selected_id(&self, ctx: &Ctx<Self>) -> Option<u32> {
-        ctx.state::<Notifications>()?.history.get(self.selected).map(|n| n.id)
+    fn rows(&self, ctx: &Ctx<Self>) -> Vec<Row> {
+        ctx.state::<Notifications>().map(|n| rows(&n.history, &self.folded)).unwrap_or_default()
+    }
+
+    fn fold(&mut self, app: &str) {
+        if !self.folded.remove(app) {
+            self.folded.insert(app.to_string());
+        }
+    }
+
+    fn morning(&self) -> NotificationAction {
+        let (hour, minute) = self.params.morning.split_once(':').and_then(|(h, m)| Some((h.parse().ok()?, m.parse().ok()?))).unwrap_or((7, 0));
+        NotificationAction::DndUntil { hour, minute }
+    }
+
+    /// Enter, or a click, on a row.
+    fn open(&mut self, ctx: &mut Ctx<Self>, row: Option<Row>) {
+        match row {
+            Some(Row::Group { app, .. }) => self.fold(&app),
+            Some(Row::Note(n)) => ctx.act_or_log(NotificationAction::Invoke(n.id, "default".into())),
+            None => {}
+        }
+    }
+
+    /// Dismisses a notification, or a whole group.
+    fn dismiss(&mut self, ctx: &mut Ctx<Self>, row: Option<Row>) {
+        match row {
+            Some(Row::Group { app, .. }) => {
+                let ids: Vec<u32> = ctx.state::<Notifications>().map(|n| n.history.iter().filter(|n| n.app == app).map(|n| n.id).collect()).unwrap_or_default();
+                for id in ids {
+                    ctx.act_or_log(NotificationAction::Dismiss(id));
+                }
+            }
+            Some(Row::Note(n)) => ctx.act_or_log(NotificationAction::Dismiss(n.id)),
+            None => {}
+        }
+    }
+
+    fn load_icons(&self, ctx: &mut Ctx<Self>) {
+        let icons: Vec<String> = ctx.state::<Notifications>().map(|n| n.history.iter().filter_map(|n| n.icon.clone()).collect()).unwrap_or_default();
+        for icon in icons {
+            ctx.load_image(source(&icon));
+        }
     }
 
     fn popup(&mut self, ctx: &Ctx<Self>, buf: &mut Buffer, ui: &mut Ui) {
@@ -73,42 +183,72 @@ impl Center {
         };
         let now = now();
         let dnd = match center.dnd_until.filter(|_| center.dnd) {
-            Some(until) => format!("silent for {}m", ((until - now).max(0) + 59) / 60),
-            None if center.dnd => "do not disturb: on".into(),
-            None => "do not disturb: off".into(),
+            Some(until) => {
+                let left = (until - now).max(0);
+                if left > 3600 { format!("silent for {}h", (left + 1799) / 3600) } else { format!("silent for {}m", (left + 59) / 60) }
+            }
+            None if center.dnd => "silent".into(),
+            None => "not silent".into(),
         };
         let mut x = ui.button(buf, 0, 0, &dnd, DND, center.dnd) + 1;
-        x += ui.button(buf, x, 0, "1h", HOUR, false);
-        let _ = x;
+        x += ui.button(buf, x, 0, "1h", HOUR, false) + 1;
+        ui.button(buf, x, 0, "until morning", MORNING, false);
         if !center.history.is_empty() {
             ui.button(buf, area.width.saturating_sub(11), 0, "clear all", CLEAR, false);
         }
-        let visible = (area.height.saturating_sub(2) / ENTRY_ROWS).max(1) as usize;
-        self.selected = self.selected.min(center.history.len().saturating_sub(1));
-        rashell_widget::ui::scroll_offset(&mut self.offset, self.selected, visible);
+
+        let rows = rows(&center.history, &self.folded);
+        self.selected = self.selected.min(rows.len().saturating_sub(1));
+        // rows above the selection scroll out of view
+        let room = area.height.saturating_sub(2);
+        if self.selected < self.offset {
+            self.offset = self.selected;
+        }
+        while self.offset < self.selected && rows[self.offset..=self.selected].iter().map(Row::height).sum::<u16>() > room {
+            self.offset += 1;
+        }
         let w = area.width as usize;
-        for (row, (i, entry)) in center.history.iter().enumerate().skip(self.offset).take(visible).enumerate() {
-            let y = 2 + row as u16 * ENTRY_ROWS;
+        let mut y = 2;
+        for (i, row) in rows.iter().enumerate().skip(self.offset) {
             if y >= area.height {
                 break;
             }
-            let color = if entry.urgency >= 2 { theme.red } else { theme.accent };
-            let when = age(entry.time, now);
-            let header = Line::from(vec![Span::styled(ellipsize(&entry.app, w.saturating_sub(when.len() + 5)), Style::new().fg(color)), ui.dim(format!(" · {when}"))]);
-            let rect = Rect::new(0, y, area.width.saturating_sub(3), 3.min(area.height - y));
-            let body = entry.body.split_whitespace().collect::<Vec<_>>().join(" ");
-            if i == self.selected {
-                buf.set_style(rect, theme.hover());
+            let selected = i == self.selected;
+            match row {
+                Row::Group { app, count, folded } => {
+                    let arrow = if *folded { "▸" } else { "▾" };
+                    let line = Line::from(vec![Span::styled(format!("{arrow} {app}"), Style::new().fg(theme.accent).add_modifier(Modifier::BOLD)), ui.dim(format!("  {count}"))]);
+                    ui.row(buf, Rect::new(0, y, area.width.saturating_sub(3), 1), line, i as u64 | GROUP, selected);
+                    ui.button(buf, area.width.saturating_sub(3), y, "×", i as u64 | GROUP | DISMISS, false);
+                }
+                Row::Note(n) => {
+                    let rect = Rect::new(0, y, area.width.saturating_sub(3), 2.min(area.height - y));
+                    if selected {
+                        buf.set_style(rect, theme.hover());
+                    }
+                    // the picture, when there is one
+                    let picture = n.icon.as_ref().and_then(|i| ctx.images_for_source(&source(i))).filter(|id| ctx.image_ready(*id) == Some(true));
+                    let text_x = match picture {
+                        Some(id) => {
+                            ui.image(buf, Rect::new(2, y, 4, 2).intersection(area), id);
+                            7
+                        }
+                        None => 2,
+                    };
+                    let text_w = w.saturating_sub(text_x as usize + 3);
+                    let when = age(n.time, now);
+                    let color = if n.urgency >= 2 { theme.red } else { theme.fg };
+                    let summary = ellipsize(&n.summary, text_w.saturating_sub(when.len() + 2));
+                    buf.set_line(text_x, y, &Line::from(vec![Span::styled(summary, Style::new().fg(color).add_modifier(Modifier::BOLD)), ui.dim(format!("  {when}"))]), text_w as u16);
+                    ui.button(buf, area.width.saturating_sub(3), y, "×", u64::from(n.id) | DISMISS, false);
+                    if y + 1 < area.height {
+                        let body = n.body.split_whitespace().collect::<Vec<_>>().join(" ");
+                        buf.set_stringn(text_x, y + 1, ellipsize(&body, text_w), text_w, theme.dimmed());
+                    }
+                    ui.hit(rect, u64::from(n.id));
+                }
             }
-            buf.set_line(0, y, &header, area.width);
-            ui.button(buf, area.width.saturating_sub(3), y, "×", u64::from(entry.id) | DISMISS, false);
-            if y + 1 < area.height {
-                buf.set_stringn(0, y + 1, ellipsize(&entry.summary, w), w, theme.text().add_modifier(Modifier::BOLD));
-            }
-            if y + 2 < area.height {
-                buf.set_stringn(0, y + 2, ellipsize(&body, w), w, theme.dimmed());
-            }
-            ui.hit(rect, u64::from(entry.id));
+            y += row.height();
         }
         if center.history.is_empty() && area.height > 2 {
             buf.set_stringn(0, 2, "no notifications", w, theme.dimmed());
@@ -121,23 +261,38 @@ impl RashellWidget for Center {
 
     fn new(ctx: &mut Ctx<Self>) -> Self {
         ctx.subscribe::<Notifications>();
-        Center::default()
+        Center { params: ctx.params().unwrap_or_default(), ..Center::default() }
     }
 
     fn update(&mut self, ctx: &mut Ctx<Self>, event: Event<()>) -> Redraw {
         let popup = |ctx: &Ctx<Self>, surface: SurfaceId| ctx.surface(surface).is_some_and(SurfaceInfo::is_popup);
         let dnd = ctx.state::<Notifications>().is_some_and(|n| n.dnd);
         match event {
-            Event::State(_) | Event::Theme | Event::Timer(_) => Redraw::Yes,
+            Event::State(_) => {
+                self.load_icons(ctx);
+                Redraw::Yes
+            }
+            Event::Theme | Event::Timer(_) | Event::ImageLoaded { .. } => Redraw::Yes,
+            Event::Params => {
+                self.params = ctx.params().unwrap_or_default();
+                Redraw::No
+            }
             Event::SurfaceOpened(id) if popup(ctx, id) => {
                 self.selected = 0;
+                self.offset = 0;
                 Redraw::Yes
             }
             Event::Click { surface, hit: Some(hit), button, .. } if popup(ctx, surface) => {
+                let rows = self.rows(ctx);
                 match hit {
                     DND => ctx.act_or_log(NotificationAction::SetDnd(!dnd)),
                     HOUR => ctx.act_or_log(NotificationAction::DndFor(60)),
+                    MORNING => ctx.act_or_log(self.morning()),
                     CLEAR => ctx.act_or_log(NotificationAction::Clear),
+                    hit if hit & GROUP != 0 => {
+                        let row = rows.get((hit & !(GROUP | DISMISS)) as usize).cloned();
+                        if hit & DISMISS != 0 || button == Button::Right { self.dismiss(ctx, row) } else { self.open(ctx, row) }
+                    }
                     id if id & DISMISS != 0 => ctx.act_or_log(NotificationAction::Dismiss((id & !DISMISS) as u32)),
                     id if button == Button::Left => ctx.act_or_log(NotificationAction::Invoke(id as u32, "default".into())),
                     id => ctx.act_or_log(NotificationAction::Dismiss(id as u32)),
@@ -149,21 +304,30 @@ impl RashellWidget for Center {
                 Redraw::Yes
             }
             Event::Key { key, .. } => {
+                let rows = self.rows(ctx);
+                let current = rows.get(self.selected).cloned();
                 match key.code {
                     KeyCode::Up | KeyCode::Char('k') => self.selected = self.selected.saturating_sub(1),
-                    KeyCode::Down | KeyCode::Char('j') => self.selected += 1,
-                    KeyCode::Enter => {
-                        if let Some(id) = self.selected_id(ctx) {
-                            ctx.act_or_log(NotificationAction::Invoke(id, "default".into()));
+                    KeyCode::Down | KeyCode::Char('j') => self.selected = (self.selected + 1).min(rows.len().saturating_sub(1)),
+                    KeyCode::Home | KeyCode::Char('g') => self.selected = 0,
+                    KeyCode::End | KeyCode::Char('G') => self.selected = rows.len().saturating_sub(1),
+                    KeyCode::Enter => self.open(ctx, current),
+                    KeyCode::Char(' ') => {
+                        // the group of the row under the cursor
+                        let app = match &current {
+                            Some(Row::Group { app, .. }) => Some(app.clone()),
+                            Some(Row::Note(n)) => Some(n.app.clone()),
+                            None => None,
+                        };
+                        if let Some(app) = app {
+                            self.fold(&app);
+                            self.selected = self.rows(ctx).iter().position(|r| matches!(r, Row::Group { app: a, .. } if *a == app)).unwrap_or(0);
                         }
                     }
-                    KeyCode::Char('x') | KeyCode::Delete => {
-                        if let Some(id) = self.selected_id(ctx) {
-                            ctx.act_or_log(NotificationAction::Dismiss(id));
-                        }
-                    }
+                    KeyCode::Char('x') | KeyCode::Delete => self.dismiss(ctx, current),
                     KeyCode::Char('d') => ctx.act_or_log(NotificationAction::SetDnd(!dnd)),
                     KeyCode::Char('h') => ctx.act_or_log(NotificationAction::DndFor(60)),
+                    KeyCode::Char('m') => ctx.act_or_log(self.morning()),
                     KeyCode::Char('c') => ctx.act_or_log(NotificationAction::Clear),
                     _ => return Redraw::No,
                 }
@@ -174,7 +338,7 @@ impl RashellWidget for Center {
                 Redraw::No
             }
             Event::Click { .. } | Event::Activate { .. } => {
-                ctx.toggle_popup(PopupSpec::new("notifications", (54, 22)));
+                ctx.toggle_popup(PopupSpec::new("notifications", (56, 24)));
                 Redraw::No
             }
             _ => Redraw::No,
@@ -205,13 +369,16 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rashell_widget::api::notifications::Notification;
     use rashell_widget::api::StateUpdate;
+    use rashell_widget::proto::Input;
     use rashell_widget::testing::{Harness, text};
 
+    fn note(id: u32, app: &str) -> Notification {
+        Notification { id, app: app.into(), summary: format!("from {app} {id}"), body: "body text".into(), time: now() - 120, urgency: 1, actions: vec![], icon: None }
+    }
+
     fn state() -> StateUpdate {
-        let n = |id, app: &str| Notification { id, app: app.into(), summary: format!("from {app}"), body: "body text".into(), time: now() - 120, urgency: 1, actions: vec![] };
-        StateUpdate::Notifications(Notifications { available: true, dnd: false, dnd_until: None, history: vec![n(2, "mail"), n(1, "chat")] })
+        StateUpdate::Notifications(Notifications { available: true, dnd: false, dnd_until: None, history: vec![note(3, "mail"), note(2, "chat"), note(1, "mail")] })
     }
 
     #[test]
@@ -221,13 +388,32 @@ mod tests {
     }
 
     #[test]
-    fn lists_notifications() {
+    fn groups_by_app() {
+        let history = vec![note(3, "mail"), note(2, "chat"), note(1, "mail")];
+        let shown: Vec<String> = rows(&history, &HashSet::new())
+            .iter()
+            .map(|r| match r {
+                Row::Group { app, count, .. } => format!("{app}:{count}"),
+                Row::Note(n) => n.id.to_string(),
+            })
+            .collect();
+        assert_eq!(shown, ["mail:2", "3", "1", "chat:1", "2"]);
+        let folded = HashSet::from(["mail".to_string()]);
+        assert_eq!(rows(&history, &folded).len(), 3);
+    }
+
+    #[test]
+    fn lists_and_folds_with_keys() {
         let mut h = Harness::<Center>::new("{}");
         h.state(state());
-        assert!(text(&h.render_bar((20, 1)))[0].contains('2'));
-        let popup = h.open(SurfaceKind::Popup { parent: None, output: None }, (54, 22));
+        assert!(text(&h.render_bar((20, 1)))[0].contains('3'));
+        let popup = h.open(SurfaceKind::Popup { parent: None, output: None }, (56, 24));
         let shown = text(&h.render(popup)).join("\n");
-        assert!(shown.contains("mail · 2m ago") && shown.contains("from chat"), "{shown}");
+        assert!(shown.contains("▾ mail") && shown.contains("from chat 2") && shown.contains("2m ago"), "{shown}");
+        // space on the first group folds it
+        h.input(popup, Input::Key(Key::new(KeyCode::Char(' '))));
+        let shown = text(&h.render(popup)).join("\n");
+        assert!(shown.contains("▸ mail") && !shown.contains("from mail 3"), "{shown}");
         assert_eq!(age(100, 100 + 7200), "2h ago");
     }
 }

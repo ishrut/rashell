@@ -234,6 +234,7 @@ fn notifications_state(center: &notifications::Center) -> api::Notifications {
                 time: n.time,
                 urgency: n.urgency,
                 actions: n.actions.clone(),
+                icon: n.icon.clone(),
             })
             .collect(),
     }
@@ -413,6 +414,7 @@ pub fn act(ctx: &ActCtx, action: Action) -> Result<Reply, String> {
             match action {
                 NotificationAction::SetDnd(on) => notifications::set_dnd(on),
                 NotificationAction::DndFor(minutes) => notifications::dnd_for(minutes),
+                NotificationAction::DndUntil { hour, minute } => notifications::dnd_until(u32::from(hour), u32::from(minute)),
                 NotificationAction::Dismiss(id) => notifications::dismiss(id),
                 NotificationAction::Clear => notifications::clear(),
                 NotificationAction::Invoke(id, key) => notifications::invoke(id, &key),

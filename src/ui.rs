@@ -200,39 +200,6 @@ pub fn spawn_detached(program: &str, args: &[&str]) {
     }
 }
 
-/// Word wraps `text` to lines of at most `width` characters.
-pub fn wrap(text: &str, width: usize) -> Vec<String> {
-    let width = width.max(1);
-    let mut lines = Vec::new();
-    for paragraph in text.lines() {
-        let mut line = String::new();
-        for word in paragraph.split_whitespace() {
-            let mut word = word.to_string();
-            // words longer than a line are split
-            while word.chars().count() > width {
-                if !line.is_empty() {
-                    lines.push(std::mem::take(&mut line));
-                }
-                let head: String = word.chars().take(width).collect();
-                word = word.chars().skip(width).collect();
-                lines.push(head);
-            }
-            let len = line.chars().count();
-            if len > 0 && len + 1 + word.chars().count() > width {
-                lines.push(std::mem::take(&mut line));
-            }
-            if !line.is_empty() {
-                line.push(' ');
-            }
-            line.push_str(&word);
-        }
-        lines.push(line);
-    }
-    while lines.last().is_some_and(|l| l.is_empty()) {
-        lines.pop();
-    }
-    lines
-}
 
 /// Keeps `selected` visible in a list of `visible` rows, returns the first row.
 pub fn scroll_offset(offset: &mut usize, selected: usize, visible: usize) -> usize {

@@ -11,8 +11,9 @@ pub const BUS: &str = "org.freedesktop.Notifications";
 pub const PATH: &str = "/org/freedesktop/Notifications";
 pub const CENTER: &str = "dev.rashell.Notifications";
 
-/// `(id, app, summary, body, unix time, urgency, actions)`
-pub type Wire = (u32, String, String, String, i64, u8, Vec<(String, String)>);
+/// `(id, app, summary, body, unix time, urgency, actions, icon)`, the
+/// body without markup and the icon empty when there is none.
+pub type Wire = (u32, String, String, String, i64, u8, Vec<(String, String)>, String);
 
 #[derive(Debug, Clone, Default)]
 pub struct Center {
@@ -32,6 +33,7 @@ pub struct Entry {
     pub time: i64,
     pub urgency: u8,
     pub actions: Vec<(String, String)>,
+    pub icon: Option<String>,
 }
 
 pub fn run(shared: Shared, kick: Kick) {
@@ -50,7 +52,7 @@ fn read(conn: &Connection) -> Option<Center> {
     let until: i64 = proxy.call("DndUntil", &()).unwrap_or(0);
     let history = history
         .into_iter()
-        .map(|(id, app, summary, body, time, urgency, actions)| Entry { id, app, summary, body, time, urgency, actions })
+        .map(|(id, app, summary, body, time, urgency, actions, icon)| Entry { id, app, summary, body, time, urgency, actions, icon: Some(icon).filter(|i| !i.is_empty()) })
         .collect();
     Some(Center { available: true, dnd, dnd_until: (until > 0).then_some(until), history })
 }
@@ -73,6 +75,27 @@ pub fn invoke(id: u32, key: &str) {
 /// Do not disturb for `minutes`.
 pub fn dnd_for(minutes: u32) {
     call("DndFor", &(minutes,));
+}
+
+/// Do not disturb until the next `hour:minute`.
+pub fn dnd_until(hour: u32, minute: u32) {
+    dnd_for(crate::notifyd::minutes_until(hour, minute).max(1));
+}
+
+fn call_returning(method: &str, body: &(impl serde::Serialize + zbus::zvariant::DynamicType)) -> Result<u32, String> {
+    let conn = Connection::session().map_err(|e| e.to_string())?;
+    let proxy = Proxy::new(&conn, BUS, PATH, CENTER).map_err(|e| e.to_string())?;
+    proxy.call(method, body).map_err(|e| format!("the notification daemon is not running ({e})"))
+}
+
+/// Runs an action (`default` when empty) of the latest notification, returns its id.
+pub fn invoke_last(key: &str) -> Result<u32, String> {
+    call_returning("InvokeLast", &(key,))
+}
+
+/// Dismisses the latest notification, returns its id.
+pub fn dismiss_last() -> Result<u32, String> {
+    call_returning("DismissLast", &())
 }
 
 pub fn dismiss(id: u32) {

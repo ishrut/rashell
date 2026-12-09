@@ -89,7 +89,7 @@ command table is `Daemon::handle` plus `COMMANDS` in `src/daemon.rs`.
 | `crates/rashell-widget` | The widget SDK: `RashellWidget`, `Ctx`, `Ui`, the API types (`api/`), the wire protocol (`proto.rs`, postcard frames) and cell diffs (`cells.rs`). The only crate scripts depend on |
 | `crates/rashell-bundled`, `widgets/` | The bundled widget scripts, built as binaries next to `rashell` so they need no compiler |
 | `launcher/` | The launcher window over a `Backend`: the provider widgets of `[launcher] providers` (routed by prefix, merged by score), or stdin lines for `rashell dmenu`. List, grid and spotlight layouts, item action menus, icons decoded on a thread. `edit.rs` is the readline input line. Closes on a flag (daemon) or a pid file (standalone) |
-| `notifyd.rs` | `org.freedesktop.Notifications` server and the toast stack |
+| `notifyd/` | `org.freedesktop.Notifications` server, rules, the saved history and the stack of cards (grouped, with pictures and inline replies). `markup.rs` parses and wraps bodies, `sound.rs` plays the sound theme over PipeWire |
 | `lock.rs` | Lock screen on raclettui's `SessionLock`, and `unix_chkpwd` authentication |
 | `services/` | The state behind the widget API (`Status` behind a mutex, `Kick` to refresh early). Audio is a PipeWire main loop (`pipewire` crate: nodes, device routes, links, default metadata), network NetworkManager and bluetooth BlueZ over D-Bus (scanning while a widget subscribes to the scan topics), player MPRIS, compositor through `compositor::get().follow` |
 | `wallpaper/` | `Scene` trait, scenes, per-output runner with fps cap and pause-while-hidden. `tests::write_png` renders previews with raclettui's offscreen renderer |

@@ -107,6 +107,20 @@ max_visible = 4
 width = 420
 bg_alpha = 0.95
 history_size = 100
+group = true                       # one card per application
+images = true                      # pictures and application icons
+sounds = false                     # sounds of the freedesktop sound theme
+sound_theme = "freedesktop"
+quiet_hours = []                   # silent between two times, e.g. ["22:00", "07:00"]
+persist = true                     # keep the history across restarts
+
+# [[notifications.rules]]          # the first matching rule applies
+# app = "Slack*"                   # `*` matches any text
+# summary = "standup"              # only when the summary contains this
+# mute = false                     # history only: no card, no sound
+# urgency = 0                      # 0 low, 1 normal, 2 critical
+# timeout_ms = 3000
+# sound = false
 
 [launcher]
 width = 640

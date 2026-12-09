@@ -221,12 +221,82 @@ pub struct NotificationConfig {
     pub width: u32,
     pub bg_alpha: f32,
     pub history_size: usize,
+    /// One card per application, showing its latest notification.
+    pub group: bool,
+    /// Pictures sent with notifications, and application icons.
+    pub images: bool,
+    /// Sounds of the freedesktop sound theme.
+    pub sounds: bool,
+    pub sound_theme: String,
+    /// Silent between two times of day, e.g. `["22:00", "07:00"]`.
+    pub quiet_hours: Vec<String>,
+    /// Keeps the history across restarts.
+    pub persist: bool,
+    /// Per-application rules, the first matching one applies.
+    pub rules: Vec<NotificationRule>,
 }
 
 impl Default for NotificationConfig {
     fn default() -> Self {
-        Self { timeout_ms: 6000, max_visible: 4, width: 420, bg_alpha: 0.95, history_size: 100 }
+        Self {
+            timeout_ms: 6000,
+            max_visible: 4,
+            width: 420,
+            bg_alpha: 0.95,
+            history_size: 100,
+            group: true,
+            images: true,
+            sounds: false,
+            sound_theme: "freedesktop".into(),
+            quiet_hours: Vec::new(),
+            persist: true,
+            rules: Vec::new(),
+        }
     }
+}
+
+/// `[[notifications.rules]]`: how notifications of an application are treated.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct NotificationRule {
+    /// The application's name; `*` matches any text, e.g. `"Slack*"`.
+    pub app: String,
+    /// Only when the summary contains this (ignoring case).
+    pub summary: Option<String>,
+    /// Kept in the history without showing or sounding.
+    pub mute: bool,
+    /// 0 low, 1 normal, 2 critical.
+    pub urgency: Option<u8>,
+    pub timeout_ms: Option<u64>,
+    /// Sound or no sound, whatever `sounds` says.
+    pub sound: Option<bool>,
+}
+
+impl NotificationRule {
+    /// Whether the rule applies to a notification.
+    pub fn matches(&self, app: &str, summary: &str) -> bool {
+        glob(&self.app.to_lowercase(), &app.to_lowercase()) && self.summary.as_ref().is_none_or(|s| summary.to_lowercase().contains(&s.to_lowercase()))
+    }
+}
+
+/// Matches `text` against `pattern`, where `*` matches any text.
+pub fn glob(pattern: &str, text: &str) -> bool {
+    let parts: Vec<&str> = pattern.split('*').collect();
+    if parts.len() == 1 {
+        return pattern == text;
+    }
+    let (first, last) = (parts[0], parts[parts.len() - 1]);
+    if !text.starts_with(first) || text.len() < first.len() + last.len() || !text.ends_with(last) {
+        return false;
+    }
+    let mut rest = &text[first.len()..text.len() - last.len()];
+    for part in &parts[1..parts.len() - 1] {
+        match rest.find(part) {
+            Some(i) => rest = &rest[i + part.len()..],
+            None => return false,
+        }
+    }
+    true
 }
 
 #[derive(Debug, Clone, Deserialize)]

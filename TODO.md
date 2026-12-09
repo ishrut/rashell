@@ -157,15 +157,15 @@ and `docs/decisions/0001`–`0003`.
 ## 4. Notifications
 
 - [x] Daemon, action buttons, urgency, DND, history.
-- [ ] Grouping by app (D M).
-- [ ] Rich text / markup and images (D).
-- [ ] Keyboard navigation in the center (D).
-- [ ] Timed DND: for 1 hour, until morning, scheduled (D).
-- [ ] Invoke the default action of the last notification via IPC (D).
-- [ ] Notification sounds / sound theme (D M).
-- [ ] Per-app rules: mute, urgency override (R).
-- [ ] Inline reply (`inline-reply` capability).
-- [ ] Persistence across restarts.
+- [x] Grouping by app (D M).
+- [x] Rich text / markup and images (D).
+- [x] Keyboard navigation in the center (D).
+- [x] Timed DND: for 1 hour, until morning, scheduled (D): `quiet_hours`.
+- [x] Invoke the default action of the last notification via IPC (D): `notifications invoke-last`.
+- [x] Notification sounds / sound theme (D M).
+- [x] Per-app rules: mute, urgency override (R).
+- [x] Inline reply (`inline-reply` capability).
+- [x] Persistence across restarts.
 
 ## 5. OSDs
 

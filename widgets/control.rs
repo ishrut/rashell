@@ -698,7 +698,8 @@ impl ControlCenter {
                 }
             }
             NOTE_CLEAR => ctx.act_or_log(NotificationAction::Clear),
-            DND_FOR => ctx.act_or_log(NotificationAction::DndFor([60, 8 * 60][index.min(1)])),
+            DND_FOR if index == 0 => ctx.act_or_log(NotificationAction::DndFor(60)),
+            DND_FOR => ctx.act_or_log(NotificationAction::DndUntil { hour: 7, minute: 0 }),
             PROFILE => {
                 if let Some(profile) = ctx.state::<Power>().and_then(|p| p.profiles.get(index)).cloned() {
                     ctx.act_or_log(PowerAction::SetProfile(profile));
@@ -1230,7 +1231,7 @@ impl ControlCenter {
         let mut x = 1;
         x += ui.button(buf, x, 2, if notes.dnd { "silent" } else { "not silent" }, id(TOGGLE, 2), notes.dnd) + 1;
         x += ui.button(buf, x, 2, "1 hour", id(DND_FOR, 0), false) + 1;
-        x += ui.button(buf, x, 2, "8 hours", id(DND_FOR, 1), false) + 1;
+        x += ui.button(buf, x, 2, "until morning", id(DND_FOR, 1), false) + 1;
         if !notes.history.is_empty() {
             ui.button(buf, x.max(area.width.saturating_sub(12)), 2, "clear all", id(NOTE_CLEAR, 0), false);
         }

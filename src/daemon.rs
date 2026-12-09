@@ -524,6 +524,24 @@ impl Daemon {
                 crate::services::notifications::clear();
                 Ok(Value::Null)
             }
+            ["notifications", "dnd", "for", minutes] => {
+                let minutes: u32 = minutes.parse().map_err(|_| format!("`{minutes}` isn't a number of minutes"))?;
+                crate::services::notifications::dnd_for(minutes);
+                Ok(true.into())
+            }
+            ["notifications", "dnd", "until", time] => {
+                let (h, m) = time.split_once(':').and_then(|(h, m)| Some((h.parse::<u32>().ok()?, m.parse::<u32>().ok()?))).filter(|(h, m)| *h < 24 && *m < 60).ok_or("the time is HH:MM")?;
+                crate::services::notifications::dnd_until(h, m);
+                Ok(true.into())
+            }
+            ["notifications", "invoke-last", rest @ ..] => {
+                let id = crate::services::notifications::invoke_last(rest.first().copied().unwrap_or(""))?;
+                if id == 0 { Err("no notification".into()) } else { Ok(id.into()) }
+            }
+            ["notifications", "dismiss-last"] => {
+                let id = crate::services::notifications::dismiss_last()?;
+                if id == 0 { Err("no notification".into()) } else { Ok(id.into()) }
+            }
             _ => Err(format!("unknown command `{}`, see `rashell msg help`", args.join(" "))),
         }
     }
@@ -544,6 +562,8 @@ const COMMANDS: &[&str] = &[
     "wallpaper set <name>|next|prev",
     "notifications dnd [on|off|toggle]",
     "notifications clear",
+    "notifications dnd for <minutes> | dnd until <HH:MM>",
+    "notifications invoke-last [action] | dismiss-last",
     "widget list                     running widgets",
     "widget restart <name>",
     "widget log <name>               a widget's output and build errors",

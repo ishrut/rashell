@@ -6,7 +6,8 @@ widgets through [raclettui].
 - **bar**: workspaces, windows, clock with a calendar, media player,
   clipboard history, bluetooth, network, volume, notification center and
   power menu
-- **notification daemon** with action buttons, urgency and do not disturb
+- **notification daemon** with action buttons, markup, pictures, grouping,
+  inline replies, sounds, per-app rules, quiet hours and a saved history
 - **launcher** for desktop applications, with fuzzy search and usage ranking
 - **wallpapers**: 14 built-in ASCII art scenes, most of them animated
 - **lock screen** using `ext-session-lock-v1`, on every output
@@ -131,6 +132,9 @@ rashell msg wallpaper set fire
 rashell msg launcher toggle|open|close
 rashell msg popup volume
 rashell msg notifications dnd toggle
+rashell msg notifications dnd until 07:00      (or: dnd for 30)
+rashell msg notifications invoke-last          run the latest one's default action
+rashell msg notifications dismiss-last
 rashell msg widget list|restart|log <name>
 rashell msg widget send <name> '<json>'
 rashell msg lock
@@ -280,6 +284,23 @@ on_click = "foot -e htop"
 Changed params reach a running widget without restarting it. A changed
 script is rebuilt and restarted. Widgets run as you, with no sandbox: only
 use scripts you trust.
+
+### Notifications
+
+`rashell notifyd` (part of `rashell start`) shows notifications as cards
+in the top right corner, one per application while `group` is on. Bodies
+keep their bold, italic, underline and links; pictures sent with them, or
+the application's icon, show beside the text. A click runs the default
+action, a right click dismisses (a whole group), a middle click dismisses
+everything, and applications that offer it get a reply field.
+
+`sounds = true` plays the freedesktop sound theme (`sound_theme`).
+`quiet_hours = ["22:00", "07:00"]` silences the night.
+`[[notifications.rules]]` mute an application, or change its urgency,
+timeout or sound. The history survives restarts (`persist`).
+
+The `notifications` widget's popup is the notification center: grouped by
+application, with keys for everything (see `rashell widget list`).
 
 ### Control center
 
