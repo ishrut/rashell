@@ -184,6 +184,8 @@ The names in `left`, `center` and `right` are widgets (see
 | brightness | a slider per display | | brightness |
 | keyboard | next layout | previous layout | layouts |
 | power-profile | next profile | | next profile |
+| weather | forecast | | |
+| privacy | who uses the mic, camera or screen | | |
 | window | | | |
 | sysmon | graphs | | |
 | text, spacer | `on_click` | | |
@@ -345,6 +347,7 @@ wallpaper = "fire"   # this wallpaper instead of the selected one, "none" for no
 | power | `systemctl` |
 | battery, power-profile | UPower, power-profiles-daemon over D-Bus |
 | brightness | backlight through logind, `ddcutil` for external monitors |
+| weather | `curl` and open-meteo.com |
 
 Missing services simply hide their widget.
 

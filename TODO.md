@@ -92,9 +92,9 @@ and `docs/decisions/0001`–`0003`.
 - [x] keyboard layout (N M)
 - [x] lock keys: caps/num/scroll (N): in `keyboard`.
 - [x] power profile (power-profiles-daemon) (N D)
-- [ ] privacy indicator: mic, camera, or screen capture in use (N)
-- [ ] system monitor: CPU, RAM, GPU, temperature, network speed (N D)
-- [ ] weather (N D M)
+- [x] privacy indicator: mic, camera, or screen capture in use (N)
+- [x] system monitor: CPU, RAM, GPU, temperature, network speed (N D): `sysmon`.
+- [x] weather (N D M): open-meteo via curl
 - [ ] audio visualizer (PipeWire spectrum) (N D M)
 - [ ] caffeine / idle inhibitor (N D)
 - [ ] night light toggle (N D)
@@ -186,7 +186,7 @@ and `docs/decisions/0001`–`0003`.
   - [ ] audio spectrum
   - [ ] workspace parallax
   - [ ] time of day
-  - [ ] weather
+  - [x] weather
   - [ ] notifications
   - [ ] idle
 - [ ] Interactive scenes that use pointer input on the exposed desktop (R).
@@ -316,7 +316,7 @@ and `docs/decisions/0001`–`0003`.
 
 ## 17. Services to implement or replace
 
-- [ ] Weather (open-meteo, no API key).
+- [x] Weather (open-meteo, no API key): the `weather` widget.
 - [ ] Location (manual, or geoclue).
 - [ ] Calendar events (ics / CalDAV / khal).
 - [ ] UPower.

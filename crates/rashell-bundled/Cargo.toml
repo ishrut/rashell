@@ -113,3 +113,11 @@ path = "../../widgets/keyboard.rs"
 [[bin]]
 name = "rashell-widget-power-profile"
 path = "../../widgets/power-profile.rs"
+
+[[bin]]
+name = "rashell-widget-weather"
+path = "../../widgets/weather.rs"
+
+[[bin]]
+name = "rashell-widget-privacy"
+path = "../../widgets/privacy.rs"
