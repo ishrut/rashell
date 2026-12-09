@@ -59,6 +59,8 @@ pub struct Power {
     /// The active power profile (`power-saver`, `balanced`, `performance`).
     pub profile: Option<String>,
     pub profiles: Vec<String>,
+    /// Whether logind can hibernate (swap and resume are set up).
+    pub can_hibernate: bool,
 }
 
 impl Power {
@@ -80,6 +82,8 @@ pub struct Display {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Brightness {
     pub displays: Vec<Display>,
+    /// Software dimming below the lowest brightness, in percent.
+    pub dim: u8,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -281,8 +281,15 @@ pub fn run(components: Vec<Component>) -> Result<(), String> {
     services::spawn("theme", move || crate::theme::run(&theme_bus));
 
     let services = components.contains(&Component::Bar).then(|| Services::start(bus.config().get().notifications.history_size));
+    crate::dim::start(&bus);
     if let Some(services) = &services {
         crate::osd::start(&bus, services.shared.clone());
+        let (idle_bus, shared) = (bus.clone(), services.shared.clone());
+        services::spawn("idle", move || crate::idle::run(&idle_bus, shared));
+        let sleep_bus = bus.clone();
+        services::spawn("sleep", move || crate::idle::watch_sleep(&sleep_bus));
+        let (battery_bus, shared) = (bus.clone(), services.shared.clone());
+        services::spawn("battery", move || crate::idle::watch_battery(&battery_bus, shared));
     }
     let daemon = Arc::new(Daemon {
         bus: bus.clone(),
@@ -543,6 +550,12 @@ impl Daemon {
                 let id = crate::services::notifications::invoke_last(rest.first().copied().unwrap_or(""))?;
                 if id == 0 { Err("no notification".into()) } else { Ok(id.into()) }
             }
+            ["dim"] => Ok(crate::dim::user_level().into()),
+            ["dim", level] => {
+                let level: f32 = level.trim_end_matches('%').parse().map_err(|_| format!("`{level}` isn't a level (0 to 1, or a percentage)"))?;
+                let level = if level > 1.0 { level / 100.0 } else { level };
+                if crate::dim::set(crate::dim::Source::User, level) { Ok(Value::Null) } else { Err("the dimmer isn't running".into()) }
+            }
             ["toast", text @ ..] if !text.is_empty() => {
                 if crate::osd::show(crate::osd::toast(&text.join(" "))) { Ok(Value::Null) } else { Err("the on-screen display isn't running (it comes with the bar)".into()) }
             }
@@ -579,6 +592,7 @@ const COMMANDS: &[&str] = &[
     "wallpaper set <name>|next|prev",
     "notifications dnd [on|off|toggle]",
     "toast <text> [NN%]",
+    "dim [level]   software dimming, 0 to 1 (or NN%)",
     "theme dark|light|toggle",
     "notifications clear",
     "notifications dnd for <minutes> | dnd until <HH:MM>",

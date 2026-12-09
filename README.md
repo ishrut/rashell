@@ -136,6 +136,7 @@ rashell msg notifications dnd until 07:00      (or: dnd for 30)
 rashell msg notifications invoke-last          run the latest one's default action
 rashell msg notifications dismiss-last
 rashell msg toast "build finished"             an on-screen message (`… 40%` shows a level)
+rashell msg dim 30%                            dim below the lowest brightness (0 to undo)
 rashell msg widget list|restart|log <name>
 rashell msg widget send <name> '<json>'
 rashell msg lock
@@ -302,6 +303,23 @@ timeout or sound. The history survives restarts (`persist`).
 
 The `notifications` widget's popup is the notification center: grouped by
 application, with keys for everything (see `rashell widget list`).
+
+### Idle and power
+
+With `[idle] enabled = true`, rashell manages idling itself: it dims the
+screens, locks, turns them off and suspends after the timeouts you set,
+with shorter ones on battery. Applications' idle inhibitors, caffeine,
+playing media and fullscreen windows keep it awake. It also locks before
+the machine sleeps and on `loginctl lock-session`. Leave it off if
+swayidle or hypridle does this already.
+
+Caffeine (the `caffeine` widget, `ShellAction::CaffeineFor`) can last 30
+minutes, 1 or 2 hours (right click), and stays on across restarts.
+`rashell msg dim 30%` dims below the screen's lowest brightness. Battery
+notifications come at `[battery] warn` and `critical`, and `action` can
+suspend or hibernate when it runs out. The power popup offers hibernation
+when the system supports it, and counts down before logging out,
+rebooting or shutting down.
 
 ### On-screen displays
 

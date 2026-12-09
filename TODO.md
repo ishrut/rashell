@@ -211,26 +211,26 @@ and `docs/decisions/0001`–`0003`.
 - [ ] Multiple lock layouts/designs (M has 6).
 - [ ] Widgets on the lock: media controls, battery, notifications count, weather (N D M).
 - [ ] Proper PAM support: a service file, fingerprint (fprintd), U2F keys (D).
-- [ ] `loginctl lock-session` integration, plus lock before suspend (D).
+- [x] `loginctl lock-session` integration, plus lock before suspend (D). With `[idle] enabled`.
 - [ ] lockAndOutputsOff, and a grace period with fade-to-lock (D).
 - [ ] Keyboard layout indicator on the lock (M).
 - [ ] Share the renderer with raclettui instead of the duplicated wl_shm path in `lock.rs`.
 
 ## 8. Idle and power
 
-- [ ] ext-idle-notify: dim → lock → screen off → suspend, with separate AC and battery timeouts (D).
-- [ ] Idle inhibitor (caffeine), optionally timed, and persistent (N D).
-- [ ] Auto-inhibit while media is playing or an app is fullscreen.
+- [x] ext-idle-notify: dim → lock → screen off → suspend, with separate AC and battery timeouts (D). Opt-in, `[idle]`.
+- [x] Idle inhibitor (caffeine), optionally timed, and persistent (N D).
+- [x] Auto-inhibit while media is playing or an app is fullscreen.
 - [x] Power menu: lock, suspend, logout, reboot, shutdown.
-- [ ] Hibernate, and a confirmation countdown.
-- [ ] Battery alerts and low-battery actions (D).
-- [ ] Power profile switching (N D).
+- [x] Hibernate, and a confirmation countdown.
+- [x] Battery alerts and low-battery actions (D).
+- [x] Power profile switching (N D): the `power-profile` widget and the control center.
 
 ## 9. Display and color
 
 - [ ] Night light / gamma (wlr-gamma-control): schedule, location, sunrise/sunset (N D M).
-- [ ] Software dimming below the hardware minimum (M).
-- [ ] Brightness via backlight and DDC/CI (N D).
+- [x] Software dimming below the hardware minimum (M): `rashell msg dim`, the brightness widget.
+- [x] Brightness via backlight and DDC/CI (N D).
 - [ ] Output profiles, with a keep-or-revert countdown (D M).
 
 ## 10. Theming

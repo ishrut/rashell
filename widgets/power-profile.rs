@@ -74,7 +74,7 @@ mod tests {
     #[test]
     fn draws_at_any_size() {
         Harness::<PowerProfile>::new("{}").assert_any_size();
-        let state = StateUpdate::Power(Power { batteries: vec![], on_battery: false, profile: Some("performance".into()), profiles: vec!["balanced".into(), "performance".into()] });
+        let state = StateUpdate::Power(Power { batteries: vec![], on_battery: false, profile: Some("performance".into()), profiles: vec!["balanced".into(), "performance".into()], can_hibernate: false });
         let mut h = Harness::<PowerProfile>::new("{}");
         h.state(state).assert_any_size();
         assert!(h.render_bar((10, 1)).area.width >= 3);

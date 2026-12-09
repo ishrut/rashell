@@ -69,7 +69,11 @@ impl Topics {
                 StateUpdate::Spectrum(api::Spectrum { bars: status.spectrum.clone() })
             }
             TopicKind::Power => StateUpdate::Power(self.services.shared.lock().power.clone()),
-            TopicKind::Brightness => StateUpdate::Brightness(self.services.shared.lock().brightness.clone()),
+            TopicKind::Brightness => {
+                let mut brightness = self.services.shared.lock().brightness.clone();
+                brightness.dim = (crate::dim::user_level() * 100.0).round() as u8;
+                StateUpdate::Brightness(brightness)
+            }
             TopicKind::Keyboard => {
                 let status = self.services.shared.lock();
                 let led = |name: &str| lock_led(name);
@@ -91,7 +95,7 @@ impl Topics {
             && *cached == key
         {
             let status = self.services.shared.lock();
-            return api::Shell { caffeine: status.caffeine, night_light: status.night_light, dark: status.dark, ..value.clone() };
+            return api::Shell { caffeine: status.caffeine, caffeine_until: status.caffeine_until, night_light: status.night_light, dark: status.dark, ..value.clone() };
         }
         let value = api::Shell {
             version: env!("CARGO_PKG_VERSION").into(),
@@ -103,7 +107,7 @@ impl Topics {
         };
         *cache = Some((key, value.clone()));
         let status = self.services.shared.lock();
-        api::Shell { caffeine: status.caffeine, night_light: status.night_light, dark: status.dark, ..value }
+        api::Shell { caffeine: status.caffeine, caffeine_until: status.caffeine_until, night_light: status.night_light, dark: status.dark, ..value }
     }
 }
 
@@ -282,7 +286,8 @@ pub fn act(ctx: &ActCtx, action: Action) -> Result<Reply, String> {
                 Ok(Reply::Message(name))
             }
             ShellAction::PowerOffMonitors => done(compositor::get().power_off_monitors()),
-            ShellAction::Caffeine(on) => done(s.display.send(crate::services::display::Request::Caffeine(on))),
+            ShellAction::Caffeine(on) => done(s.set_caffeine(on.then_some(None))),
+            ShellAction::CaffeineFor(minutes) => done(s.set_caffeine(Some(Some(chrono::Local::now().timestamp() + i64::from(minutes) * 60)))),
             ShellAction::NightLight(kelvin) => done(s.display.send(crate::services::display::Request::NightLight(kelvin))),
             ShellAction::ColorScheme { dark } => {
                 // the shell follows, until its schedule changes
@@ -294,6 +299,9 @@ pub fn act(ctx: &ActCtx, action: Action) -> Result<Reply, String> {
                 done(result)
             }
             ShellAction::Screenshot(kind) => done(compositor::get().screenshot(&kind)),
+            ShellAction::Dim(percent) => {
+                if crate::dim::set(crate::dim::Source::User, f32::from(percent.min(95)) / 100.0) { Ok(Reply::Done) } else { Err("the dimmer isn't running".into()) }
+            }
             ShellAction::Toast(text) => {
                 if crate::osd::show(crate::osd::toast(&text)) { Ok(Reply::Done) } else { Err("the on-screen display isn't running".into()) }
             }

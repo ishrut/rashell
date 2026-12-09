@@ -16,6 +16,8 @@ pub struct Shell {
     pub host: String,
     /// The session is kept awake.
     pub caffeine: bool,
+    /// When caffeine ends (unix seconds), `None` while it holds until turned off.
+    pub caffeine_until: Option<i64>,
     /// Night light's colour temperature while it is on.
     pub night_light: Option<u32>,
     /// Applications are asked to use dark themes.
@@ -49,6 +51,10 @@ pub enum ShellAction {
     PowerOffMonitors,
     /// Keeps the session from idling (blanking, locking) while on.
     Caffeine(bool),
+    /// Keeps the session awake for that many minutes.
+    CaffeineFor(u32),
+    /// Dims the screens below their lowest brightness, in percent (0 for off).
+    Dim(u8),
     /// Tints the screens to a colour temperature in kelvin, `None` for off.
     NightLight(Option<u32>),
     /// Asks applications for dark (`true`) or light themes.

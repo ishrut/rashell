@@ -32,6 +32,8 @@ pub struct Config {
     pub bars: Vec<BarConfig>,
     pub notifications: NotificationConfig,
     pub osd: OsdConfig,
+    pub idle: IdleConfig,
+    pub battery: BatteryConfig,
     pub launcher: LauncherConfig,
     pub wallpaper: WallpaperConfig,
     pub lock: LockConfig,
@@ -68,6 +70,8 @@ impl Default for Config {
             bars: Vec::new(),
             notifications: NotificationConfig::default(),
             osd: OsdConfig::default(),
+            idle: IdleConfig::default(),
+            battery: BatteryConfig::default(),
             launcher: LauncherConfig::default(),
             wallpaper: WallpaperConfig::default(),
             lock: LockConfig::default(),
@@ -261,6 +265,75 @@ impl Default for NotificationConfig {
             persist: true,
             rules: Vec::new(),
         }
+    }
+}
+
+/// `[idle]`: what happens when the computer is left alone. Off unless
+/// `enabled`, so it never fights another idle daemon.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct IdleConfig {
+    pub enabled: bool,
+    /// Seconds of inactivity before each stage, 0 for never.
+    pub dim: u32,
+    pub lock: u32,
+    pub screen_off: u32,
+    pub suspend: u32,
+    /// How dark dimming makes the screens, 0 to 1.
+    pub dim_level: f32,
+    /// Other timeouts on battery.
+    pub battery: IdleTimeouts,
+    /// Lock before suspending and on `loginctl lock-session`.
+    pub lock_before_sleep: bool,
+    /// Stay awake while media plays, or while a window is fullscreen.
+    pub inhibit_media: bool,
+    pub inhibit_fullscreen: bool,
+}
+
+impl Default for IdleConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            dim: 240,
+            lock: 300,
+            screen_off: 330,
+            suspend: 0,
+            dim_level: 0.5,
+            battery: IdleTimeouts { dim: Some(120), lock: Some(180), screen_off: Some(200), suspend: Some(600) },
+            lock_before_sleep: true,
+            inhibit_media: true,
+            inhibit_fullscreen: true,
+        }
+    }
+}
+
+/// `[idle.battery]`: timeouts replacing `[idle]`'s on battery.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct IdleTimeouts {
+    pub dim: Option<u32>,
+    pub lock: Option<u32>,
+    pub screen_off: Option<u32>,
+    pub suspend: Option<u32>,
+}
+
+/// `[battery]`: alerts while discharging.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct BatteryConfig {
+    pub alerts: bool,
+    /// Percentages of the notifications.
+    pub warn: u8,
+    pub critical: u8,
+    /// `suspend`, `hibernate`, `poweroff` or `none` at `action_at` percent.
+    pub action: String,
+    pub action_at: u8,
+}
+
+impl Default for BatteryConfig {
+    fn default() -> Self {
+        // UPower's own critical action usually takes care of the end
+        Self { alerts: true, warn: 15, critical: 5, action: "none".into(), action_at: 3 }
     }
 }
 

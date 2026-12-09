@@ -41,6 +41,8 @@ pub struct Window {
     pub is_urgent: bool,
     /// Sort key of the window in its workspace (column, row for niri).
     pub order: (usize, usize),
+    /// Its size in logical pixels, when known.
+    pub size: Option<(u32, u32)>,
 }
 
 /// What the compositor reports.
@@ -69,6 +71,10 @@ pub trait Backend: Send + Sync {
     fn power_off_monitors(&self) -> Result<(), String>;
     /// Switches to the next (`next`) or previous keyboard layout.
     fn switch_layout(&self, next: bool) -> Result<(), String>;
+    /// Logical sizes of the outputs, by name.
+    fn output_sizes(&self) -> Vec<(String, (u32, u32))> {
+        Vec::new()
+    }
     /// Takes a screenshot: `screen`, `window`, or anything else to choose
     /// an area interactively.
     fn screenshot(&self, kind: &str) -> Result<(), String>;

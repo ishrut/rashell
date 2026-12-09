@@ -12,6 +12,7 @@
 //! ```
 
 use rashell_widget::api::hardware::{Brightness, BrightnessAction};
+use rashell_widget::api::ShellAction;
 use rashell_widget::prelude::*;
 use rashell_widget::ui::{ellipsize, gauge};
 
@@ -27,6 +28,16 @@ impl Default for Params {
     }
 }
 
+/// The dimming after a scroll (`steps` > 0 is down), `None` when the
+/// hardware brightness should change instead.
+fn dimming(dim: u8, lowest: bool, steps: i32) -> Option<u8> {
+    match steps.signum() {
+        1 if lowest || dim > 0 => Some((dim + 10).min(80)),
+        -1 if dim > 0 => Some(dim.saturating_sub(10)),
+        _ => None,
+    }
+}
+
 struct BrightnessWidget {
     step: i8,
     /// Gauges of the last render: (display id, rect).
@@ -35,8 +46,13 @@ struct BrightnessWidget {
 
 impl BrightnessWidget {
     fn spans(ctx: &Ctx<Self>) -> Vec<Span<'static>> {
-        let Some(d) = ctx.state::<Brightness>().and_then(|b| b.displays.first()) else { return Vec::new() };
+        let Some(state) = ctx.state::<Brightness>() else { return Vec::new() };
+        let Some(d) = state.displays.first() else { return Vec::new() };
         let theme = ctx.theme();
+        if state.dim > 0 {
+            // dimmed below the lowest brightness
+            return vec![Span::styled(format!(" {} -{}% ", theme.icons().brightness, state.dim), Style::new().fg(theme.dim))];
+        }
         vec![Span::styled(format!(" {} {}% ", theme.icons().brightness, d.percent), Style::new().fg(theme.yellow))]
     }
 }
@@ -66,7 +82,13 @@ impl RashellWidget for BrightnessWidget {
             }
             Event::Scroll { surface, steps, hit, .. } => {
                 let id = if popup(ctx, surface) { hit.and_then(|i| self.gauges.get(i as usize)).map(|(id, _)| id.clone()) } else { None };
-                ctx.act_or_log(BrightnessAction::Change(id, -(steps.signum() as i8) * self.step));
+                let state = ctx.state::<Brightness>().cloned().unwrap_or_default();
+                let lowest = state.displays.first().is_some_and(|d| d.percent <= 1);
+                match dimming(state.dim, lowest, steps) {
+                    // below the lowest brightness, software dimming takes over
+                    Some(dim) if id.is_none() => ctx.act_or_log(ShellAction::Dim(dim)),
+                    _ => ctx.act_or_log(BrightnessAction::Change(id, -(steps.signum() as i8) * self.step)),
+                }
                 Redraw::No
             }
             Event::Click { .. } | Event::Activate { .. } => {
@@ -124,7 +146,12 @@ mod tests {
 
     #[test]
     fn draws_at_any_size() {
-        let state = StateUpdate::Brightness(Brightness { displays: vec![Display { id: "backlight:x".into(), name: "intel_backlight".into(), percent: 40 }] });
+        let state = StateUpdate::Brightness(Brightness { displays: vec![Display { id: "backlight:x".into(), name: "intel_backlight".into(), percent: 40 }], dim: 0 });
+        assert_eq!(dimming(0, false, 1), None);
+        assert_eq!(dimming(0, true, 1), Some(10));
+        assert_eq!(dimming(10, true, -1), Some(0));
+        assert_eq!(dimming(0, true, -1), None);
+        assert_eq!(dimming(80, true, 1), Some(80));
         Harness::<BrightnessWidget>::new("{}").assert_any_size().assert_popup_any_size();
         let mut h = Harness::<BrightnessWidget>::new("{}");
         h.state(state).assert_any_size().assert_popup_any_size();

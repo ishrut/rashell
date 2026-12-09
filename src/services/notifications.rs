@@ -67,6 +67,18 @@ fn call<B: serde::Serialize + zbus::zvariant::DynamicType>(method: &str, body: &
     }
 }
 
+/// Sends a notification to whichever daemon serves them.
+pub fn notify(summary: &str, body: &str, urgency: u8) {
+    let result = Connection::session().and_then(|conn| {
+        let hints: std::collections::HashMap<&str, zbus::zvariant::Value> = [("urgency", zbus::zvariant::Value::U8(urgency))].into();
+        Proxy::new(&conn, BUS, PATH, BUS)?.call_method("Notify", &("rashell", 0u32, "battery-low", summary, body, Vec::<&str>::new(), hints, -1i32))?;
+        Ok(())
+    });
+    if let Err(e) = result {
+        crate::log::warn!("notification \"{summary}\" failed: {e}");
+    }
+}
+
 /// Runs an action of a notification.
 pub fn invoke(id: u32, key: &str) {
     call("Invoke", &(id, key));

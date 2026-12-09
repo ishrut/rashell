@@ -92,6 +92,9 @@ fn read(conn: &Connection) -> Power {
         let list: Vec<HashMap<String, OwnedValue>> = profiles.get_property("Profiles").unwrap_or_default();
         power.profiles = list.iter().filter_map(|p| get::<String>(p, "Profile")).collect();
     }
+    if let Ok(login) = Proxy::new(conn, "org.freedesktop.login1", "/org/freedesktop/login1", "org.freedesktop.login1.Manager") {
+        power.can_hibernate = login.call::<_, _, String>("CanHibernate", &()).is_ok_and(|answer| answer == "yes");
+    }
     power
 }
 

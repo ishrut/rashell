@@ -137,6 +137,30 @@ timeout_ms = 1500
 bg_alpha = 0.92
 show = ["volume", "mic", "brightness", "caps_lock", "layout", "profile"]
 
+[idle]                             # off unless enabled: it would fight swayidle or hypridle
+enabled = false
+dim = 240                          # seconds idle before each stage, 0 for never
+lock = 300
+screen_off = 330
+suspend = 0
+dim_level = 0.5                    # how dark dimming makes the screens
+lock_before_sleep = true           # lock before suspending, and on `loginctl lock-session`
+inhibit_media = true               # stay awake while media plays
+inhibit_fullscreen = true          # … or a window is fullscreen
+
+[idle.battery]                     # other timeouts on battery
+dim = 120
+lock = 180
+screen_off = 200
+suspend = 600
+
+[battery]                          # alerts while discharging
+alerts = true
+warn = 15                          # percent
+critical = 5
+action = "none"                    # "suspend", "hibernate" or "poweroff" at action_at percent
+action_at = 3
+
 [launcher]
 width = 640
 height = 420

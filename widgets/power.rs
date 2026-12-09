@@ -1,7 +1,8 @@
 #!/usr/bin/env -S rashell widget run
-//! Session actions: lock, monitors off, suspend, log out, reboot, shut
-//! down. Logging out, rebooting and shutting down ask for a second click.
-//! In the launcher, typing one of them offers it.
+//! Session actions: lock, monitors off, suspend, hibernate (when the
+//! system can), log out, reboot, shut down. Logging out, rebooting and
+//! shutting down count down from 5 first: a second click goes at once, any
+//! other click or Esc cancels. In the launcher, typing one of them offers it.
 //!
 //! ```rashell
 //! name = "power"
@@ -10,10 +11,12 @@
 //! [launcher]
 //! global = true
 //! [params]
-//! hibernate = false   # also offer hibernation
+//! hibernate = false   # offer hibernation even when logind says it can't
 //! ```
 
-use rashell_widget::api::{Session, ShellAction};
+use std::time::Duration;
+
+use rashell_widget::api::{Power as PowerState, Session, ShellAction};
 use rashell_widget::launcher::{Item, Query, fuzzy};
 use rashell_widget::prelude::*;
 
@@ -65,17 +68,21 @@ impl Entry {
     }
 }
 
+/// Seconds before a dangerous entry runs.
+const COUNTDOWN: u32 = 5;
+
 struct Power {
     entries: Vec<Entry>,
     selected: usize,
-    /// The entry waiting for a second click.
-    armed: Option<usize>,
+    params: Params,
+    /// The entry counting down, and the seconds left.
+    countdown: Option<(usize, u32)>,
 }
 
 impl Power {
-    fn entries(params: &Params) -> Vec<Entry> {
+    fn entries(params: &Params, can_hibernate: bool) -> Vec<Entry> {
         let mut entries = vec![Entry::Lock, Entry::MonitorsOff, Entry::Suspend];
-        if params.hibernate {
+        if params.hibernate || can_hibernate {
             entries.push(Entry::Hibernate);
         }
         entries.extend([Entry::Logout, Entry::Reboot, Entry::Poweroff]);
@@ -84,11 +91,11 @@ impl Power {
 
     fn activate(&mut self, ctx: &mut Ctx<Self>, index: usize) {
         let Some(&entry) = self.entries.get(index) else { return };
-        if entry.dangerous() && self.armed != Some(index) {
-            self.armed = Some(index);
+        if entry.dangerous() && self.countdown.map(|(i, _)| i) != Some(index) {
+            self.countdown = Some((index, COUNTDOWN));
             return;
         }
-        self.armed = None;
+        self.countdown = None;
         let popups: Vec<_> = ctx.popups().map(|p| p.id).collect();
         popups.into_iter().for_each(|p| ctx.close_popup(p));
         ctx.act_or_log(entry.action());
@@ -99,25 +106,49 @@ impl RashellWidget for Power {
     type Message = ();
 
     fn new(ctx: &mut Ctx<Self>) -> Self {
-        Power { entries: Self::entries(&ctx.params().unwrap_or_default()), selected: 0, armed: None }
+        ctx.subscribe::<PowerState>();
+        ctx.every(Duration::from_secs(1));
+        let params: Params = ctx.params().unwrap_or_default();
+        Power { entries: Self::entries(&params, false), params, selected: 0, countdown: None }
     }
 
     fn update(&mut self, ctx: &mut Ctx<Self>, event: Event<()>) -> Redraw {
         let popup = |ctx: &Ctx<Self>, surface: SurfaceId| ctx.surface(surface).is_some_and(SurfaceInfo::is_popup);
         match event {
             Event::Theme => Redraw::Yes,
-            Event::Params => {
-                self.entries = Self::entries(&ctx.params().unwrap_or_default());
+            Event::State(_) | Event::Params => {
+                self.params = ctx.params().unwrap_or_default();
+                let can = ctx.state::<PowerState>().is_some_and(|p| p.can_hibernate);
+                self.entries = Self::entries(&self.params, can);
+                Redraw::Yes
+            }
+            Event::Timer(_) => {
+                let Some((index, left)) = self.countdown else { return Redraw::No };
+                if left <= 1 {
+                    self.activate(ctx, index);
+                } else {
+                    self.countdown = Some((index, left - 1));
+                }
                 Redraw::Yes
             }
             Event::SurfaceOpened(id) if popup(ctx, id) => {
                 self.selected = 0;
-                self.armed = None;
+                self.countdown = None;
                 Redraw::Yes
             }
-            Event::Click { surface, hit: Some(i), .. } if popup(ctx, surface) => {
-                self.selected = i as usize;
-                self.activate(ctx, i as usize);
+            Event::SurfaceClosed(_) => {
+                self.countdown = None;
+                Redraw::No
+            }
+            Event::Click { surface, hit, .. } if popup(ctx, surface) => {
+                match hit {
+                    Some(i) if self.countdown.is_none_or(|(c, _)| c == i as usize) => {
+                        self.selected = i as usize;
+                        self.activate(ctx, i as usize);
+                    }
+                    // anything else cancels a countdown
+                    _ => self.countdown = None,
+                }
                 Redraw::Yes
             }
             Event::Key { key, .. } => {
@@ -125,12 +156,20 @@ impl RashellWidget for Power {
                     KeyCode::Up | KeyCode::Char('k') => self.selected = self.selected.saturating_sub(1),
                     KeyCode::Down | KeyCode::Char('j') => self.selected = (self.selected + 1).min(self.entries.len() - 1),
                     KeyCode::Enter => self.activate(ctx, self.selected),
+                    KeyCode::Esc if self.countdown.is_some() => self.countdown = None,
+                    KeyCode::Esc => {
+                        let popups: Vec<_> = ctx.popups().map(|p| p.id).collect();
+                        popups.into_iter().for_each(|p| ctx.close_popup(p));
+                    }
                     _ => return Redraw::No,
                 }
                 Redraw::Yes
             }
             Event::Click { .. } | Event::Activate { .. } => {
-                ctx.toggle_popup(PopupSpec::new("power", (24, self.entries.len() as u16 + 1)));
+                let mut spec = PopupSpec::new("power", (28, self.entries.len() as u16 + 1));
+                // Esc first cancels a countdown
+                spec.esc_closes = false;
+                ctx.toggle_popup(spec);
                 Redraw::No
             }
             _ => Redraw::No,
@@ -176,8 +215,8 @@ impl RashellWidget for Power {
             return;
         }
         for (i, entry) in self.entries.iter().enumerate() {
-            let line = if self.armed == Some(i) {
-                Line::from(Span::styled(format!(" {}? click again", entry.label()), Style::new().fg(theme.red)))
+            let line = if let Some((_, left)) = self.countdown.filter(|(c, _)| *c == i) {
+                Line::from(Span::styled(format!(" {} in {left}… (click: now)", entry.label()), Style::new().fg(theme.red)))
             } else {
                 Line::from(ui.text(format!(" {}", entry.label())))
             };
@@ -203,11 +242,19 @@ mod tests {
     }
 
     #[test]
-    fn dangerous_entries_ask_twice() {
+    fn dangerous_entries_count_down() {
         let mut h = Harness::<Power>::new("{}");
-        let popup = h.open(SurfaceKind::Popup { parent: None, output: None }, (24, 7));
+        let popup = h.open(SurfaceKind::Popup { parent: None, output: None }, (28, 7));
         h.render(popup);
         h.input(popup, Input::Click { x: 1, y: 4, button: Button::Left });
-        assert!(text(&h.render(popup))[4].contains("reboot? click again"));
+        assert!(text(&h.render(popup))[4].contains("reboot in 5"), "{:?}", text(&h.render(popup)));
+        h.event(Event::Timer(rashell_widget::TimerId(1)));
+        assert!(text(&h.render(popup))[4].contains("reboot in 4"));
+        // Esc cancels
+        h.input(popup, Input::Key(Key::new(KeyCode::Esc)));
+        assert!(!text(&h.render(popup))[4].contains(" in "));
+        // hibernation shows when the system can
+        h.state(rashell_widget::api::StateUpdate::Power(PowerState { can_hibernate: true, ..Default::default() }));
+        assert!(h.widget().entries.contains(&Entry::Hibernate));
     }
 }

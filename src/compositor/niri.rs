@@ -51,6 +51,8 @@ struct Window {
 struct Layout {
     #[serde(default)]
     pos_in_scrolling_layout: Option<(usize, usize)>,
+    #[serde(default)]
+    window_size: Option<(u32, u32)>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -88,6 +90,7 @@ impl NiriState {
                     is_focused: w.is_focused,
                     is_urgent: w.is_urgent,
                     order: w.layout.as_ref().and_then(|l| l.pos_in_scrolling_layout).unwrap_or((usize::MAX, 0)),
+                    size: w.layout.as_ref().and_then(|l| l.window_size),
                 })
                 .collect(),
             keyboard_layouts: self.layouts.clone(),
@@ -263,6 +266,17 @@ impl Backend for Niri {
 
     fn switch_layout(&self, next: bool) -> Result<(), String> {
         action("SwitchLayout", json!({ "layout": if next { "Next" } else { "Prev" } }))
+    }
+
+    fn output_sizes(&self) -> Vec<(String, (u32, u32))> {
+        let Ok(Value::Object(outputs)) = request(json!("Outputs")).map(|r| r["Outputs"].clone()) else { return Vec::new() };
+        outputs
+            .into_iter()
+            .filter_map(|(name, o)| {
+                let logical = &o["logical"];
+                Some((name, (logical["width"].as_u64()? as u32, logical["height"].as_u64()? as u32)))
+            })
+            .collect()
     }
 
     fn screenshot(&self, kind: &str) -> Result<(), String> {

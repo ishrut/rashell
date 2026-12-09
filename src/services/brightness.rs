@@ -70,7 +70,7 @@ pub fn run(shared: Shared, kick: Kick) {
                 .collect();
         }
         displays.extend(ddc.iter().cloned());
-        shared.lock().brightness = Brightness { displays };
+        shared.lock().brightness = Brightness { displays, ..Default::default() };
         kick.wait(Duration::from_secs(5));
     }
 }
