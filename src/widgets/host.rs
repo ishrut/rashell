@@ -33,10 +33,11 @@ use std::time::{Duration, Instant, SystemTime};
 use ratatui::buffer::Buffer;
 use rashell_widget::api::{API_VERSION, StateUpdate, TopicKind};
 use rashell_widget::proto::{self, HostMsg, Input, Level, WidgetMsg};
+use rashell_widget::launcher::{Item, Query};
 use rashell_widget::{PopupSpec, SurfaceId, SurfaceInfo, SurfaceKind, Theme, cells};
 use serde_json::{Value, json};
 
-use super::script::{self, Script};
+use super::script::{self, LauncherMeta, Script};
 use super::state::{self, Topics};
 use super::{Source, params, resolve};
 use crate::bus::Bus;
@@ -88,6 +89,19 @@ struct HostInner {
     next_surface: AtomicU32,
     /// The popup shown, one at a time across widgets.
     popup: Mutex<Option<PopupWindow>>,
+    /// Where launcher results go while the launcher is open.
+    results: Mutex<Option<Sender<Results>>>,
+}
+
+/// Results of a launcher provider: `(provider, query id, items)`.
+pub type Results = (String, u64, Vec<Item>);
+
+/// A launcher provider.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Provider {
+    pub name: String,
+    pub prefix: Option<String>,
+    pub global: bool,
 }
 
 /// A popup window showing a widget's popup surface.
@@ -133,6 +147,8 @@ struct WidgetInner {
     api_mismatch: Option<u32>,
     /// `Activate` waiting for the process to be ready, with its output.
     pending_activate: Option<Option<String>>,
+    /// The latest launcher query, waiting for the process to be ready.
+    pending_query: Option<Query>,
 }
 
 impl Widget {
@@ -241,7 +257,58 @@ impl Host {
             overrides: Mutex::new(HashMap::new()),
             next_surface: AtomicU32::new(1),
             popup: Mutex::new(None),
+            results: Mutex::new(None),
         }))
+    }
+
+    /// The launcher providers of the configuration, in order, with their
+    /// `[launcher]` metadata. Names that aren't providers are skipped.
+    pub fn providers(&self, config: &Config) -> Vec<Provider> {
+        config
+            .launcher
+            .providers
+            .iter()
+            .filter_map(|name| {
+                let source = self.0.source(name, config)?;
+                let meta: LauncherMeta = Script::load(&source.script).ok()?.meta.launcher?;
+                let global = meta.global.unwrap_or(meta.prefix.is_none());
+                Some(Provider { name: name.clone(), prefix: meta.prefix, global })
+            })
+            .collect()
+    }
+
+    /// Sends launcher results to `tx` from now on (`None` to stop).
+    pub fn set_results(&self, tx: Option<Sender<Results>>) {
+        *self.0.results.lock().unwrap_or_else(|e| e.into_inner()) = tx;
+    }
+
+    /// Asks a provider for results, starting it if needed.
+    pub fn query(&self, name: &str, id: u64, text: &str) {
+        let widget = self.0.widget_or_start(name);
+        let query = Query { id, text: text.to_string() };
+        let conn = {
+            let mut inner = widget.lock();
+            // a provider stays alive while it is asked
+            if inner.surfaces.is_empty() {
+                inner.idle_since = Some(Instant::now());
+            }
+            let conn = inner.conn.clone().filter(|c| c.ready.load(Ordering::Acquire));
+            if conn.is_none() {
+                inner.pending_query = Some(query.clone());
+            }
+            conn
+        };
+        if let Some(conn) = conn {
+            conn.send(HostMsg::Query(query));
+        }
+    }
+
+    /// Runs an item of a provider.
+    pub fn choose(&self, name: &str, item: &str, action: &str) {
+        let conn = self.widget(name).ok().and_then(|w| w.lock().conn.clone());
+        if let Some(conn) = conn.filter(|c| c.ready.load(Ordering::Acquire)) {
+            conn.send(HostMsg::Choose { item: item.to_string(), action: action.to_string() });
+        }
     }
 
     pub fn services(&self) -> &Services {
@@ -619,6 +686,7 @@ fn start(widget: &Arc<Widget>, host: &HostInner, source: &Source, config: &Confi
     command
         .env(proto::FD_ENV, proto::FD.to_string())
         .env("RASHELL_WIDGET_NAME", &widget.name)
+        .env("RASHELL_WIDGET_DATA", crate::config::state_dir().join("widgets").join(&widget.name))
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -696,11 +764,11 @@ fn handle(widget: &Arc<Widget>, conn: &Arc<Conn>, bus: &Bus, msg: WidgetMsg) {
                 widget.lock().api_mismatch = Some(api);
                 return;
             }
-            let (surfaces, activate) = {
+            let (surfaces, activate, query) = {
                 let mut inner = widget.lock();
                 inner.status = Some(Status::Running);
                 let surfaces: Vec<SurfaceInfo> = inner.surfaces.values().map(|s| s.info.lock().unwrap_or_else(|e| e.into_inner()).clone()).collect();
-                (surfaces, inner.pending_activate.take())
+                (surfaces, inner.pending_activate.take(), inner.pending_query.take())
             };
             conn.ready.store(true, Ordering::Release);
             for info in surfaces {
@@ -708,6 +776,9 @@ fn handle(widget: &Arc<Widget>, conn: &Arc<Conn>, bus: &Bus, msg: WidgetMsg) {
             }
             if let Some(output) = activate {
                 conn.send(HostMsg::Activate { output });
+            }
+            if let Some(query) = query {
+                conn.send(HostMsg::Query(query));
             }
         }
         WidgetMsg::Subscribe(kind) => {
@@ -745,6 +816,13 @@ fn handle(widget: &Arc<Widget>, conn: &Arc<Conn>, bus: &Bus, msg: WidgetMsg) {
         WidgetMsg::OpenPopup { parent, spec } => {
             if let Some(host) = widget.host.upgrade() {
                 host.open_popup(widget, parent, spec);
+            }
+        }
+        WidgetMsg::Results { query, items } => {
+            if let Some(host) = widget.host.upgrade()
+                && let Some(tx) = host.results.lock().unwrap_or_else(|e| e.into_inner()).as_ref()
+            {
+                let _ = tx.send((widget.name.clone(), query, items));
             }
         }
         WidgetMsg::ClosePopup(surface) => {

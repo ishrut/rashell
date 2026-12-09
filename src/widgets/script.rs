@@ -39,6 +39,19 @@ pub struct Meta {
     pub provides: Vec<String>,
     /// Default params.
     pub params: toml::Table,
+    /// Present on launcher providers.
+    pub launcher: Option<LauncherMeta>,
+}
+
+/// The `[launcher]` table of a provider.
+#[derive(Debug, Clone, Default, PartialEq, serde::Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct LauncherMeta {
+    /// Queries starting with it go to this provider only, without it.
+    pub prefix: Option<String>,
+    /// Asked for queries without a prefix too. Defaults to `true` without
+    /// a prefix and `false` with one.
+    pub global: Option<bool>,
 }
 
 impl Script {

@@ -195,6 +195,19 @@ impl<W: RashellWidget> Runtime<W> {
             }
             HostMsg::External(text) => self.update(ctx, Event::External(text), dirty),
             HostMsg::Activate { output } => self.update(ctx, Event::Activate { output }, dirty),
+            HostMsg::Query(query) => {
+                let items = self.widget.query(ctx, &query);
+                ctx.send(&WidgetMsg::Results { query: query.id, items });
+                if std::mem::take(&mut ctx.redraw) {
+                    dirty.extend(ctx.surfaces.keys().copied());
+                }
+            }
+            HostMsg::Choose { item, action } => {
+                self.widget.activate(ctx, &item, &action);
+                if std::mem::take(&mut ctx.redraw) {
+                    dirty.extend(ctx.surfaces.keys().copied());
+                }
+            }
             HostMsg::Reply { id, result } if ctx.pending.remove(&id) => {
                 self.update(ctx, Event::Reply { request: crate::ctx::RequestId(id), result }, dirty)
             }

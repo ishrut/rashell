@@ -6,6 +6,7 @@ use ratatui::layout::Position;
 use crate::api::TopicKind;
 use crate::api::Reply;
 use crate::ctx::{Ctx, RequestId, TimerId};
+use crate::launcher::{Item, Query};
 use crate::proto::{Button, Key};
 use crate::surface::{SurfaceId, SurfaceInfo};
 use crate::ui::Ui;
@@ -71,6 +72,19 @@ pub trait RashellWidget: Sized + 'static {
     /// Draws a surface. `buf` has the size [`size`](Self::size) returned, at
     /// the origin, and may be empty: drawing must handle any size.
     fn render(&mut self, ctx: &Ctx<Self>, surface: &SurfaceInfo, buf: &mut Buffer, ui: &mut Ui);
+
+    /// Launcher providers: the results for a query (see [`crate::launcher`]).
+    /// Return what is known now; send more later with [`Ctx::results`].
+    fn query(&mut self, ctx: &mut Ctx<Self>, query: &Query) -> Vec<Item> {
+        let _ = (ctx, query);
+        Vec::new()
+    }
+
+    /// Launcher providers: the user chose `item` (by its id), `action` is
+    /// `"default"` or one of the item's actions.
+    fn activate(&mut self, ctx: &mut Ctx<Self>, item: &str, action: &str) {
+        let _ = (ctx, item, action);
+    }
 }
 
 /// Whether the widget's surfaces must be drawn again.

@@ -38,6 +38,9 @@ format = "%a %d %b  %H:%M"         # strftime
 [widgets.windows]
 title_width = 40                   # cells of the focused window's title
 
+[widgets.apps]
+terminal = ""                      # for Terminal=true apps: $TERMINAL, then alacritty
+
 # [widgets.uptime]                 # a `command` widget, add "uptime" to the bar
 # widget = "command"
 # command = "uptime -p"
@@ -69,7 +72,8 @@ history_size = 100
 width = 640
 height = 420
 bg_alpha = 0.95
-terminal = "alacritty"             # for Terminal=true applications
+# widgets answering queries, in order: apps, calc (= or arithmetic), run (>)
+providers = ["apps", "calc", "run"]
 
 [wallpaper]
 name = "matrix"                    # see `rashell wallpaper list`

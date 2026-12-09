@@ -24,7 +24,7 @@ in
           icons = "nerd";
           wallpaper.name = "nixos";
           bar.position = "bottom";
-          launcher.terminal = "foot";
+          widgets.apps.terminal = "foot";
         }
       '';
       description = ''

@@ -45,7 +45,7 @@ Then import the NixOS module (system wide config in `/etc/xdg/rashell`):
     settings = {
       icons = "nerd";
       wallpaper.name = "nixos";
-      launcher.terminal = "foot";
+      widgets.apps.terminal = "foot";
     };
   };
 }
@@ -250,6 +250,21 @@ on_click = "foot -e htop"
 Changed params reach a running widget without restarting it. A changed
 script is rebuilt and restarted. Widgets run as you, with no sandbox: only
 use scripts you trust.
+
+### Launcher
+
+The launcher searches what its providers return, in the order of
+`[launcher] providers`:
+
+| Provider | Prefix | What |
+|---|---|---|
+| apps | | applications, ranked by use |
+| calc | `=` (or just type arithmetic) | a calculator, Enter copies the result |
+| run | `>` | a shell command, with the history of commands run |
+
+Providers are widgets too: a script with a `[launcher]` table in its
+`rashell` block that implements `query` and `activate` (see
+`rashell_widget::launcher`).
 
 ### Desktop widgets
 

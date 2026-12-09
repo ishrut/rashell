@@ -34,7 +34,7 @@ and `docs/decisions/0001`–`0003`.
 - [x] raclettui: choose the output for a surface (`WindowBuilder::set_output`, `outputs()`).
 - [x] raclettui: session-lock surface type (`lock::SessionLock`, one window per output, hotplug while locked).
 - [x] raclettui: offscreen render of a ratatui `Buffer` to an image (`offscreen::Offscreen`).
-- [~] Widget system: Rust scripts compiled rust-script style, one process per widget, `rashell-widget` SDK (see `docs/design/widgets.md`). Phases 1–3 done: bar slots, popups and desktop panels, the full state/action API, every bar module as a bundled widget, `rashell widget new|build|run|list`. Next: launcher providers (phase 4).
+- [~] Widget system: Rust scripts compiled rust-script style, one process per widget, `rashell-widget` SDK (see `docs/design/widgets.md`). Phases 1–4 done: bar slots, popups, desktop panels and launcher providers, the full state/action API, every bar module and the launcher's apps as bundled widgets, `rashell widget new|build|run|list`.
 - [x] raclettui: native image widget (`widgets::image`, ratatui-image API), drawn texel for texel from an image atlas. See `docs/design/images.md`. Not used by any rashell component yet.
 - [ ] Release raclettui with the above and switch rashell back from the path dependency (until then `nix build` fails).
 - [~] Multi-monitor: a bar and a wallpaper per output, following hotplug, with `[output.<name>]` overrides (`bar`, `wallpaper`) (N D M). Only tested with one monitor so far.
@@ -114,18 +114,18 @@ and `docs/decisions/0001`–`0003`.
 - [ ] Pinned / favorite apps (N).
 - [ ] Grid or list layout, and compact/spotlight variants (N M).
 - [ ] Prefix providers:
-  - [ ] calculator `=` (N D M)
+  - [x] calculator `=` (N D M)
   - [ ] emoji `:` (N D M)
   - [ ] windows `@` (N D M)
   - [ ] clipboard `#` (M)
   - [ ] files (D)
   - [ ] web search (D)
-  - [ ] commands / run `>`
+  - [x] commands / run `>`
   - [ ] wallpapers (N)
   - [ ] session actions (N)
   - [ ] ssh hosts (N)
 - [ ] `rashell dmenu`: a stdin/stdout picker, a drop-in for dmenu/fuzzel (N D).
-- [ ] User-defined providers in config (N).
+- [ ] User-defined providers in config (N). (Providers written as widget scripts work.)
 - [ ] Package-origin badges (flatpak/nix/appimage) (N).
 - [ ] Readline shortcuts (N).
 
@@ -307,7 +307,7 @@ and `docs/decisions/0001`–`0003`.
 
 - [~] Plugin system: Rust widget scripts, each in its own process (decision 0005, `docs/design/widgets.md`). Plugins could provide:
   - [x] bar widgets
-  - [ ] launcher providers
+  - [x] launcher providers
   - [ ] control center tiles
   - [ ] daemons
   - [ ] wallpaper scenes

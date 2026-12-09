@@ -24,7 +24,7 @@ const COLUMNS: u16 = 80;
 
 /// A widget host outside the daemon. Its shell commands go to the daemon
 /// when one runs.
-fn standalone_host(config: &Config) -> (Bus, Host) {
+pub fn standalone_host(config: &Config) -> (Bus, Host) {
     let (bus, commands) = Bus::new(config.clone());
     if let Ok(list) = crate::outputs::current() {
         bus.outputs().set(list);

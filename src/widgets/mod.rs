@@ -25,7 +25,7 @@ use serde_json::Value;
 
 use crate::config::{self, Config};
 
-pub use host::{Host, Status, SurfaceHandle};
+pub use host::{Host, Provider, Status, SurfaceHandle};
 
 /// Keys of `[widgets.<name>]` that are not params.
 pub const RESERVED_KEYS: [&str; 3] = ["script", "widget", "max_width"];

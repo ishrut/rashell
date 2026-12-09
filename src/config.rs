@@ -183,13 +183,13 @@ pub struct LauncherConfig {
     pub width: u32,
     pub height: u32,
     pub bg_alpha: f32,
-    /// Terminal emulator used for `Terminal=true` applications.
-    pub terminal: String,
+    /// Widgets providing results, in order (see `rashell widget list`).
+    pub providers: Vec<String>,
 }
 
 impl Default for LauncherConfig {
     fn default() -> Self {
-        Self { width: 640, height: 420, bg_alpha: 0.95, terminal: "alacritty".into() }
+        Self { width: 640, height: 420, bg_alpha: 0.95, providers: vec!["apps".into(), "calc".into(), "run".into()] }
     }
 }
 

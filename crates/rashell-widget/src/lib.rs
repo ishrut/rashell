@@ -55,6 +55,7 @@ pub mod api;
 pub mod cells;
 mod ctx;
 pub mod icons;
+pub mod launcher;
 pub mod proto;
 mod runtime;
 pub mod surface;
@@ -78,6 +79,7 @@ pub use widget::{Event, RashellWidget, Redraw};
 /// Everything a widget usually needs.
 pub mod prelude {
     pub use crate::api::{self, Action, ShellAction, CompositorAction, Topic};
+    pub use crate::launcher::{Item, Query, fuzzy};
     pub use crate::{Button, Ctx, Event, Key, KeyCode, Level, PopupSpec, RashellWidget, Redraw, SurfaceId, SurfaceInfo, SurfaceKind, Theme, Ui};
     pub use ratatui::buffer::Buffer;
     pub use ratatui::layout::{Position, Rect};

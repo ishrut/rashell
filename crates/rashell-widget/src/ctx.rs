@@ -270,6 +270,25 @@ impl<W: RashellWidget> Ctx<W> {
         RequestId(id)
     }
 
+    /// Launcher providers: sends (more) results for a query after
+    /// [`RashellWidget::query`](crate::RashellWidget::query) returned.
+    pub fn results(&mut self, query: u64, items: Vec<crate::launcher::Item>) {
+        self.send(&WidgetMsg::Results { query, items });
+    }
+
+    /// A directory for the widget's own files (history, caches), created
+    /// on first use: `$XDG_STATE_HOME/rashell/widgets/<name>`.
+    pub fn data_dir(&self) -> std::path::PathBuf {
+        let dir = std::env::var_os("RASHELL_WIDGET_DATA").map(std::path::PathBuf::from).unwrap_or_else(|| {
+            let base = std::env::var_os("XDG_STATE_HOME")
+                .map(std::path::PathBuf::from)
+                .unwrap_or_else(|| std::path::PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".local/state"));
+            base.join("rashell/widgets").join(&self.name)
+        });
+        let _ = std::fs::create_dir_all(&dir);
+        dir
+    }
+
     /// Like [`act`](Self::act), logging a failure instead of returning it.
     pub fn act_or_log(&mut self, action: impl Into<Action>) {
         if let Err(e) = self.act(action) {

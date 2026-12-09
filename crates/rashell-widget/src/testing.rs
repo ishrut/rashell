@@ -67,6 +67,18 @@ impl<W: RashellWidget> Harness<W> {
         self
     }
 
+    /// Asks a launcher provider for results.
+    pub fn query(&mut self, text: &str) -> Vec<crate::launcher::Item> {
+        let query = crate::launcher::Query { id: 1, text: text.into() };
+        self.runtime.widget.query(&mut self.ctx, &query)
+    }
+
+    /// Chooses an item of a launcher provider.
+    pub fn choose(&mut self, item: &str, action: &str) -> &mut Self {
+        self.runtime.widget.activate(&mut self.ctx, item, action);
+        self
+    }
+
     /// Opens a surface.
     pub fn open(&mut self, kind: SurfaceKind, max: (u16, u16)) -> SurfaceId {
         let id = SurfaceId(self.next_surface);

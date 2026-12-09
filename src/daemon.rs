@@ -419,8 +419,9 @@ impl Daemon {
         let (close, done) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));
         *self.launcher.lock().unwrap_or_else(|e| e.into_inner()) = Some((close.clone(), done.clone()));
         let config = self.bus.config().get();
+        let host = self.host();
         services::spawn("launcher", move || {
-            if let Err(e) = launcher::run(&config, &close) {
+            if let Err(e) = launcher::run(&config, &close, &host) {
                 crate::log::error!("{e}");
             }
             done.store(true, Ordering::Relaxed);

@@ -69,3 +69,15 @@ path = "../../widgets/power.rs"
 [[bin]]
 name = "rashell-widget-sysmon"
 path = "../../widgets/sysmon.rs"
+
+[[bin]]
+name = "rashell-widget-apps"
+path = "../../widgets/apps.rs"
+
+[[bin]]
+name = "rashell-widget-calc"
+path = "../../widgets/calc.rs"
+
+[[bin]]
+name = "rashell-widget-run"
+path = "../../widgets/run.rs"
