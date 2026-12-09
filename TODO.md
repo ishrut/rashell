@@ -85,7 +85,7 @@ and `docs/decisions/0001`–`0003`.
 - [x] notifications (+ DND)
 - [x] power
 - [x] active window title + icon (N): `window`.
-- [ ] taskbar: running and pinned apps, grouped by workspace (N D)
+- [x] taskbar: running and pinned apps, grouped by workspace (N D)
 - [x] system tray (StatusNotifierItem) (N D): `tray`, with dbusmenu menus.
 - [x] battery (UPower), plus peripheral batteries (N D)
 - [x] brightness: backlight, DDC/I2C (N D)
@@ -103,9 +103,9 @@ and `docs/decisions/0001`–`0003`.
 - [x] color picker (N D)
 - [x] custom button / custom script module (polling and streaming output) (N): the `command` widget.
 - [x] text and spacer (N)
-- [ ] VPN (D)
-- [ ] screen recorder indicator (M)
-- [ ] pomodoro / timer (D)
+- [x] VPN (D)
+- [x] screen recorder indicator (M): `recorder`
+- [x] pomodoro / timer (D)
 
 ## 2. Launcher
 

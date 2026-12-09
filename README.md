@@ -191,6 +191,10 @@ The names in `left`, `center` and `right` are widgets (see
 | dark-mode | dark or light apps | | |
 | screenshot | an area | the screen | (middle) a window |
 | color-picker | pick and copy a color | forget it | |
+| taskbar | focus a window, start a pinned app | | |
+| pomodoro | start/pause | reset | minutes |
+| vpn | VPN list | | |
+| recorder | | | |
 | window | | | |
 | sysmon | graphs | | |
 | text, spacer | `on_click` | | |

@@ -141,3 +141,19 @@ path = "../../widgets/screenshot.rs"
 [[bin]]
 name = "rashell-widget-color-picker"
 path = "../../widgets/color-picker.rs"
+
+[[bin]]
+name = "rashell-widget-pomodoro"
+path = "../../widgets/pomodoro.rs"
+
+[[bin]]
+name = "rashell-widget-vpn"
+path = "../../widgets/vpn.rs"
+
+[[bin]]
+name = "rashell-widget-recorder"
+path = "../../widgets/recorder.rs"
+
+[[bin]]
+name = "rashell-widget-taskbar"
+path = "../../widgets/taskbar.rs"
