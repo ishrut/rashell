@@ -23,7 +23,7 @@ pub mod tray;
 
 use serde::{Deserialize, Serialize};
 
-pub use audio::{Audio, AudioAction};
+pub use audio::{Audio, AudioAction, Spectrum};
 pub use bluetooth::{Bluetooth, BluetoothAction};
 pub use clipboard::{Clipboard, ClipboardAction};
 pub use compositor::{Compositor, CompositorAction, Window, Workspace};
@@ -58,6 +58,7 @@ pub enum TopicKind {
     Keyboard,
     Power,
     Brightness,
+    Spectrum,
 }
 
 /// A new value of a topic.
@@ -76,6 +77,7 @@ pub enum StateUpdate {
     Keyboard(Keyboard),
     Power(Power),
     Brightness(Brightness),
+    Spectrum(Spectrum),
 }
 
 impl StateUpdate {
@@ -94,6 +96,7 @@ impl StateUpdate {
             Self::Keyboard(_) => TopicKind::Keyboard,
             Self::Power(_) => TopicKind::Power,
             Self::Brightness(_) => TopicKind::Brightness,
+            Self::Spectrum(_) => TopicKind::Spectrum,
         }
     }
 }
@@ -131,6 +134,7 @@ topic!(Tray, Tray);
 topic!(Keyboard, Keyboard);
 topic!(Power, Power);
 topic!(Brightness, Brightness);
+topic!(Spectrum, Spectrum);
 
 /// Subscribing to this gives the [`Network`] topic with wifi scanning on.
 pub struct NetworkScan;

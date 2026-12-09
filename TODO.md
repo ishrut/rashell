@@ -95,7 +95,7 @@ and `docs/decisions/0001`–`0003`.
 - [x] privacy indicator: mic, camera, or screen capture in use (N)
 - [x] system monitor: CPU, RAM, GPU, temperature, network speed (N D): `sysmon`.
 - [x] weather (N D M): open-meteo via curl
-- [ ] audio visualizer (PipeWire spectrum) (N D M)
+- [x] audio visualizer (PipeWire spectrum) (N D M)
 - [x] caffeine / idle inhibitor (N D)
 - [x] night light toggle (N D): wlr gamma control, with a schedule
 - [x] dark/light theme toggle (N D): GNOME `color-scheme` for apps
@@ -255,7 +255,7 @@ and `docs/decisions/0001`–`0003`.
 
 - [x] MPRIS player popup.
 - [ ] Album art rendered as half-blocks (R).
-- [ ] Audio visualizer (N D M).
+- [x] Audio visualizer (N D M): `visualizer` widget, bar, desktop and popup.
 - [ ] Synced lyrics (D M).
 - [ ] Per-player selection.
 

@@ -157,3 +157,7 @@ path = "../../widgets/recorder.rs"
 [[bin]]
 name = "rashell-widget-taskbar"
 path = "../../widgets/taskbar.rs"
+
+[[bin]]
+name = "rashell-widget-visualizer"
+path = "../../widgets/visualizer.rs"

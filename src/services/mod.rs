@@ -13,6 +13,7 @@ pub mod mpris;
 pub mod network;
 pub mod notifications;
 pub mod power;
+pub mod spectrum;
 pub mod tray;
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -33,6 +34,9 @@ pub struct Status {
     pub tray: rashell_widget::api::Tray,
     pub power: rashell_widget::api::Power,
     pub brightness: rashell_widget::api::Brightness,
+    /// Spectrum levels while a visualizer asks, see `spectrum_wanted`.
+    pub spectrum: Vec<f32>,
+    pub spectrum_asked: Option<Instant>,
     pub caffeine: bool,
     pub night_light: Option<u32>,
     /// `prefer-dark` in GNOME's `color-scheme`.
@@ -51,6 +55,11 @@ impl Status {
     /// Whether some widget wants wifi scanning.
     pub fn scan_network(&self) -> bool {
         self.network_scan_wanted.is_some_and(|t| t.elapsed() < Duration::from_secs(2))
+    }
+
+    /// Whether some widget subscribes to the spectrum.
+    pub fn spectrum_wanted(&self) -> bool {
+        self.spectrum_asked.is_some_and(|t| t.elapsed() < Duration::from_secs(2))
     }
 
     /// Whether some widget wants bluetooth discovery.
@@ -133,6 +142,8 @@ impl Services {
         spawn("notifications", move || notifications::run(shared, kick));
         let (shared, kick) = (services.shared.clone(), services.tray.clone());
         spawn("tray", move || tray::run(shared, kick));
+        let shared = services.shared.clone();
+        spawn("spectrum", move || spectrum::run(shared));
         let (shared, kick) = (services.shared.clone(), services.power.clone());
         spawn("power", move || power::run(shared, kick));
         let (shared, kick) = (services.shared.clone(), services.brightness.clone());

@@ -75,6 +75,13 @@ impl Audio {
     }
 }
 
+/// The spectrum of what plays, for visualizers: levels from 0 to 1, low
+/// frequencies first (log spaced). Captured only while subscribed.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Spectrum {
+    pub bars: Vec<f32>,
+}
+
 /// What a volume action applies to.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Target {

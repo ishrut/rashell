@@ -195,6 +195,7 @@ The names in `left`, `center` and `right` are widgets (see
 | pomodoro | start/pause | reset | minutes |
 | vpn | VPN list | | |
 | recorder | | | |
+| visualizer | spectrum popup | | |
 | window | | | |
 | sysmon | graphs | | |
 | text, spacer | `on_click` | | |
