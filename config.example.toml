@@ -137,6 +137,21 @@ timeout_ms = 1500
 bg_alpha = 0.92
 show = ["volume", "mic", "brightness", "caps_lock", "layout", "profile"]
 
+[display]                          # output profiles, applied through niri (its config is not edited)
+auto = true                        # apply the profile matching the connected outputs
+revert_seconds = 15                # `rashell msg display apply` reverts unless kept
+
+# [[display.profiles]]             # `rashell msg display show docked` prints the current setup
+# name = "docked"
+# [display.profiles.outputs.eDP-1]
+# off = true
+# [display.profiles.outputs.DP-1]
+# mode = "2560x1440@143.912"       # WIDTHxHEIGHT[@HZ] or "auto"
+# scale = 1.25
+# position = [0, 0]
+# transform = "normal"             # "90", "180", "270", "flipped", "flipped-90", …
+# vrr = false
+
 [idle]                             # off unless enabled: it would fight swayidle or hypridle
 enabled = false
 dim = 240                          # seconds idle before each stage, 0 for never

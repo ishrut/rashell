@@ -33,6 +33,7 @@ pub struct Config {
     pub notifications: NotificationConfig,
     pub osd: OsdConfig,
     pub idle: IdleConfig,
+    pub display: DisplayConfig,
     pub battery: BatteryConfig,
     pub launcher: LauncherConfig,
     pub wallpaper: WallpaperConfig,
@@ -71,6 +72,7 @@ impl Default for Config {
             notifications: NotificationConfig::default(),
             osd: OsdConfig::default(),
             idle: IdleConfig::default(),
+            display: DisplayConfig::default(),
             battery: BatteryConfig::default(),
             launcher: LauncherConfig::default(),
             wallpaper: WallpaperConfig::default(),
@@ -266,6 +268,54 @@ impl Default for NotificationConfig {
             rules: Vec::new(),
         }
     }
+}
+
+/// `[display]`: output profiles.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct DisplayConfig {
+    /// Apply the profile matching the connected outputs when they change.
+    pub auto: bool,
+    /// Seconds to confirm a profile applied by hand before it is reverted.
+    pub revert_seconds: u32,
+    pub profiles: Vec<DisplayProfile>,
+}
+
+impl Default for DisplayConfig {
+    fn default() -> Self {
+        Self { auto: true, revert_seconds: 15, profiles: Vec::new() }
+    }
+}
+
+/// `[[display.profiles]]`: settings for a set of outputs, used when exactly
+/// these outputs are connected.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct DisplayProfile {
+    pub name: String,
+    /// By connector name: `[display.profiles.outputs.DP-1]`.
+    pub outputs: BTreeMap<String, OutputSettings>,
+}
+
+/// How an output is set up; what is left out stays as it is.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize, serde::Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct OutputSettings {
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub off: bool,
+    /// `WIDTHxHEIGHT`, `WIDTHxHEIGHT@HZ` or `auto`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mode: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scale: Option<f64>,
+    /// `[x, y]` in logical pixels.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub position: Option<[i32; 2]>,
+    /// `normal`, `90`, `180`, `270`, `flipped`, `flipped-90`, …
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub transform: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub vrr: Option<bool>,
 }
 
 /// `[idle]`: what happens when the computer is left alone. Off unless

@@ -11,7 +11,6 @@
 pub mod generate;
 pub mod looks;
 pub mod palettes;
-pub mod sun;
 pub mod templates;
 
 use std::sync::Mutex;
@@ -19,6 +18,8 @@ use std::time::Duration;
 
 use chrono::{Datelike, Local, Timelike};
 use ratatui::style::Color;
+
+use rashell_widget::sun;
 
 use crate::bus::Bus;
 use crate::config::{Schedule, Theme, ThemeMode, ThemeSettings};

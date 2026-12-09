@@ -1,7 +1,13 @@
 #!/usr/bin/env -S rashell widget run
 //! Night light: tints the screens warmer. Click to toggle, scroll to
-//! change the temperature. With `from` and `to` it turns on and off by
-//! itself (a click still overrides until the next change of period).
+//! change the temperature. With `from` and `to`, or `schedule = "sun"` and
+//! your coordinates (on from sunset to sunrise), it turns on and off by
+//! itself; a click still overrides it until the next change.
+//!
+//! ```cargo
+//! [dependencies]
+//! chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+//! ```
 //!
 //! ```rashell
 //! name = "night-light"
@@ -11,6 +17,9 @@
 //! temperature = 4000   # kelvin
 //! from = ""            # e.g. "20:00"
 //! to = ""              # e.g. "07:00"
+//! schedule = "time"    # or "sun": from sunset to sunrise at latitude, longitude
+//! latitude = 0.0
+//! longitude = 0.0
 //! ```
 
 use std::time::Duration;
@@ -24,12 +33,21 @@ struct Params {
     temperature: u32,
     from: String,
     to: String,
+    schedule: String,
+    latitude: f64,
+    longitude: f64,
 }
 
 impl Default for Params {
     fn default() -> Self {
-        Self { temperature: 4000, from: String::new(), to: String::new() }
+        Self { temperature: 4000, from: String::new(), to: String::new(), schedule: "time".into(), latitude: 0.0, longitude: 0.0 }
     }
+}
+
+/// Whether it is night at a place, by the sun.
+fn sun_night(params: &Params, now: chrono::DateTime<chrono::Utc>) -> bool {
+    use chrono::{Datelike, Timelike};
+    !rashell_widget::sun::is_day(now.ordinal(), f64::from(now.hour() * 60 + now.minute()), params.latitude, params.longitude)
 }
 
 /// Minutes since midnight of `HH:MM`.
@@ -70,8 +88,12 @@ impl NightLight {
     }
 
     fn schedule(&mut self, ctx: &mut Ctx<Self>) {
-        let (Some(from), Some(to)) = (minutes(&self.params.from), minutes(&self.params.to)) else { return };
-        let want = in_period(now_minutes(), from, to);
+        let want = if self.params.schedule == "sun" {
+            sun_night(&self.params, chrono::Utc::now())
+        } else {
+            let (Some(from), Some(to)) = (minutes(&self.params.from), minutes(&self.params.to)) else { return };
+            in_period(now_minutes(), from, to)
+        };
         if self.scheduled != Some(want) {
             self.scheduled = Some(want);
             ctx.act_or_log(ShellAction::NightLight(want.then_some(self.params.temperature)));
@@ -152,6 +174,11 @@ mod tests {
         assert!(in_period(1300, 1200, 420) && in_period(60, 1200, 420) && !in_period(600, 1200, 420));
         assert!(in_period(600, 540, 1020) && !in_period(1100, 540, 1020));
         assert!(now_minutes() < 1440);
+        // Paris: night at midnight UTC in June, day at noon
+        let paris = Params { schedule: "sun".into(), latitude: 48.85, longitude: 2.35, ..Params::default() };
+        use chrono::TimeZone;
+        assert!(sun_night(&paris, chrono::Utc.with_ymd_and_hms(2026, 6, 21, 0, 0, 0).unwrap()));
+        assert!(!sun_night(&paris, chrono::Utc.with_ymd_and_hms(2026, 6, 21, 12, 0, 0).unwrap()));
     }
 
     #[test]

@@ -90,6 +90,7 @@ command table is `Daemon::handle` plus `COMMANDS` in `src/daemon.rs`.
 | `crates/rashell-bundled`, `widgets/` | The bundled widget scripts, built as binaries next to `rashell` so they need no compiler |
 | `launcher/` | The launcher window over a `Backend`: the provider widgets of `[launcher] providers` (routed by prefix, merged by score), or stdin lines for `rashell dmenu`. List, grid and spotlight layouts, item action menus, icons decoded on a thread. `edit.rs` is the readline input line. Closes on a flag (daemon) or a pid file (standalone) |
 | `idle.rs` | Opt-in idle stages over ext-idle-notify (dim, lock, screens off, suspend), inhibition for media and fullscreen, lock before sleep through logind, battery alerts |
+| `profiles.rs` | Output profiles: applied through `compositor::Backend::configure_output` when the outputs change, or by hand with a keep-or-revert question |
 | `dim.rs` | The dimming overlay, shared by idle dimming and `rashell msg dim` |
 | `osd.rs` | On-screen displays: a watcher of the services' state and a click-through overlay window; toasts from IPC and widgets |
 | `theme/` | Resolves `[theme]` into the colors in use: built-in `palettes`, dark/light by time or `sun`, palettes `generate`d from the wallpaper, `templates` for other apps, `looks` presets merged under the config. A daemon thread re-resolves it as time passes and publishes changes as a new configuration |

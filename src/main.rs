@@ -18,6 +18,7 @@ mod notifyd;
 mod osd;
 mod outputs;
 mod popup;
+mod profiles;
 mod services;
 mod theme;
 mod ui;

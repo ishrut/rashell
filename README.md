@@ -137,6 +137,7 @@ rashell msg notifications invoke-last          run the latest one's default acti
 rashell msg notifications dismiss-last
 rashell msg toast "build finished"             an on-screen message (`… 40%` shows a level)
 rashell msg dim 30%                            dim below the lowest brightness (0 to undo)
+rashell msg display apply docked               an output profile, kept only if confirmed
 rashell msg widget list|restart|log <name>
 rashell msg widget send <name> '<json>'
 rashell msg lock
@@ -320,6 +321,19 @@ notifications come at `[battery] warn` and `critical`, and `action` can
 suspend or hibernate when it runs out. The power popup offers hibernation
 when the system supports it, and counts down before logging out,
 rebooting or shutting down.
+
+### Displays
+
+`[[display.profiles]]` describe monitor setups (mode, scale, position,
+rotation, variable refresh, or off) for a set of connected outputs. The
+matching profile applies when monitors come and go.
+`rashell msg display apply <profile>` applies one by hand and asks to keep
+it, reverting after `revert_seconds` otherwise, and
+`rashell msg display show <name>` prints the current setup as a profile.
+Profiles change niri at runtime; its config file is left alone.
+
+The `night-light` widget follows `from`/`to` times, or the sun with
+`schedule = "sun"` and your coordinates.
 
 ### On-screen displays
 

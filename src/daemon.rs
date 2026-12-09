@@ -282,6 +282,8 @@ pub fn run(components: Vec<Component>) -> Result<(), String> {
 
     let services = components.contains(&Component::Bar).then(|| Services::start(bus.config().get().notifications.history_size));
     crate::dim::start(&bus);
+    let profiles_bus = bus.clone();
+    services::spawn("profiles", move || crate::profiles::watch(&profiles_bus));
     if let Some(services) = &services {
         crate::osd::start(&bus, services.shared.clone());
         let (idle_bus, shared) = (bus.clone(), services.shared.clone());
@@ -550,6 +552,15 @@ impl Daemon {
                 let id = crate::services::notifications::invoke_last(rest.first().copied().unwrap_or(""))?;
                 if id == 0 { Err("no notification".into()) } else { Ok(id.into()) }
             }
+            ["display"] => Ok(crate::compositor::get()
+                .output_states()
+                .into_iter()
+                .map(|(name, settings)| serde_json::json!({ "name": name, "settings": serde_json::to_value(settings).unwrap_or_default() }))
+                .collect()),
+            ["display", "profiles"] => Ok(self.bus.config().get().display.profiles.iter().map(|p| Value::String(p.name.clone())).collect()),
+            ["display", "apply", name] => crate::profiles::apply(&self.bus, name, true).map(|()| Value::Null),
+            ["display", "show"] => Ok(crate::profiles::current_toml("mine").into()),
+            ["display", "show", name] => Ok(crate::profiles::current_toml(name).into()),
             ["dim"] => Ok(crate::dim::user_level().into()),
             ["dim", level] => {
                 let level: f32 = level.trim_end_matches('%').parse().map_err(|_| format!("`{level}` isn't a level (0 to 1, or a percentage)"))?;
@@ -593,6 +604,7 @@ const COMMANDS: &[&str] = &[
     "notifications dnd [on|off|toggle]",
     "toast <text> [NN%]",
     "dim [level]   software dimming, 0 to 1 (or NN%)",
+    "display | display profiles | display apply <profile> | display show [name]",
     "theme dark|light|toggle",
     "notifications clear",
     "notifications dnd for <minutes> | dnd until <HH:MM>",

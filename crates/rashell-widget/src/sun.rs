@@ -1,4 +1,5 @@
-//! Sunrise and sunset, for switching between light and dark by the sun.
+//! Sunrise and sunset, for things that follow the sun: dark themes, night
+//! light.
 //! NOAA's general solar position approximation: good to a few minutes.
 
 /// Sunrise and sunset of day `day_of_year` (1 to 366) at a place, in

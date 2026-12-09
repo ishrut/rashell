@@ -71,6 +71,14 @@ pub trait Backend: Send + Sync {
     fn power_off_monitors(&self) -> Result<(), String>;
     /// Switches to the next (`next`) or previous keyboard layout.
     fn switch_layout(&self, next: bool) -> Result<(), String>;
+    /// Every output (on or off) and how it is set up.
+    fn output_states(&self) -> Vec<(String, crate::config::OutputSettings)> {
+        Vec::new()
+    }
+    /// Changes how an output is set up, until the compositor restarts.
+    fn configure_output(&self, _name: &str, _settings: &crate::config::OutputSettings) -> Result<(), String> {
+        Err("not supported on this compositor".into())
+    }
     /// Logical sizes of the outputs, by name.
     fn output_sizes(&self) -> Vec<(String, (u32, u32))> {
         Vec::new()

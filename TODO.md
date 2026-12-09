@@ -228,10 +228,10 @@ and `docs/decisions/0001`–`0003`.
 
 ## 9. Display and color
 
-- [ ] Night light / gamma (wlr-gamma-control): schedule, location, sunrise/sunset (N D M).
+- [x] Night light / gamma (wlr-gamma-control): schedule, location, sunrise/sunset (N D M).
 - [x] Software dimming below the hardware minimum (M): `rashell msg dim`, the brightness widget.
 - [x] Brightness via backlight and DDC/CI (N D).
-- [ ] Output profiles, with a keep-or-revert countdown (D M).
+- [x] Output profiles, with a keep-or-revert countdown (D M): `[[display.profiles]]`, at runtime through niri.
 
 ## 10. Theming
 

@@ -63,6 +63,7 @@ mod runtime;
 pub mod surface;
 pub mod testing;
 pub mod theme;
+pub mod sun;
 pub mod ui;
 pub mod weather;
 mod widget;
