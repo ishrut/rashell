@@ -15,6 +15,7 @@ pub mod notifications;
 pub mod power;
 pub mod spectrum;
 pub mod tray;
+pub mod watch;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -150,6 +151,7 @@ impl Services {
         let shared = services.shared.clone();
         spawn("compositor", move || compositor::get().follow(&mut |state| shared.lock().compositor = state.clone()));
         let (shared, kick) = (services.shared.clone(), services.network.clone());
+        watch::system_signals("network-signals", "org.freedesktop.NetworkManager", services.network.clone());
         spawn("network", move || network::run(shared, kick));
         let (shared, kick) = (services.shared.clone(), services.bluetooth.clone());
         spawn("bluetooth", move || bluetooth::run(shared, kick));
@@ -162,8 +164,11 @@ impl Services {
         let shared = services.shared.clone();
         spawn("spectrum", move || spectrum::run(shared));
         let (shared, kick) = (services.shared.clone(), services.power.clone());
+        watch::system_signals("upower-signals", "org.freedesktop.UPower", services.power.clone());
+        watch::system_signals("profile-signals", "net.hadess.PowerProfiles", services.power.clone());
         spawn("power", move || power::run(shared, kick));
         let (shared, kick) = (services.shared.clone(), services.brightness.clone());
+        watch::uevents("backlight-events", "backlight", services.brightness.clone());
         spawn("brightness", move || brightness::run(shared, kick));
         services
     }

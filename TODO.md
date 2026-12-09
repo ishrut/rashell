@@ -319,11 +319,11 @@ and `docs/decisions/0001`–`0003`.
 - [x] Weather (open-meteo, no API key): the `weather` widget.
 - [ ] Location (manual, or geoclue).
 - [ ] Calendar events (ics / CalDAV / khal).
-- [ ] UPower.
-- [ ] Brightness.
-- [ ] Idle.
-- [ ] PipeWire native.
-- [ ] NetworkManager over D-Bus.
+- [x] UPower, power profiles and NetworkManager follow their D-Bus signals instead of polling.
+- [x] Brightness: backlight through logind (followed through uevents), DDC/CI through `ddcutil` (cached, on its own thread) or `ddcutil-service`.
+- [x] Idle: ext-idle-notify (`[idle]`).
+- [x] PipeWire native.
+- [x] NetworkManager over D-Bus.
 - [ ] Polkit.
 
 ## 18. Packaging and docs

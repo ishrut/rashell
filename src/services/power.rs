@@ -18,7 +18,8 @@ pub fn run(shared: Shared, kick: Kick) {
     loop {
         let power = Connection::system().ok().map(|c| read(&c)).unwrap_or_default();
         shared.lock().power = power;
-        kick.wait(Duration::from_secs(10));
+        // UPower and power-profiles-daemon signals wake it on changes
+        kick.wait(Duration::from_secs(60));
     }
 }
 

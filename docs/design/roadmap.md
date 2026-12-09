@@ -169,3 +169,17 @@ Decisions (December 2026):
   keep-or-revert countdown.
 - **Media**: album art as half-blocks, a player picker, synced lyrics.
 
+## Services (TODO §17)
+
+Decisions (December 2026):
+
+| Topic | Decision |
+|---|---|
+| Polkit | rashell's agent registers by itself when no other agent holds the session, and retries while one does |
+| Location | Manual only: `[location]` (a city or coordinates), shared by weather, the control center, the sun schedule and night light. No geoclue |
+| Calendar | Read-only from `.ics` folders (vdirsyncer) and khal; no direct CalDAV for now |
+| DDC/CI | Keep `ddcutil`: detection cached, `--noverify` writes, off the main path; `ddcutil-service` over D-Bus when it runs |
+
+Also: UPower, power profiles and NetworkManager follow D-Bus signals, and
+backlights are watched with inotify, instead of polling.
+

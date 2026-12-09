@@ -120,7 +120,8 @@ pub fn run(shared: Shared, kick: Kick) {
             network.message = status.network.message.clone();
             status.network = network;
         }
-        kick.wait(Duration::from_secs(if popup_open { 3 } else { 6 }));
+        // signals wake it on changes; scanning shows new networks every few seconds
+        kick.wait(Duration::from_secs(if popup_open { 3 } else { 30 }));
     }
 }
 
