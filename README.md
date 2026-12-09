@@ -186,6 +186,11 @@ The names in `left`, `center` and `right` are widgets (see
 | power-profile | next profile | | next profile |
 | weather | forecast | | |
 | privacy | who uses the mic, camera or screen | | |
+| caffeine | keep the session awake | | |
+| night-light | toggle | | temperature |
+| dark-mode | dark or light apps | | |
+| screenshot | an area | the screen | (middle) a window |
+| color-picker | pick and copy a color | forget it | |
 | window | | | |
 | sysmon | graphs | | |
 | text, spacer | `on_click` | | |

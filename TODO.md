@@ -96,11 +96,11 @@ and `docs/decisions/0001`–`0003`.
 - [x] system monitor: CPU, RAM, GPU, temperature, network speed (N D): `sysmon`.
 - [x] weather (N D M): open-meteo via curl
 - [ ] audio visualizer (PipeWire spectrum) (N D M)
-- [ ] caffeine / idle inhibitor (N D)
-- [ ] night light toggle (N D)
-- [ ] dark/light theme toggle (N D)
-- [ ] screenshot button (N)
-- [ ] color picker (N D)
+- [x] caffeine / idle inhibitor (N D)
+- [x] night light toggle (N D): wlr gamma control, with a schedule
+- [x] dark/light theme toggle (N D): GNOME `color-scheme` for apps
+- [x] screenshot button (N)
+- [x] color picker (N D)
 - [x] custom button / custom script module (polling and streaming output) (N): the `command` widget.
 - [x] text and spacer (N)
 - [ ] VPN (D)

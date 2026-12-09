@@ -69,6 +69,11 @@ pub trait Backend: Send + Sync {
     fn power_off_monitors(&self) -> Result<(), String>;
     /// Switches to the next (`next`) or previous keyboard layout.
     fn switch_layout(&self, next: bool) -> Result<(), String>;
+    /// Takes a screenshot: `screen`, `window`, or anything else to choose
+    /// an area interactively.
+    fn screenshot(&self, kind: &str) -> Result<(), String>;
+    /// Lets the user click a pixel, returns its color (0 to 1), `None` if cancelled.
+    fn pick_color(&self) -> Result<Option<[f64; 3]>, String>;
     /// Ends the session.
     fn quit(&self) -> Result<(), String>;
 }
@@ -136,6 +141,14 @@ impl Backend for Generic {
     }
 
     fn switch_layout(&self, _: bool) -> Result<(), String> {
+        Err("not supported on this compositor".into())
+    }
+
+    fn screenshot(&self, _: &str) -> Result<(), String> {
+        Err("not supported on this compositor".into())
+    }
+
+    fn pick_color(&self) -> Result<Option<[f64; 3]>, String> {
         Err("not supported on this compositor".into())
     }
 

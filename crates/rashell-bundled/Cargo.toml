@@ -121,3 +121,23 @@ path = "../../widgets/weather.rs"
 [[bin]]
 name = "rashell-widget-privacy"
 path = "../../widgets/privacy.rs"
+
+[[bin]]
+name = "rashell-widget-caffeine"
+path = "../../widgets/caffeine.rs"
+
+[[bin]]
+name = "rashell-widget-night-light"
+path = "../../widgets/night-light.rs"
+
+[[bin]]
+name = "rashell-widget-dark-mode"
+path = "../../widgets/dark-mode.rs"
+
+[[bin]]
+name = "rashell-widget-screenshot"
+path = "../../widgets/screenshot.rs"
+
+[[bin]]
+name = "rashell-widget-color-picker"
+path = "../../widgets/color-picker.rs"

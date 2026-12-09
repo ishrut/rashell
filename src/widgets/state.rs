@@ -85,7 +85,8 @@ impl Topics {
         if let Some((cached, value)) = cache.as_ref()
             && *cached == key
         {
-            return value.clone();
+            let status = self.services.shared.lock();
+            return api::Shell { caffeine: status.caffeine, night_light: status.night_light, dark: status.dark, ..value.clone() };
         }
         let value = api::Shell {
             version: env!("CARGO_PKG_VERSION").into(),
@@ -93,9 +94,11 @@ impl Topics {
             wallpapers: crate::wallpaper::all_names(),
             user: std::env::var("USER").unwrap_or_default(),
             host: std::fs::read_to_string("/proc/sys/kernel/hostname").map(|h| h.trim().to_string()).unwrap_or_default(),
+            ..Default::default()
         };
         *cache = Some((key, value.clone()));
-        value
+        let status = self.services.shared.lock();
+        api::Shell { caffeine: status.caffeine, night_light: status.night_light, dark: status.dark, ..value }
     }
 }
 
@@ -273,6 +276,25 @@ pub fn act(ctx: &ActCtx, action: Action) -> Result<Reply, String> {
                 Ok(Reply::Message(name))
             }
             ShellAction::PowerOffMonitors => done(compositor::get().power_off_monitors()),
+            ShellAction::Caffeine(on) => done(s.display.send(crate::services::display::Request::Caffeine(on))),
+            ShellAction::NightLight(kelvin) => done(s.display.send(crate::services::display::Request::NightLight(kelvin))),
+            ShellAction::ColorScheme { dark } => {
+                let result = crate::services::set_color_scheme(dark);
+                if result.is_ok() {
+                    s.shared.lock().dark = dark;
+                }
+                done(result)
+            }
+            ShellAction::Screenshot(kind) => done(compositor::get().screenshot(&kind)),
+            ShellAction::PickColor => match compositor::get().pick_color()? {
+                Some([r, g, b]) => {
+                    let byte = |c: f64| (c.clamp(0.0, 1.0) * 255.0).round() as u8;
+                    let hex = format!("#{:02x}{:02x}{:02x}", byte(r), byte(g), byte(b));
+                    s.clipboard.copy(hex.clone());
+                    Ok(Reply::Message(hex))
+                }
+                None => Err("cancelled".into()),
+            },
         },
         Action::Audio(action) => done(s.audio.act(action)),
         Action::Network(action) => {

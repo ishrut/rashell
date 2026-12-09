@@ -7,6 +7,7 @@
 pub mod audio;
 pub mod bluetooth;
 pub mod brightness;
+pub mod display;
 pub mod clipboard;
 pub mod mpris;
 pub mod network;
@@ -32,6 +33,10 @@ pub struct Status {
     pub tray: rashell_widget::api::Tray,
     pub power: rashell_widget::api::Power,
     pub brightness: rashell_widget::api::Brightness,
+    pub caffeine: bool,
+    pub night_light: Option<u32>,
+    /// `prefer-dark` in GNOME's `color-scheme`.
+    pub dark: bool,
     /// When a widget subscribed to `NetworkScan` last asked: wifi is
     /// scanned while that is recent.
     pub network_scan_wanted: Option<Instant>,
@@ -87,6 +92,7 @@ impl Kick {
 pub struct Services {
     pub shared: Shared,
     pub audio: audio::Handle,
+    pub display: display::Handle,
     pub network: Kick,
     pub bluetooth: Kick,
     pub player: Kick,
@@ -102,6 +108,7 @@ impl Services {
         let shared = Shared::default();
         let services = Self {
             audio: audio::start(shared.clone()),
+            display: display::start(shared.clone()),
             network: Kick::default(),
             bluetooth: Kick::default(),
             player: Kick::default(),
@@ -113,6 +120,7 @@ impl Services {
             shared,
         };
 
+        services.shared.lock().dark = color_scheme_dark();
         let shared = services.shared.clone();
         spawn("compositor", move || compositor::get().follow(&mut |state| shared.lock().compositor = state.clone()));
         let (shared, kick) = (services.shared.clone(), services.network.clone());
@@ -131,6 +139,22 @@ impl Services {
         spawn("brightness", move || brightness::run(shared, kick));
         services
     }
+}
+
+/// Whether GNOME's `color-scheme` asks for dark themes.
+pub fn color_scheme_dark() -> bool {
+    crate::ui::output_of("gsettings", &["get", "org.gnome.desktop.interface", "color-scheme"]).is_some_and(|v| v.contains("dark"))
+}
+
+/// Asks applications for dark or light themes (GNOME's `color-scheme`,
+/// which the settings portal passes on to GTK, Qt and browsers).
+pub fn set_color_scheme(dark: bool) -> Result<(), String> {
+    let value = if dark { "prefer-dark" } else { "default" };
+    let status = std::process::Command::new("gsettings")
+        .args(["set", "org.gnome.desktop.interface", "color-scheme", value])
+        .status()
+        .map_err(|e| format!("gsettings: {e}"))?;
+    if status.success() { Ok(()) } else { Err("gsettings failed".into()) }
 }
 
 pub fn spawn(name: &str, f: impl FnOnce() + Send + 'static) {

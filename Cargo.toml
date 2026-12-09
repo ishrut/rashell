@@ -38,7 +38,7 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg"]
 resvg = { version = "0.51", default-features = false }
 zbus = { version = "5", default-features = false, features = ["blocking-api", "async-io"] }
 wayland-client = "0.31"
-wayland-protocols = { version = "0.32", features = ["client", "staging"] }
+wayland-protocols = { version = "0.32", features = ["client", "staging", "unstable"] }
 wayland-protocols-wlr = { version = "0.3", features = ["client"] }
 xkbcommon = "0.9"
 libc = "0.2"

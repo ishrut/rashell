@@ -186,8 +186,13 @@ fn connect() -> std::io::Result<UnixStream> {
 
 /// Sends a request and returns the `Ok` value of the reply.
 pub fn request(req: Value) -> Result<Value, String> {
+    request_waiting(req, Duration::from_secs(2))
+}
+
+/// Like [`request`], waiting up to `timeout` for the answer (picking waits for a click).
+fn request_waiting(req: Value, timeout: Duration) -> Result<Value, String> {
     let stream = connect().map_err(|e| e.to_string())?;
-    stream.set_read_timeout(Some(Duration::from_secs(2))).ok();
+    stream.set_read_timeout(Some(timeout)).ok();
     let mut writer = &stream;
     writeln!(writer, "{req}").map_err(|e| e.to_string())?;
     let mut line = String::new();
@@ -258,6 +263,19 @@ impl Backend for Niri {
 
     fn switch_layout(&self, next: bool) -> Result<(), String> {
         action("SwitchLayout", json!({ "layout": if next { "Next" } else { "Prev" } }))
+    }
+
+    fn screenshot(&self, kind: &str) -> Result<(), String> {
+        match kind {
+            "screen" => action("ScreenshotScreen", json!({ "write_to_disk": true, "show_pointer": false })),
+            "window" => action("ScreenshotWindow", json!({ "id": null, "write_to_disk": true })),
+            _ => action("Screenshot", json!({ "show_pointer": false })),
+        }
+    }
+
+    fn pick_color(&self) -> Result<Option<[f64; 3]>, String> {
+        let reply = request_waiting(json!("PickColor"), Duration::from_secs(60))?;
+        Ok(parse(&reply["PickedColor"]["rgb"]))
     }
 
     fn quit(&self) -> Result<(), String> {

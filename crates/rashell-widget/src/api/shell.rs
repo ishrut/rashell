@@ -14,6 +14,12 @@ pub struct Shell {
     /// The user's name and host, for greetings.
     pub user: String,
     pub host: String,
+    /// The session is kept awake.
+    pub caffeine: bool,
+    /// Night light's colour temperature while it is on.
+    pub night_light: Option<u32>,
+    /// Applications are asked to use dark themes.
+    pub dark: bool,
 }
 
 /// Ends or pauses the session.
@@ -41,4 +47,14 @@ pub enum ShellAction {
     Wallpaper(String),
     /// Turns the monitors off until the next input.
     PowerOffMonitors,
+    /// Keeps the session from idling (blanking, locking) while on.
+    Caffeine(bool),
+    /// Tints the screens to a colour temperature in kelvin, `None` for off.
+    NightLight(Option<u32>),
+    /// Asks applications for dark (`true`) or light themes.
+    ColorScheme { dark: bool },
+    /// `area` (interactive), `screen` or `window`.
+    Screenshot(String),
+    /// Lets the user click a pixel; answers `Reply::Message("#rrggbb")`.
+    PickColor,
 }
