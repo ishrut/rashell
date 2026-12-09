@@ -97,3 +97,19 @@ path = "../../widgets/spacer.rs"
 [[bin]]
 name = "rashell-widget-tray"
 path = "../../widgets/tray.rs"
+
+[[bin]]
+name = "rashell-widget-battery"
+path = "../../widgets/battery.rs"
+
+[[bin]]
+name = "rashell-widget-brightness"
+path = "../../widgets/brightness.rs"
+
+[[bin]]
+name = "rashell-widget-keyboard"
+path = "../../widgets/keyboard.rs"
+
+[[bin]]
+name = "rashell-widget-power-profile"
+path = "../../widgets/power-profile.rs"

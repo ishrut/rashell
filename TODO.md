@@ -87,11 +87,11 @@ and `docs/decisions/0001`–`0003`.
 - [x] active window title + icon (N): `window`.
 - [ ] taskbar: running and pinned apps, grouped by workspace (N D)
 - [x] system tray (StatusNotifierItem) (N D): `tray`, with dbusmenu menus.
-- [ ] battery (UPower), plus peripheral batteries (N D)
-- [ ] brightness: backlight, DDC/I2C (N D)
-- [ ] keyboard layout (N M)
-- [ ] lock keys: caps/num/scroll (N)
-- [ ] power profile (power-profiles-daemon / tuned / tlp) (N D)
+- [x] battery (UPower), plus peripheral batteries (N D)
+- [x] brightness: backlight, DDC/I2C (N D)
+- [x] keyboard layout (N M)
+- [x] lock keys: caps/num/scroll (N): in `keyboard`.
+- [x] power profile (power-profiles-daemon) (N D)
 - [ ] privacy indicator: mic, camera, or screen capture in use (N)
 - [ ] system monitor: CPU, RAM, GPU, temperature, network speed (N D)
 - [ ] weather (N D M)

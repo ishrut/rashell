@@ -13,6 +13,7 @@ pub mod audio;
 pub mod bluetooth;
 pub mod clipboard;
 pub mod compositor;
+pub mod hardware;
 pub mod media;
 pub mod network;
 pub mod notifications;
@@ -26,6 +27,7 @@ pub use audio::{Audio, AudioAction};
 pub use bluetooth::{Bluetooth, BluetoothAction};
 pub use clipboard::{Clipboard, ClipboardAction};
 pub use compositor::{Compositor, CompositorAction, Window, Workspace};
+pub use hardware::{Brightness, BrightnessAction, Keyboard, Power, PowerAction};
 pub use media::{Media, MediaAction};
 pub use network::{Network, NetworkAction};
 pub use notifications::{NotificationAction, Notifications};
@@ -53,6 +55,9 @@ pub enum TopicKind {
     Clipboard,
     Notifications,
     Tray,
+    Keyboard,
+    Power,
+    Brightness,
 }
 
 /// A new value of a topic.
@@ -68,6 +73,9 @@ pub enum StateUpdate {
     Clipboard(Clipboard),
     Notifications(Notifications),
     Tray(Tray),
+    Keyboard(Keyboard),
+    Power(Power),
+    Brightness(Brightness),
 }
 
 impl StateUpdate {
@@ -83,6 +91,9 @@ impl StateUpdate {
             Self::Clipboard(_) => TopicKind::Clipboard,
             Self::Notifications(_) => TopicKind::Notifications,
             Self::Tray(_) => TopicKind::Tray,
+            Self::Keyboard(_) => TopicKind::Keyboard,
+            Self::Power(_) => TopicKind::Power,
+            Self::Brightness(_) => TopicKind::Brightness,
         }
     }
 }
@@ -117,6 +128,9 @@ topic!(Media, Media);
 topic!(Clipboard, Clipboard);
 topic!(Notifications, Notifications);
 topic!(Tray, Tray);
+topic!(Keyboard, Keyboard);
+topic!(Power, Power);
+topic!(Brightness, Brightness);
 
 /// Subscribing to this gives the [`Network`] topic with wifi scanning on.
 pub struct NetworkScan;
@@ -150,6 +164,8 @@ pub enum Action {
     Clipboard(ClipboardAction),
     Notifications(NotificationAction),
     Tray(TrayAction),
+    Power(PowerAction),
+    Brightness(BrightnessAction),
 }
 
 macro_rules! action {
@@ -170,6 +186,8 @@ action!(MediaAction, Media);
 action!(ClipboardAction, Clipboard);
 action!(NotificationAction, Notifications);
 action!(TrayAction, Tray);
+action!(PowerAction, Power);
+action!(BrightnessAction, Brightness);
 
 /// The shell's answer to an [`Action`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

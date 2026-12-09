@@ -6,12 +6,12 @@ use std::time::Instant;
 
 use rashell_widget::api::{
     self, Action, BluetoothAction, ClipboardAction, CompositorAction, MediaAction, NetworkAction, NotificationAction, Reply,
-    Session, ShellAction, StateUpdate, TopicKind, TrayAction,
+    Session, ShellAction, StateUpdate, TopicKind, TrayAction, BrightnessAction, PowerAction,
 };
 
 use crate::bus::{Bus, Command};
 use crate::compositor;
-use crate::services::{Services, Status, bluetooth, mpris, network, notifications, tray};
+use crate::services::{Services, Status, bluetooth, brightness, mpris, network, notifications, power, tray};
 
 /// Builds the current value of topics.
 pub struct Topics {
@@ -63,6 +63,19 @@ impl Topics {
             TopicKind::Clipboard => StateUpdate::Clipboard(api::Clipboard { history: self.services.shared.lock().clipboard.clone() }),
             TopicKind::Notifications => StateUpdate::Notifications(notifications_state(&self.services.shared.lock().notifications)),
             TopicKind::Tray => StateUpdate::Tray(self.services.shared.lock().tray.clone()),
+            TopicKind::Power => StateUpdate::Power(self.services.shared.lock().power.clone()),
+            TopicKind::Brightness => StateUpdate::Brightness(self.services.shared.lock().brightness.clone()),
+            TopicKind::Keyboard => {
+                let status = self.services.shared.lock();
+                let led = |name: &str| lock_led(name);
+                StateUpdate::Keyboard(api::Keyboard {
+                    layouts: status.compositor.keyboard_layouts.clone(),
+                    current: status.compositor.current_layout,
+                    caps_lock: led("capslock"),
+                    num_lock: led("numlock"),
+                    scroll_lock: led("scrolllock"),
+                })
+            }
         }
     }
 
@@ -84,6 +97,14 @@ impl Topics {
         *cache = Some((key, value.clone()));
         value
     }
+}
+
+/// Whether a lock key's LED is on (`/sys/class/leds/*::capslock`).
+fn lock_led(name: &str) -> bool {
+    let Ok(entries) = std::fs::read_dir("/sys/class/leds") else { return false };
+    entries.flatten().filter(|e| e.file_name().to_string_lossy().ends_with(&format!("::{name}"))).any(|e| {
+        std::fs::read_to_string(e.path().join("brightness")).is_ok_and(|v| v.trim() != "0")
+    })
 }
 
 fn compositor_state(state: &compositor::State) -> api::Compositor {
@@ -236,6 +257,7 @@ pub fn act(ctx: &ActCtx, action: Action) -> Result<Reply, String> {
                     compositor::spawn_sh(&line);
                     Ok(())
                 }
+                CompositorAction::SwitchLayout { next } => backend.switch_layout(next),
             })
         }
         Action::Shell(action) => match action {
@@ -336,6 +358,29 @@ pub fn act(ctx: &ActCtx, action: Action) -> Result<Reply, String> {
             };
             s.tray.kick();
             result
+        }
+        Action::Power(PowerAction::SetProfile(profile)) => {
+            let result = power::set_profile(&profile);
+            s.power.kick();
+            done(result)
+        }
+        Action::Brightness(action) => {
+            let displays = s.shared.lock().brightness.displays.clone();
+            let targets = |id: Option<String>| -> Vec<(String, u8)> {
+                displays.iter().filter(|d| id.as_ref().is_none_or(|i| *i == d.id)).map(|d| (d.id.clone(), d.percent)).collect()
+            };
+            let mut result = Ok(());
+            let set = |id: &str, value: i32, result: &mut Result<(), String>| {
+                if let Err(e) = brightness::set(id, value.clamp(1, 100) as u8) {
+                    *result = Err(e);
+                }
+            };
+            match action {
+                BrightnessAction::Set(id, percent) => targets(id).iter().for_each(|(d, _)| set(d, i32::from(percent), &mut result)),
+                BrightnessAction::Change(id, delta) => targets(id).iter().for_each(|(d, now)| set(d, i32::from(*now) + i32::from(delta), &mut result)),
+            }
+            s.brightness.kick();
+            done(result)
         }
         Action::Notifications(action) => {
             match action {

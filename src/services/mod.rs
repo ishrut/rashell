@@ -6,10 +6,12 @@
 
 pub mod audio;
 pub mod bluetooth;
+pub mod brightness;
 pub mod clipboard;
 pub mod mpris;
 pub mod network;
 pub mod notifications;
+pub mod power;
 pub mod tray;
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -28,6 +30,8 @@ pub struct Status {
     pub clipboard: Vec<String>,
     pub notifications: notifications::Center,
     pub tray: rashell_widget::api::Tray,
+    pub power: rashell_widget::api::Power,
+    pub brightness: rashell_widget::api::Brightness,
     /// When a widget subscribed to `NetworkScan` last asked: wifi is
     /// scanned while that is recent.
     pub network_scan_wanted: Option<Instant>,
@@ -88,6 +92,8 @@ pub struct Services {
     pub player: Kick,
     pub notifications: Kick,
     pub tray: Kick,
+    pub power: Kick,
+    pub brightness: Kick,
     pub clipboard: clipboard::Clipboard,
 }
 
@@ -101,6 +107,8 @@ impl Services {
             player: Kick::default(),
             notifications: Kick::default(),
             tray: Kick::default(),
+            power: Kick::default(),
+            brightness: Kick::default(),
             clipboard: clipboard::Clipboard::start(shared.clone(), history_size.min(50)),
             shared,
         };
@@ -117,6 +125,10 @@ impl Services {
         spawn("notifications", move || notifications::run(shared, kick));
         let (shared, kick) = (services.shared.clone(), services.tray.clone());
         spawn("tray", move || tray::run(shared, kick));
+        let (shared, kick) = (services.shared.clone(), services.power.clone());
+        spawn("power", move || power::run(shared, kick));
+        let (shared, kick) = (services.shared.clone(), services.brightness.clone());
+        spawn("brightness", move || brightness::run(shared, kick));
         services
     }
 }

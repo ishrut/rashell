@@ -180,6 +180,10 @@ The names in `left`, `center` and `right` are widgets (see
 | notifications | notification center, timed do not disturb | do not disturb | |
 | power | lock, monitors off, suspend, log out, reboot, shut down | | |
 | tray | activate an item | its menu | scroll it |
+| battery | batteries (peripherals too) and power profile | | |
+| brightness | a slider per display | | brightness |
+| keyboard | next layout | previous layout | layouts |
+| power-profile | next profile | | next profile |
 | window | | | |
 | sysmon | graphs | | |
 | text, spacer | `on_click` | | |
@@ -339,6 +343,8 @@ wallpaper = "fire"   # this wallpaper instead of the selected one, "none" for no
 | player | MPRIS over D-Bus |
 | clipboard | `wlr-data-control` (built in, history kept in memory) |
 | power | `systemctl` |
+| battery, power-profile | UPower, power-profiles-daemon over D-Bus |
+| brightness | backlight through logind, `ddcutil` for external monitors |
 
 Missing services simply hide their widget.
 

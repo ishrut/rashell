@@ -84,6 +84,8 @@ pub enum CompositorAction {
     Spawn(Vec<String>),
     /// Start a `sh -c` command line.
     SpawnShell(String),
+    /// The next (`next`) or previous keyboard layout.
+    SwitchLayout { next: bool },
 }
 
 #[cfg(test)]

@@ -57,6 +57,8 @@ struct Layout {
 struct NiriState {
     workspaces: Vec<Workspace>,
     windows: Vec<Window>,
+    layouts: Vec<String>,
+    current_layout: usize,
 }
 
 impl NiriState {
@@ -88,6 +90,8 @@ impl NiriState {
                     order: w.layout.as_ref().and_then(|l| l.pos_in_scrolling_layout).unwrap_or((usize::MAX, 0)),
                 })
                 .collect(),
+            keyboard_layouts: self.layouts.clone(),
+            current_layout: self.current_layout,
         }
     }
 
@@ -147,6 +151,14 @@ impl NiriState {
                 if let (Some(id), Some(urgent)) = (body["id"].as_u64(), body["urgent"].as_bool()) {
                     self.windows.iter_mut().filter(|w| w.id == id).for_each(|w| w.is_urgent = urgent);
                 }
+            }
+            "KeyboardLayoutsChanged" => {
+                let layouts = &body["keyboard_layouts"];
+                self.layouts = parse(&layouts["names"]).unwrap_or_default();
+                self.current_layout = layouts["current_idx"].as_u64().unwrap_or(0) as usize;
+            }
+            "KeyboardLayoutSwitched" => {
+                self.current_layout = body["idx"].as_u64().unwrap_or(0) as usize;
             }
             "WindowLayoutsChanged" => {
                 let Some(changes) = body["changes"].as_array() else { return };
@@ -242,6 +254,10 @@ impl Backend for Niri {
 
     fn power_off_monitors(&self) -> Result<(), String> {
         action("PowerOffMonitors", json!({}))
+    }
+
+    fn switch_layout(&self, next: bool) -> Result<(), String> {
+        action("SwitchLayout", json!({ "layout": if next { "Next" } else { "Prev" } }))
     }
 
     fn quit(&self) -> Result<(), String> {

@@ -48,6 +48,9 @@ pub struct Window {
 pub struct State {
     pub workspaces: Vec<Workspace>,
     pub windows: Vec<Window>,
+    /// Keyboard layout names, and the index of the current one.
+    pub keyboard_layouts: Vec<String>,
+    pub current_layout: usize,
 }
 
 /// A compositor rashell can talk to.
@@ -64,6 +67,8 @@ pub trait Backend: Send + Sync {
     /// Starts a program so that it is not a child of rashell.
     fn spawn(&self, command: &[String]) -> Result<(), String>;
     fn power_off_monitors(&self) -> Result<(), String>;
+    /// Switches to the next (`next`) or previous keyboard layout.
+    fn switch_layout(&self, next: bool) -> Result<(), String>;
     /// Ends the session.
     fn quit(&self) -> Result<(), String>;
 }
@@ -127,6 +132,10 @@ impl Backend for Generic {
     }
 
     fn power_off_monitors(&self) -> Result<(), String> {
+        Err("not supported on this compositor".into())
+    }
+
+    fn switch_layout(&self, _: bool) -> Result<(), String> {
         Err("not supported on this compositor".into())
     }
 
