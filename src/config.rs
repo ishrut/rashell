@@ -20,6 +20,12 @@ pub struct Config {
     pub icon_theme: Option<String>,
     /// Radius of rounded screen corners in pixels, 0 for square ones.
     pub screen_corners: u32,
+    /// `[theme]`: what decides the colors.
+    #[serde(rename = "theme")]
+    pub theme_settings: ThemeSettings,
+    /// The colors in use, resolved from `theme_settings` (and the time of
+    /// day in auto mode).
+    #[serde(skip)]
     pub theme: Theme,
     pub bar: BarConfig,
     /// More bars (`[[bars]]`), besides `[bar]`.
@@ -55,6 +61,7 @@ impl Default for Config {
             icons: IconSet::Unicode,
             icon_theme: None,
             screen_corners: 0,
+            theme_settings: ThemeSettings::default(),
             theme: Theme::default(),
             bar: BarConfig::default(),
             bars: Vec::new(),
@@ -367,22 +374,139 @@ impl Default for LockConfig {
     }
 }
 
-/// Colors of every component. Values are `#rrggbb` hex strings in the file.
-#[derive(Debug, Clone, Copy, Deserialize)]
-#[serde(default)]
+/// `[theme]`: a palette (or one for dark and one for light mode), when to
+/// be dark, and colors replacing the palette's. Resolved into a [`Theme`]
+/// by `crate::theme`.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ThemeSettings {
+    /// A built-in palette (`rashell theme list`), its family
+    /// (`catppuccin`), or `wallpaper` for colors taken from the wallpaper.
+    pub palette: Option<String>,
+    /// `dark`, `light` or `auto`; the palette's own when unset.
+    pub mode: Option<ThemeMode>,
+    /// Palettes for each mode, instead of `palette`'s family.
+    pub dark: Option<String>,
+    pub light: Option<String>,
+    /// What `auto` follows.
+    pub schedule: Schedule,
+    /// Light from `day` to `night` with the `time` schedule.
+    pub day: Option<String>,
+    pub night: Option<String>,
+    /// Where you are, for the `sun` schedule.
+    pub latitude: f64,
+    pub longitude: f64,
+    /// Sets GNOME's `color-scheme` to follow, so apps go dark too.
+    pub gnome: Option<bool>,
+    /// Border style of popups, the launcher, notifications and the lock.
+    pub borders: BorderStyle,
+    /// Files written from templates when the colors change.
+    pub templates: Vec<TemplateConfig>,
+    #[serde(deserialize_with = "opt_hex")] pub bg: Option<Color>,
+    #[serde(deserialize_with = "opt_hex")] pub surface: Option<Color>,
+    #[serde(deserialize_with = "opt_hex")] pub fg: Option<Color>,
+    #[serde(deserialize_with = "opt_hex")] pub dim: Option<Color>,
+    #[serde(deserialize_with = "opt_hex")] pub border: Option<Color>,
+    #[serde(deserialize_with = "opt_hex")] pub accent: Option<Color>,
+    #[serde(deserialize_with = "opt_hex")] pub red: Option<Color>,
+    #[serde(deserialize_with = "opt_hex")] pub green: Option<Color>,
+    #[serde(deserialize_with = "opt_hex")] pub yellow: Option<Color>,
+    #[serde(deserialize_with = "opt_hex")] pub blue: Option<Color>,
+    #[serde(deserialize_with = "opt_hex")] pub magenta: Option<Color>,
+    #[serde(deserialize_with = "opt_hex")] pub cyan: Option<Color>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ThemeMode {
+    Dark,
+    Light,
+    /// By `schedule`.
+    Auto,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Schedule {
+    /// Light between `day` and `night`.
+    #[default]
+    Time,
+    /// Light while the sun is up at `latitude`, `longitude`.
+    Sun,
+}
+
+/// `[[theme.templates]]`: a file written from a template with the colors.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct TemplateConfig {
+    /// A bundled template (`rashell theme templates`) or a template file.
+    pub template: String,
+    /// Where to write it; the bundled template's usual place when unset.
+    pub output: Option<String>,
+    /// A shell command run after writing it, e.g. to reload the app.
+    pub reload: Option<String>,
+}
+
+/// How boxes are drawn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum BorderStyle {
+    #[default]
+    Rounded,
+    Plain,
+    Double,
+    Thick,
+    /// `+`, `-` and `|`, for any font.
+    Ascii,
+}
+
+impl BorderStyle {
+    pub fn set(self) -> ratatui::symbols::border::Set<'static> {
+        use ratatui::symbols::border;
+        match self {
+            BorderStyle::Rounded => border::ROUNDED,
+            BorderStyle::Plain => border::PLAIN,
+            BorderStyle::Double => border::DOUBLE,
+            BorderStyle::Thick => border::THICK,
+            BorderStyle::Ascii => border::Set {
+                top_left: "+",
+                top_right: "+",
+                bottom_left: "+",
+                bottom_right: "+",
+                vertical_left: "|",
+                vertical_right: "|",
+                horizontal_top: "-",
+                horizontal_bottom: "-",
+            },
+        }
+    }
+}
+
+/// Colors of every component, resolved from [`ThemeSettings`].
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Theme {
-    #[serde(deserialize_with = "hex")] pub bg: Color,
-    #[serde(deserialize_with = "hex")] pub surface: Color,
-    #[serde(deserialize_with = "hex")] pub fg: Color,
-    #[serde(deserialize_with = "hex")] pub dim: Color,
-    #[serde(deserialize_with = "hex")] pub border: Color,
-    #[serde(deserialize_with = "hex")] pub accent: Color,
-    #[serde(deserialize_with = "hex")] pub red: Color,
-    #[serde(deserialize_with = "hex")] pub green: Color,
-    #[serde(deserialize_with = "hex")] pub yellow: Color,
-    #[serde(deserialize_with = "hex")] pub blue: Color,
-    #[serde(deserialize_with = "hex")] pub magenta: Color,
-    #[serde(deserialize_with = "hex")] pub cyan: Color,
+    pub bg: Color,
+    pub surface: Color,
+    pub fg: Color,
+    pub dim: Color,
+    pub border: Color,
+    pub accent: Color,
+    pub red: Color,
+    pub green: Color,
+    pub yellow: Color,
+    pub blue: Color,
+    pub magenta: Color,
+    pub cyan: Color,
+    /// Whether it is a dark theme.
+    pub dark: bool,
+    pub borders: BorderStyle,
+}
+
+impl Theme {
+    /// A bordered block in the theme's border style.
+    pub fn block<'a>(&self) -> ratatui::widgets::Block<'a> {
+        ratatui::widgets::Block::bordered().border_set(self.borders.set())
+    }
 }
 
 impl Default for Theme {
@@ -401,6 +525,8 @@ impl Default for Theme {
             blue: Color::Rgb(0x83, 0xa5, 0x98),
             magenta: Color::Rgb(0xd3, 0x86, 0x9b),
             cyan: Color::Rgb(0x8e, 0xc0, 0x7c),
+            dark: true,
+            borders: BorderStyle::Rounded,
         }
     }
 }
@@ -414,9 +540,9 @@ pub fn parse_hex(value: &str) -> Option<Color> {
     Some(Color::Rgb(channel(0)?, channel(2)?, channel(4)?))
 }
 
-fn hex<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Color, D::Error> {
+fn opt_hex<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Color>, D::Error> {
     let value = String::deserialize(deserializer)?;
-    parse_hex(&value).ok_or_else(|| serde::de::Error::custom(format!("invalid color `{value}`, expected #rrggbb")))
+    parse_hex(&value).map(Some).ok_or_else(|| serde::de::Error::custom(format!("invalid color `{value}`, expected #rrggbb")))
 }
 
 impl Config {
@@ -438,7 +564,17 @@ impl Config {
     }
 
     pub fn parse(text: &str) -> Result<Self, String> {
-        toml::from_str(text).map_err(|e| e.to_string())
+        let mut table: toml::Table = text.parse().map_err(|e: toml::de::Error| e.to_string())?;
+        // a look's settings go beneath the file's own
+        if let Some(look) = table.remove("look") {
+            let name = look.as_str().ok_or("`look` is a name or a file")?;
+            let mut base = crate::theme::looks::load(name)?;
+            crate::theme::looks::merge(&mut base, table);
+            table = base;
+        }
+        let mut config: Self = table.try_into().map_err(|e: toml::de::Error| e.to_string())?;
+        config.theme = crate::theme::resolve(&config.theme_settings);
+        Ok(config)
     }
 
     /// Loads the configuration, see [`locate`](Self::locate). A missing

@@ -277,6 +277,8 @@ pub fn run(components: Vec<Component>) -> Result<(), String> {
     });
     let watch_bus = bus.clone();
     services::spawn("config", move || watch_config(&watch_bus));
+    let theme_bus = bus.clone();
+    services::spawn("theme", move || crate::theme::run(&theme_bus));
 
     let services = components.contains(&Component::Bar).then(|| Services::start(bus.config().get().notifications.history_size));
     let daemon = Arc::new(Daemon {
@@ -538,6 +540,15 @@ impl Daemon {
                 let id = crate::services::notifications::invoke_last(rest.first().copied().unwrap_or(""))?;
                 if id == 0 { Err("no notification".into()) } else { Ok(id.into()) }
             }
+            ["theme", mode @ ("dark" | "light" | "toggle")] => {
+                let dark = match *mode {
+                    "dark" => true,
+                    "light" => false,
+                    _ => !self.bus.config().get().theme.dark,
+                };
+                crate::theme::set_dark(dark);
+                Ok(dark.into())
+            }
             ["notifications", "dismiss-last"] => {
                 let id = crate::services::notifications::dismiss_last()?;
                 if id == 0 { Err("no notification".into()) } else { Ok(id.into()) }
@@ -561,6 +572,7 @@ const COMMANDS: &[&str] = &[
     "wallpaper [get|list]",
     "wallpaper set <name>|next|prev",
     "notifications dnd [on|off|toggle]",
+    "theme dark|light|toggle",
     "notifications clear",
     "notifications dnd for <minutes> | dnd until <HH:MM>",
     "notifications invoke-last [action] | dismiss-last",

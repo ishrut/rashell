@@ -31,7 +31,7 @@ use rashell_widget::image::ImageSource;
 use ratatui::layout::{Rect, Size};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Clear, Widget};
+use ratatui::widgets::{Clear, Widget};
 use serde::{Deserialize, Serialize};
 use zbus::object_server::SignalEmitter;
 use zbus::zvariant::OwnedValue;
@@ -686,8 +686,8 @@ impl Popups {
                     let age = chrono::Local::now().timestamp() - n.time;
                     let age = if age < 60 { "now".to_string() } else { format!("{}m", age / 60) };
                     let title = if card.ids.len() > 1 { format!(" {} ({}) ", n.app, card.ids.len()) } else { format!(" {} ", n.app) };
-                    let block = Block::bordered()
-                        .border_type(BorderType::Rounded)
+                    let block = theme
+                        .block()
                         .border_style(Style::new().fg(border))
                         .title(Span::styled(title, Style::new().fg(theme.accent)))
                         .title_top(Line::from(Span::styled(format!(" {age} "), Style::new().fg(theme.dim))).right_aligned())

@@ -11,7 +11,7 @@ use rashell_widget::proto::{Button, Input as WidgetInput};
 use ratatui::layout::{Position, Rect};
 use ratatui::style::Style;
 use ratatui::text::Line;
-use ratatui::widgets::{Block, BorderType, Paragraph, Widget};
+use ratatui::widgets::{Paragraph, Widget};
 
 use super::{Host, Status, resolve_arg};
 use crate::bus::{Bus, Command};
@@ -102,8 +102,8 @@ pub fn run(arg: &str) -> Result<(), String> {
                 Status::Building => "building…".to_string(),
                 Status::Failed(e) => format!("failed: {}", e.lines().next().unwrap_or_default()),
             };
-            Block::bordered()
-                .border_type(BorderType::Rounded)
+            theme
+                .block()
                 .border_style(Style::new().fg(theme.border))
                 .title(format!(" {name}: {state} "))
                 .title_bottom(Line::from(" Esc to close ").right_aligned())

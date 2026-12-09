@@ -19,7 +19,7 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::{Position as Pos, Rect};
 use ratatui::style::{Color, Style};
 use ratatui::text::Span;
-use ratatui::widgets::{Block, BorderType, Widget};
+use ratatui::widgets::Widget;
 
 use crate::bus::Command;
 use crate::config::{BarConfig, BarStyle, Config, Position};
@@ -286,7 +286,7 @@ impl Bar<'_> {
         let style = self.bar.style;
         let border = self.frame_border();
         if style == BarStyle::Frame {
-            Block::bordered().border_type(BorderType::Rounded).border_style(Style::new().fg(theme.border)).render(full, buf);
+            theme.block().border_style(Style::new().fg(theme.border)).render(full, buf);
         }
         let area = Rect::new(full.x + border, full.y + border, full.width.saturating_sub(2 * border), full.height.saturating_sub(2 * border));
         let vertical = self.vertical();

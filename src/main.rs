@@ -16,6 +16,7 @@ mod notifyd;
 mod outputs;
 mod popup;
 mod services;
+mod theme;
 mod ui;
 mod wallpaper;
 mod widgets;
@@ -38,6 +39,13 @@ commands:
   wallpaper next|prev    cycle through the wallpapers
   launcher               open the launcher, or close it if it is open
   dmenu [-p prompt]      pick one of the lines of stdin, print it
+  theme [list]           the built-in palettes
+  theme show             the colors in use, as [theme] lines
+  theme generate [w]     palettes from a wallpaper or a picture
+  theme templates        the bundled app templates
+  theme dark|light|toggle  switch the running shell
+  look [list]            the built-in looks (layout, theme, fonts, motion)
+  look export            the look of your configuration, to keep or share
   popup <widget>         toggle a widget's popup: clock, player, clipboard,
                          bluetooth, network, volume, notifications, power, …
   lock                   lock the session
@@ -71,6 +79,14 @@ fn main() {
         "dmenu" => match launcher::dmenu(&Config::load(), &args[1..]) {
             Ok(code) => std::process::exit(code),
             Err(e) => Err(e),
+        },
+        "look" => theme::looks::command(&args[1..]),
+        "theme" => match args.get(1).map(String::as_str) {
+            Some(mode @ ("dark" | "light" | "toggle")) => match ipc::forward(&["theme", mode]) {
+                Some(result) => result.map(drop),
+                None => Err("rashell is not running: dark and light switch the running shell".into()),
+            },
+            _ => theme::command(&args[1..]),
         },
         "popup" => match args.get(1) {
             Some(name) => match ipc::forward(&["popup", name]) {

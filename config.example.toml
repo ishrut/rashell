@@ -6,20 +6,28 @@ font_size = 16.0
 icons = "unicode"                  # "ascii", "unicode" or "nerd" (needs a Nerd Font)
 # icon_theme = "Papirus"           # application icons, GTK's theme when unset
 screen_corners = 0                 # rounded screen corners, radius in pixels (bar color)
+# look = "pills"                   # a preset beneath these settings: `rashell look list`, or a file
 
-[theme]                            # gruvbox dark
-bg = "#1d2021"
-surface = "#32302f"
-fg = "#ebdbb2"
-dim = "#928374"
-border = "#504945"
-accent = "#fe8019"
-red = "#fb4934"
-green = "#b8bb26"
-yellow = "#fabd2f"
-blue = "#83a598"
-magenta = "#d3869b"
-cyan = "#8ec07c"
+[theme]
+palette = "gruvbox"                # `rashell theme list`, a family like "catppuccin", or "wallpaper"
+# mode = "dark"                    # "dark", "light" or "auto"; the palette's own when unset
+# dark = "tokyo-night"             # palettes per mode, instead of the palette's family
+# light = "tokyo-night-day"
+schedule = "time"                  # what auto follows: "time" or "sun"
+# day = "07:00"                    # light from day to night with the time schedule
+# night = "19:00"
+latitude = 0.0                     # where you are, for the sun schedule
+longitude = 0.0
+# gnome = true                     # set GNOME's color-scheme too (on by default in auto mode)
+borders = "rounded"                # "rounded", "plain", "double", "thick" or "ascii"
+# colors replacing the palette's, #rrggbb:
+# bg, surface, fg, dim, border, accent, red, green, yellow, blue, magenta, cyan
+# accent = "#fe8019"
+
+# [[theme.templates]]              # files written with the colors, see `rashell theme templates`
+# template = "kitty"               # a bundled one, or a template file with {{bg}}, {{accent.hex}}, …
+# output = "~/.config/kitty/rashell.conf"   # the bundled one's usual place when unset
+# reload = "pkill -USR1 -x kitty"  # run after writing
 
 [bar]
 position = "top"                   # "top", "bottom", "left" or "right"

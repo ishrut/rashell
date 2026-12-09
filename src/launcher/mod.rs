@@ -34,7 +34,7 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::{Constraint, Layout, Rect, Size};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Paragraph, Widget};
+use ratatui::widgets::{Paragraph, Widget};
 
 use crate::config::{self, Config, LauncherLayout, Theme};
 use crate::ui::{self, Click, Hitboxes, Input, Pointer};
@@ -465,8 +465,8 @@ pub fn show(config: &Config, close: &AtomicBool, options: &Options, backend: &mu
                     (None, LauncherLayout::Grid) => " arrows select · tab actions · enter run · esc ",
                     (None, _) => " ↑↓ select · tab actions · enter run · esc ",
                 };
-                let mut block = Block::bordered()
-                    .border_type(BorderType::Rounded)
+                let mut block = theme
+                    .block()
                     .border_style(Style::new().fg(theme.accent))
                     .style(Style::new().bg(theme.bg).fg(theme.fg));
                 if layout != LauncherLayout::Spotlight {

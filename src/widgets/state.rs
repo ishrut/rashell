@@ -285,6 +285,8 @@ pub fn act(ctx: &ActCtx, action: Action) -> Result<Reply, String> {
             ShellAction::Caffeine(on) => done(s.display.send(crate::services::display::Request::Caffeine(on))),
             ShellAction::NightLight(kelvin) => done(s.display.send(crate::services::display::Request::NightLight(kelvin))),
             ShellAction::ColorScheme { dark } => {
+                // the shell follows, until its schedule changes
+                crate::theme::set_dark(dark);
                 let result = crate::services::set_color_scheme(dark);
                 if result.is_ok() {
                     s.shared.lock().dark = dark;

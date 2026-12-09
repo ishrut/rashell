@@ -4,12 +4,14 @@
 //! `rashell wallpaper set <name>` changes it through the daemon, or writes
 //! the file directly when no daemon runs; running wallpapers follow the file.
 //! `[output.<name>] wallpaper = ...` overrides it per output. Text files in
-//! `~/.config/rashell/wallpapers/` are available as static wallpapers too.
+//! `~/.config/rashell/wallpapers/` are available as static wallpapers too,
+//! and so are pictures there (PNG, JPEG, SVG) or anywhere, by path.
 //!
 //! Animations run at `wallpaper.fps` and pause while the compositor reports
 //! the surface hidden (covered by fullscreen windows, outputs off).
 
 mod art;
+pub mod image;
 mod scenes;
 
 use std::path::PathBuf;
@@ -29,6 +31,8 @@ pub trait Scene {
     fn animated(&self) -> bool {
         true
     }
+    /// The size of a cell in pixels, for scenes drawing pictures.
+    fn set_cell_size(&mut self, _cell: (u32, u32)) {}
     /// Draws the scene at `t` seconds since it started.
     fn draw(&mut self, buf: &mut Buffer, area: Rect, t: f32, theme: &Theme);
 }
@@ -62,6 +66,10 @@ fn custom() -> Vec<String> {
         .flatten()
         .filter_map(|e| {
             let path = e.path();
+            // pictures by their file name, text art by its stem
+            if image::is_image(&path) {
+                return Some(path.file_name()?.to_string_lossy().into_owned());
+            }
             if path.extension()? != "txt" {
                 return None;
             }
@@ -80,8 +88,36 @@ fn make(name: &str) -> Option<Box<dyn Scene>> {
     if let Some(scene) = scenes::make(name).or_else(|| art::make(name)) {
         return Some(scene);
     }
+    if let Some(path) = picture(name) {
+        return match image::ImageScene::load(&path) {
+            Ok(scene) => Some(Box::new(scene)),
+            Err(e) => {
+                crate::log::warn!("{e}");
+                None
+            }
+        };
+    }
     let text = std::fs::read_to_string(custom_dir().join(format!("{name}.txt"))).ok()?;
     Some(Box::new(art::Art::custom(text)))
+}
+
+/// The picture of an image wallpaper, `None` for scenes and art.
+pub fn picture(name: &str) -> Option<PathBuf> {
+    image::path_of(name, &custom_dir())
+}
+
+/// A frame of a scene, to take colors from: drawn with the default theme at
+/// a few seconds, so animations have started.
+pub fn sample(name: &str) -> Option<Buffer> {
+    let mut scene = scenes::make(name).or_else(|| art::make(name))?;
+    let area = Rect::new(0, 0, 160, 48);
+    let mut buf = Buffer::empty(area);
+    let theme = Theme::default();
+    buf.set_style(area, Style::new().bg(theme.bg).fg(theme.fg));
+    for step in 0..30 {
+        scene.draw(&mut buf, area, step as f32 * 0.1, &theme);
+    }
+    Some(buf)
 }
 
 fn state_file() -> PathBuf {
@@ -112,7 +148,11 @@ pub fn command(config: &Config, args: &[String]) -> Result<(), String> {
             }
             for name in custom() {
                 let mark = if name == current { "*" } else { " " };
-                println!("{mark} {name:<10} custom, {}", custom_dir().join(format!("{name}.txt")).display());
+                let file = if picture(&name).is_some() { custom_dir().join(&name) } else { custom_dir().join(format!("{name}.txt")) };
+                println!("{mark} {name:<10} custom, {}", file.display());
+            }
+            if picture(&current).is_some() && !custom().contains(&current) {
+                println!("* {current}");
             }
             Ok(())
         }
@@ -134,10 +174,14 @@ pub fn select(config: &Config, action: &str, name: Option<&str>) -> Result<Strin
     let new = match action {
         "set" => {
             let name = name.ok_or("usage: wallpaper set <name>")?;
-            if !names.iter().any(|n| n == name) {
-                return Err(format!("unknown wallpaper `{name}`, see `rashell wallpaper list`"));
+            if !names.iter().any(|n| n == name) && picture(name).is_none() {
+                return Err(format!("unknown wallpaper `{name}`, see `rashell wallpaper list` (or give a picture's path)"));
             }
-            name.to_string()
+            // pictures by absolute path, so they work from anywhere
+            match picture(name) {
+                Some(path) if name.starts_with('~') || name.starts_with('/') => path.to_string_lossy().into_owned(),
+                _ => name.to_string(),
+            }
         }
         "next" | "prev" => {
             let current = names.iter().position(|n| *n == selected(config)).unwrap_or(0);
@@ -218,6 +262,7 @@ pub fn run(instance: &Instance) -> Result<(), String> {
         let due = scene.animated() || last_draw.is_none_or(|t| t.elapsed() >= Duration::from_secs(30));
         if due {
             let t = start.elapsed().as_secs_f32();
+            scene.set_cell_size(term.backend().cell_size());
             term.draw(|f| {
                 let area = f.area();
                 let buf = f.buffer_mut();

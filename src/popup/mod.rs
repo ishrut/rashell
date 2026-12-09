@@ -17,7 +17,7 @@ use rashell_widget::PopupSpec;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::Span;
-use ratatui::widgets::{Block, BorderType, Widget};
+use ratatui::widgets::Widget;
 
 use crate::config::Config;
 use crate::ui::{self, Click, Input, Pointer};
@@ -124,8 +124,8 @@ pub fn show(handle: &SurfaceHandle, spec: &PopupSpec, place: Option<Place>, conf
         term.draw(|f| {
             let area = f.area();
             let buf = f.buffer_mut();
-            let block = Block::bordered()
-                .border_type(BorderType::Rounded)
+            let block = theme
+                .block()
                 .border_style(Style::new().fg(theme.accent))
                 .title(Span::styled(format!(" {} ", spec.title), Style::new().fg(theme.accent).add_modifier(Modifier::BOLD)))
                 .style(Style::new().bg(theme.bg).fg(theme.fg));

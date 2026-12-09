@@ -382,7 +382,36 @@ fullscreen windows, outputs off).
 `matrix`, `starfield`, `fire`, `plasma`, `life`, `pipes`, `aquarium`,
 `city`, `peaks`, `waves` and `raclette` are animated, `ferris`, `logo` and
 `nixos` are static. Text files in `~/.config/rashell/wallpapers/*.txt` show up as
-extra static wallpapers.
+extra static wallpapers, and so do pictures there (PNG, JPEG, SVG).
+`rashell wallpaper set ~/Pictures/beach.jpg` shows any picture, cropped to
+fill the screen.
+
+### Theme
+
+`[theme] palette` picks one of the built-in palettes (`rashell theme list`:
+gruvbox, catppuccin, nord, tokyo night, rosé pine, dracula, kanagawa,
+everforest, solarized, one), or `wallpaper` for colors taken from the
+wallpaper, picture or scene (`rashell theme generate` shows what it
+would give). Any color can be replaced on its own.
+
+`mode = "auto"` switches between the dark and light members of the
+palette's family by the clock (`day`, `night`) or by the sun (`schedule =
+"sun"` with your `latitude` and `longitude`), and sets GNOME's
+`color-scheme` so applications follow. `rashell theme dark|light|toggle`,
+or the `dark-mode` widget, overrides it until the next switch. `borders`
+draws boxes `rounded`, `plain`, `double`, `thick` or in `ascii`.
+
+`[[theme.templates]]` write the colors into other applications' configs
+whenever they change: alacritty, kitty, foot, ghostty, GTK, Qt (qt6ct),
+helix, neovim, btop, cava and tmux are bundled (`rashell theme
+templates`), with a reload command each; your own templates use `{{bg}}`,
+`{{bg.hex}}` and `{{bg.rgb}}`. Files not written by rashell are never
+replaced.
+
+A look is a preset of the bar's layout, the theme, fonts and the
+wallpaper: `look = "pills"` (or `retro`, `zen`, `neon`, `paper`, or a
+file) at the top of the configuration, with your own settings over it.
+`rashell look export` prints the look of your configuration to share.
 
 ### Lock screen
 
@@ -401,7 +430,7 @@ If you ever cannot unlock, switch to a TTY and run
 
 `~/.config/rashell/config.toml`, falling back to
 `$XDG_CONFIG_DIRS/rashell/config.toml` (`/etc/xdg`), see [config.example.toml](config.example.toml)
-for every option, including the theme colors. Changes apply while running.
+for every option, including the theme. Changes apply while running.
 
 Outputs can be configured on their own, by connector name:
 

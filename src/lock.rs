@@ -26,7 +26,7 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Clear, Paragraph, Widget};
+use ratatui::widgets::{Clear, Paragraph, Widget};
 
 use crate::config::{Config, Theme};
 use crate::ui;
@@ -329,8 +329,8 @@ fn draw(buf: &mut Buffer, area: Rect, v: &View) {
 
     let box_w = 44.min(area.width);
     let rect = Rect::new(area.x + area.width.saturating_sub(box_w) / 2, y, box_w, box_h).intersection(area);
-    let block = Block::bordered()
-        .border_type(BorderType::Rounded)
+    let block = theme
+        .block()
         .border_style(Style::new().fg(theme.accent))
         .title(Span::styled(format!(" locked · {}@{} ", v.user, v.host), Style::new().fg(theme.accent).add_modifier(Modifier::BOLD)))
         .style(Style::new().bg(theme.surface));

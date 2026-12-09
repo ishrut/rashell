@@ -236,20 +236,20 @@ and `docs/decisions/0001`–`0003`.
 ## 10. Theming
 
 - [x] A theme color table in config (gruvbox default).
-- [ ] Built-in palettes (N): catppuccin, nord, tokyo-night, rosé pine, dracula, kanagawa, everforest, …
-- [ ] Dark/light/auto mode, scheduled by sun or by time (N D M).
-- [ ] Palette generated from a wallpaper image (matugen-style) (N D M).
-- [ ] Palette generated from a *scene* (sample its output) (R).
-- [ ] App theming via templates (N D M):
-  - [ ] terminals
-  - [ ] GTK/Qt
-  - [ ] editors
-  - [ ] btop
-  - [ ] cava
-  - [ ] tmux
-- [ ] Sync the GNOME `color-scheme` setting (N).
-- [ ] "Looks": one-click presets of layout, theme, fonts and motion, exportable (M).
-- [ ] Glyph/border style sets: rounded, double, ascii, heavy (R).
+- [x] Built-in palettes (N): catppuccin, nord, tokyo-night, rosé pine, dracula, kanagawa, everforest, …
+- [x] Dark/light/auto mode, scheduled by sun or by time (N D M).
+- [x] Palette generated from a wallpaper image (matugen-style) (N D M).
+- [x] Palette generated from a *scene* (sample its output) (R).
+- [x] App theming via templates (N D M):
+  - [x] terminals
+  - [x] GTK/Qt
+  - [x] editors
+  - [x] btop
+  - [x] cava
+  - [x] tmux
+- [x] Sync the GNOME `color-scheme` setting (N).
+- [~] "Looks": one-click presets of layout, theme, fonts and motion, exportable (M). Presets and `rashell look export` work through `look = …` in the config; a one-click picker is still to do.
+- [x] Glyph/border style sets: rounded, double, ascii, heavy (R).
 
 ## 11. Media
 
