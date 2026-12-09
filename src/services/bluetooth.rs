@@ -26,24 +26,32 @@ pub struct Device {
     pub name: String,
     pub connected: bool,
     pub paired: bool,
+    pub trusted: bool,
+    pub icon: Option<String>,
     pub battery: Option<u8>,
 }
 
-impl Bluetooth {
-    pub fn connected(&self) -> impl Iterator<Item = &Device> {
-        self.devices.iter().filter(|d| d.connected)
-    }
-}
-
 pub fn run(shared: Shared, kick: Kick) {
+    // discovery this service started, stopped when nobody scans anymore
+    let mut discovering = false;
     loop {
         let bluetooth = Connection::system().ok().and_then(|c| read(&c)).unwrap_or_default();
-        let popup_open = {
+        let scan = {
             let mut status = shared.lock();
-            status.bluetooth = bluetooth;
-            status.popup_open
+            let scan = status.scan_bluetooth();
+            status.bluetooth = bluetooth.clone();
+            scan
         };
-        kick.wait(Duration::from_secs(if popup_open { 2 } else { 5 }));
+        if let Some(adapter) = &bluetooth.adapter {
+            if scan && bluetooth.powered && !bluetooth.discovering {
+                set_discovering(adapter, true);
+                discovering = true;
+            } else if !scan && discovering {
+                set_discovering(adapter, false);
+                discovering = false;
+            }
+        }
+        kick.wait(Duration::from_secs(if scan { 2 } else { 5 }));
     }
 }
 
@@ -81,6 +89,8 @@ fn read(conn: &Connection) -> Option<Bluetooth> {
             name,
             connected: get_bool(props, "Connected"),
             paired: get_bool(props, "Paired"),
+            trusted: get_bool(props, "Trusted"),
+            icon: get_string(props, "Icon"),
             battery,
         });
     }
@@ -116,14 +126,38 @@ pub fn set_discovering(adapter: &str, discovering: bool) {
     call(adapter, "org.bluez.Adapter1", if discovering { "StartDiscovery" } else { "StopDiscovery" });
 }
 
-/// Connects a device, pairing it first when needed.
-pub fn toggle_connection(device: &Device) {
-    if device.connected {
-        call(&device.path, "org.bluez.Device1", "Disconnect");
-    } else {
-        if !device.paired {
-            call(&device.path, "org.bluez.Device1", "Pair");
-        }
-        call(&device.path, "org.bluez.Device1", "Connect");
-    }
+/// Calls a method of a device, returning the error.
+fn device_call(path: &str, method: &str) -> Result<(), String> {
+    let conn = Connection::system().map_err(|e| e.to_string())?;
+    let proxy = Proxy::new(&conn, "org.bluez", path, "org.bluez.Device1").map_err(|e| e.to_string())?;
+    proxy.call_method(method, &()).map(drop).map_err(|e| format!("bluetooth {method}: {e}"))
+}
+
+pub fn connect(path: &str) -> Result<(), String> {
+    device_call(path, "Connect")
+}
+
+pub fn disconnect(path: &str) -> Result<(), String> {
+    device_call(path, "Disconnect")
+}
+
+/// Pairs, trusts and connects a new device.
+pub fn pair(path: &str) -> Result<(), String> {
+    device_call(path, "Pair")?;
+    set_trusted(path, true)?;
+    device_call(path, "Connect")
+}
+
+pub fn set_trusted(path: &str, trusted: bool) -> Result<(), String> {
+    let conn = Connection::system().map_err(|e| e.to_string())?;
+    let proxy = Proxy::new(&conn, "org.bluez", path, "org.freedesktop.DBus.Properties").map_err(|e| e.to_string())?;
+    proxy.call_method("Set", &("org.bluez.Device1", "Trusted", Value::from(trusted))).map(drop).map_err(|e| e.to_string())
+}
+
+/// Forgets a device.
+pub fn remove(adapter: &str, path: &str) -> Result<(), String> {
+    let conn = Connection::system().map_err(|e| e.to_string())?;
+    let proxy = Proxy::new(&conn, "org.bluez", adapter, "org.bluez.Adapter1").map_err(|e| e.to_string())?;
+    let device = zbus::zvariant::ObjectPath::try_from(path).map_err(|e| e.to_string())?;
+    proxy.call_method("RemoveDevice", &(device,)).map(drop).map_err(|e| e.to_string())
 }

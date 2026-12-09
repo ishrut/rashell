@@ -11,14 +11,15 @@ pub const BUS: &str = "org.freedesktop.Notifications";
 pub const PATH: &str = "/org/freedesktop/Notifications";
 pub const CENTER: &str = "dev.rashell.Notifications";
 
-/// `(id, app, summary, body, unix time, urgency)`
-pub type Wire = (u32, String, String, String, i64, u8);
+/// `(id, app, summary, body, unix time, urgency, actions)`
+pub type Wire = (u32, String, String, String, i64, u8, Vec<(String, String)>);
 
 #[derive(Debug, Clone, Default)]
 pub struct Center {
     /// Whether `rashell notifyd` is running.
     pub available: bool,
     pub dnd: bool,
+    pub dnd_until: Option<i64>,
     pub history: Vec<Entry>,
 }
 
@@ -30,6 +31,7 @@ pub struct Entry {
     pub body: String,
     pub time: i64,
     pub urgency: u8,
+    pub actions: Vec<(String, String)>,
 }
 
 pub fn run(shared: Shared, kick: Kick) {
@@ -45,11 +47,12 @@ fn read(conn: &Connection) -> Option<Center> {
     let proxy = Proxy::new(conn, BUS, PATH, CENTER).ok()?;
     let history: Vec<Wire> = proxy.call("History", &()).ok()?;
     let dnd: bool = proxy.call("Dnd", &()).ok()?;
+    let until: i64 = proxy.call("DndUntil", &()).unwrap_or(0);
     let history = history
         .into_iter()
-        .map(|(id, app, summary, body, time, urgency)| Entry { id, app, summary, body, time, urgency })
+        .map(|(id, app, summary, body, time, urgency, actions)| Entry { id, app, summary, body, time, urgency, actions })
         .collect();
-    Some(Center { available: true, dnd, history })
+    Some(Center { available: true, dnd, dnd_until: (until > 0).then_some(until), history })
 }
 
 fn call<B: serde::Serialize + zbus::zvariant::DynamicType>(method: &str, body: &B) {
@@ -60,6 +63,16 @@ fn call<B: serde::Serialize + zbus::zvariant::DynamicType>(method: &str, body: &
     if let Err(e) = result {
         crate::log::warn!("notifications {method} failed: {e}");
     }
+}
+
+/// Runs an action of a notification.
+pub fn invoke(id: u32, key: &str) {
+    call("Invoke", &(id, key));
+}
+
+/// Do not disturb for `minutes`.
+pub fn dnd_for(minutes: u32) {
+    call("DndFor", &(minutes,));
 }
 
 pub fn dismiss(id: u32) {

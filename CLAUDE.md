@@ -16,6 +16,10 @@ Noctalia, DankMaterialShell and Mandara.
   *before* implementing anything non-trivial, and get the user's go-ahead on
   the open questions.
 - `docs/decisions/`: short ADRs for decisions that have been made.
+- `crates/rashell-widget/`: the widget SDK. `widgets/`: the bundled widget
+  scripts, also built by `crates/rashell-bundled`. `src/widgets/`: the host.
+  A new bundled widget needs a `[[bin]]` in `crates/rashell-bundled` and a
+  `draws_at_any_size` test using `rashell_widget::testing::Harness`.
 - `config.example.toml`: every config key. Keep it in sync with `src/config.rs`.
 - `README.md`: user-facing docs. Update it when commands or config change.
 

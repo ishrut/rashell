@@ -6,7 +6,7 @@
 , libxkbcommon
 , vulkan-loader
 , libglvnd
-, wireplumber
+, pipewire
 , systemd
 }:
 
@@ -15,7 +15,7 @@ let
   runtimeLibs = [ wayland libxkbcommon vulkan-loader libglvnd ];
   # tools the services call. They are appended to PATH, so the versions
   # installed on the system are preferred when present.
-  runtimeTools = [ wireplumber systemd ];
+  runtimeTools = [ systemd ];
 in
 rustPlatform.buildRustPackage {
   pname = "rashell";
@@ -23,14 +23,20 @@ rustPlatform.buildRustPackage {
   src = lib.cleanSource ../.;
   cargoLock.lockFile = ../Cargo.lock;
 
-  nativeBuildInputs = [ pkg-config makeWrapper ];
-  buildInputs = runtimeLibs;
+  # bindgenHook: the pipewire crate generates its bindings with clang
+  nativeBuildInputs = [ pkg-config makeWrapper rustPlatform.bindgenHook ];
+  buildInputs = runtimeLibs ++ [ pipewire ];
 
   # the scene tests rasterize with the system font, unavailable in the sandbox
   doCheck = false;
 
   postInstall = ''
     install -Dm644 config.example.toml $out/share/doc/rashell/config.example.toml
+    # bundled widgets: prebuilt binaries, their scripts, and the SDK user widgets build against
+    mkdir -p $out/libexec/rashell/widgets $out/share/rashell
+    mv $out/bin/rashell-widget-* $out/libexec/rashell/widgets/
+    cp -r widgets $out/share/rashell/widgets
+    cp -r crates/rashell-widget $out/share/rashell/sdk
     wrapProgram $out/bin/rashell \
       --prefix LD_LIBRARY_PATH : ${lib.makeLibraryPath runtimeLibs} \
       --suffix PATH : ${lib.makeBinPath runtimeTools}

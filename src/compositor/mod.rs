@@ -50,37 +50,6 @@ pub struct State {
     pub windows: Vec<Window>,
 }
 
-impl State {
-    pub fn focused_output(&self) -> Option<&str> {
-        self.workspaces.iter().find(|w| w.is_focused).and_then(|w| w.output.as_deref())
-    }
-
-    /// Workspaces of `output`, or of the focused output when `None`, by index.
-    pub fn output_workspaces(&self, output: Option<&str>) -> Vec<&Workspace> {
-        let output = output.or_else(|| self.focused_output());
-        let mut list: Vec<_> = self
-            .workspaces
-            .iter()
-            .filter(|w| output.is_none() || w.output.as_deref() == output)
-            .collect();
-        list.sort_by_key(|w| w.idx);
-        list
-    }
-
-    /// Windows of the workspace shown on `output` (the focused one when
-    /// `None`), in layout order.
-    pub fn workspace_windows(&self, output: Option<&str>) -> Vec<&Window> {
-        let workspace = match output {
-            Some(output) => self.workspaces.iter().find(|w| w.is_active && w.output.as_deref() == Some(output)),
-            None => self.workspaces.iter().find(|w| w.is_focused),
-        };
-        let Some(ws) = workspace else { return Vec::new() };
-        let mut list: Vec<_> = self.windows.iter().filter(|w| w.workspace_id == Some(ws.id)).collect();
-        list.sort_by_key(|w| w.order);
-        list
-    }
-}
-
 /// A compositor rashell can talk to.
 pub trait Backend: Send + Sync {
     /// Short name, e.g. `niri`.
@@ -112,33 +81,6 @@ pub fn detect() -> Box<dyn Backend> {
 pub fn get() -> &'static dyn Backend {
     static BACKEND: OnceLock<Box<dyn Backend>> = OnceLock::new();
     BACKEND.get_or_init(detect).as_ref()
-}
-
-/// Runs a backend action, logging a failure.
-fn report(what: &str, result: Result<(), String>) {
-    if let Err(e) = result {
-        crate::log::warn!("{} {what}: {e}", get().name());
-    }
-}
-
-pub fn focus_workspace(id: u64) {
-    report("focus workspace", get().focus_workspace(id));
-}
-
-pub fn cycle_workspace(down: bool) {
-    report("switch workspace", get().cycle_workspace(down));
-}
-
-pub fn focus_window(id: u64) {
-    report("focus window", get().focus_window(id));
-}
-
-pub fn power_off_monitors() {
-    report("power off monitors", get().power_off_monitors());
-}
-
-pub fn quit() {
-    report("quit", get().quit());
 }
 
 /// Runs a shell command line through the compositor.
@@ -199,30 +141,6 @@ impl Backend for Generic {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn ws(id: u64, idx: u64, output: &str, active: bool, focused: bool) -> Workspace {
-        Workspace { id, idx, name: None, output: Some(output.into()), is_active: active, is_focused: focused, is_urgent: false }
-    }
-
-    fn win(id: u64, workspace: u64, column: usize) -> Window {
-        Window { id, title: None, app_id: None, workspace_id: Some(workspace), is_focused: false, is_urgent: false, order: (column, 0) }
-    }
-
-    #[test]
-    fn workspaces_and_windows_follow_the_output() {
-        let state = State {
-            workspaces: vec![ws(2, 2, "A", false, false), ws(1, 1, "A", true, true), ws(3, 1, "B", true, false)],
-            windows: vec![win(10, 1, 2), win(11, 1, 1), win(12, 3, 1)],
-        };
-        assert_eq!(state.focused_output(), Some("A"));
-        let ids = |list: Vec<&Workspace>| list.iter().map(|w| w.id).collect::<Vec<_>>();
-        assert_eq!(ids(state.output_workspaces(None)), [1, 2]);
-        assert_eq!(ids(state.output_workspaces(Some("B"))), [3]);
-        let ids = |list: Vec<&Window>| list.iter().map(|w| w.id).collect::<Vec<_>>();
-        assert_eq!(ids(state.workspace_windows(None)), [11, 10]);
-        assert_eq!(ids(state.workspace_windows(Some("B"))), [12]);
-        assert!(state.workspace_windows(Some("C")).is_empty());
-    }
 
     #[test]
     fn generic_backend_refuses_compositor_actions() {

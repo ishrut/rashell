@@ -25,8 +25,8 @@ use serde_json::{Value, json};
 
 use crate::bus::{Bus, Command, Lifetime, Output};
 use crate::config::Config;
-use crate::popup::{self, PopupKind};
 use crate::services::{self, Services};
+use crate::widgets::Host;
 use crate::{bar, ipc, launcher, notifyd, outputs, ui, wallpaper};
 
 /// Failures within [`CRASH_WINDOW`] after which a component is given up.
@@ -237,8 +237,9 @@ struct Daemon {
     components: Vec<Component>,
     registry: Registry,
     services: Mutex<Option<Services>>,
+    /// Runs the widgets, shared by every bar.
+    host: Mutex<Option<Host>>,
     launcher: Mutex<Option<(Arc<AtomicBool>, Arc<AtomicBool>)>>,
-    popup: Mutex<Option<popup::Handle>>,
 }
 
 /// Runs the daemon with `components` until it is asked to quit.
@@ -280,8 +281,8 @@ pub fn run(components: Vec<Component>) -> Result<(), String> {
         components,
         registry: Registry::default(),
         services: Mutex::new(services),
+        host: Mutex::new(None),
         launcher: Mutex::new(None),
-        popup: Mutex::new(None),
     });
 
     // the serving thread never returns, so the socket is removed here
@@ -317,8 +318,8 @@ pub fn run(components: Vec<Component>) -> Result<(), String> {
     crate::log::info!("stopping");
     bus.stop();
     daemon.close_launcher();
-    if let Some(popup) = daemon.popup.lock().unwrap_or_else(|e| e.into_inner()).take() {
-        popup.close();
+    if let Some(host) = daemon.host.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+        host.close_popup();
     }
     if let Some(socket) = socket {
         let _ = std::fs::remove_file(socket);
@@ -354,8 +355,8 @@ impl Daemon {
         let (bus, registry) = (self.bus.clone(), self.registry.clone());
         match component {
             Component::Bar => {
-                let services = self.services();
-                supervise(name, bus, registry, wanted, output, move |instance| bar::run(instance, services.clone()));
+                let host = self.host();
+                supervise(name, bus, registry, wanted, output, move |instance| bar::run(instance, host.clone()));
             }
             Component::Wallpaper => supervise(name, bus, registry, wanted, output, wallpaper::run),
             Component::Notifyd => {
@@ -373,10 +374,15 @@ impl Daemon {
             .clone()
     }
 
+    /// The widget host, started on first use.
+    fn host(&self) -> Host {
+        let mut host = self.host.lock().unwrap_or_else(|e| e.into_inner());
+        host.get_or_insert_with(|| Host::new(self.bus.clone(), self.services())).clone()
+    }
+
     fn command(&self, command: Command) {
         match command {
             Command::Launcher(open) => self.launcher(open),
-            Command::Popup(name) => self.popup(&name),
             Command::Lock => bar::spawn_self(&["lock"]),
             Command::Quit => {}
         }
@@ -414,24 +420,6 @@ impl Daemon {
         });
     }
 
-    /// Toggles a popup on the focused output.
-    fn popup(&self, name: &str) {
-        let Some(kind) = PopupKind::parse(name) else {
-            crate::log::warn!("unknown popup `{name}`");
-            return;
-        };
-        let mut popup = self.popup.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(open) = popup.take()
-            && !open.finished()
-        {
-            open.close();
-            if open.kind == kind {
-                return;
-            }
-        }
-        *popup = Some(popup::open(kind, None, (*self.bus.config().get()).clone(), self.services()));
-    }
-
     /// Runs a command of the control socket.
     fn handle(&self, args: &[String]) -> Result<Value, String> {
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
@@ -462,9 +450,9 @@ impl Daemon {
             ["launcher"] | ["launcher", "toggle"] => send(Command::Launcher(None)),
             ["launcher", "open"] => send(Command::Launcher(Some(true))),
             ["launcher", "close"] => send(Command::Launcher(Some(false))),
-            ["popup", name] => {
-                PopupKind::parse(name).ok_or_else(|| format!("unknown popup `{name}`, one of: {}", PopupKind::NAMES.join(", ")))?;
-                send(Command::Popup(name.to_string()))
+            ["popup", name] | ["widget", "activate", name] => {
+                let output = self.services().shared.lock().compositor.workspaces.iter().find(|w| w.is_focused).and_then(|w| w.output.clone());
+                self.host().activate(name, output).map(|()| Value::Null)
             }
             ["wallpaper"] | ["wallpaper", "get"] => Ok(wallpaper::selected(&self.bus.config().get()).into()),
             ["wallpaper", "list"] => Ok(wallpaper::all_names().into_iter().map(Value::String).collect()),
@@ -473,6 +461,10 @@ impl Daemon {
                 self.bus.wallpaper_changed();
                 Ok(name.into())
             }
+            ["widget", "list"] | ["widgets"] => Ok(self.host().status_json()),
+            ["widget", "restart", name] => self.host().restart(name).map(|()| Value::Null),
+            ["widget", "log", name] => self.host().log(name).map(|lines| lines.into_iter().map(Value::String).collect()),
+            ["widget", "send", name, json] => self.host().send_external(name, json).map(|()| Value::Null),
             ["notifications", "dnd"] => Ok(crate::services::notifications::dnd().ok_or("the notification daemon is not running")?.into()),
             ["notifications", "dnd", state @ ("on" | "off" | "toggle")] => {
                 let current = crate::services::notifications::dnd().ok_or("the notification daemon is not running")?;
@@ -503,16 +495,20 @@ const COMMANDS: &[&str] = &[
     "quit                            stop the daemon",
     "lock                            lock the session",
     "launcher [toggle|open|close]",
-    "popup <name>                    toggle a popup on the focused output",
+    "popup <name>                    toggle a widget's popup on the focused output",
     "wallpaper [get|list]",
     "wallpaper set <name>|next|prev",
     "notifications dnd [on|off|toggle]",
     "notifications clear",
+    "widget list                     running widgets",
+    "widget restart <name>",
+    "widget log <name>               a widget's output and build errors",
+    "widget send <name> <json>       a message for the widget",
 ];
 
 /// Reloads the configuration file. An invalid file is reported and the
 /// running configuration kept.
-fn reload(bus: &Bus) -> Result<(), String> {
+pub(crate) fn reload(bus: &Bus) -> Result<(), String> {
     let config = match Config::locate() {
         Some(path) => Config::from_path(&path).map_err(|e| format!("configuration not reloaded: {e}"))?,
         None => Config::default(),
@@ -626,14 +622,15 @@ mod tests {
             components: Vec::new(),
             registry: Registry::default(),
             services: Mutex::new(None),
+            host: Mutex::new(None),
             launcher: Mutex::new(None),
-            popup: Mutex::new(None),
-        };
+            };
         let call = |args: &[&str]| daemon.handle(&args.iter().map(|a| a.to_string()).collect::<Vec<_>>());
         assert_eq!(call(&["ping"]), Ok(Value::String("pong".into())));
-        assert!(call(&["popup", "nope"]).unwrap_err().contains("unknown popup"));
+        assert!(call(&["popup", "nope"]).unwrap_err().contains("no widget named"));
         assert!(call(&["frobnicate"]).unwrap_err().contains("unknown command"));
         assert!(call(&["wallpaper", "set", "no-such-wallpaper"]).is_err());
         assert!(call(&["status"]).unwrap()["components"].is_object());
+        assert!(call(&["widget", "restart", "nothing"]).unwrap_err().contains("not running"));
     }
 }

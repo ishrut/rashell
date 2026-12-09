@@ -1,119 +1,82 @@
 //! The status bar: a one row layer surface spanning the screen edge.
+//!
+//! The bar is a row of slots in three groups (left, center, right), each a
+//! widget surface (see [`crate::widgets`]). The bar lays the slots out with
+//! the widths the widgets ask for, copies their frames in, and passes them
+//! clicks, scrolls and hovers.
 
 use std::time::Duration;
 
 use raclettui::{Anchor, Layer};
+use rashell_widget::proto::Input as WidgetInput;
+use rashell_widget::SurfaceKind;
 use ratatui::buffer::Buffer;
-use ratatui::layout::Rect;
-use ratatui::style::{Color, Modifier, Style};
+use ratatui::layout::{Position as Pos, Rect};
+use ratatui::style::Style;
 use ratatui::text::Span;
 
-use crate::bus::Command;
 use crate::config::{Config, Position};
 use crate::daemon::Instance;
-use crate::icons::{self, Icons};
-use crate::popup::{self, PopupKind};
-use crate::services::{Services, Status, audio, mpris};
-use crate::ui::{self, Click, Hitboxes, Input, Pointer};
-use crate::compositor;
+use crate::popup::{self, Place};
+use crate::ui::{self, Hitboxes, Input, Pointer};
+use crate::widgets::{self, Host, SurfaceHandle};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Module {
-    Launcher,
-    Workspaces,
-    Windows,
-    Clock,
-    Player,
-    Clipboard,
-    Bluetooth,
-    Network,
-    Volume,
-    Notifications,
-    Power,
+/// A widget slot, by group and index.
+type Slot = (usize, usize);
+
+/// What a slot draws this frame.
+enum Piece {
+    /// The widget's frame, `width` cells wide.
+    Frame { slot: Slot, width: u16 },
+    /// A widget that is building or failed.
+    Placeholder { slot: Slot, span: Span<'static> },
 }
 
-impl Module {
-    fn parse(name: &str) -> Option<Self> {
-        Some(match name {
-            "launcher" => Self::Launcher,
-            "workspaces" => Self::Workspaces,
-            "windows" => Self::Windows,
-            "clock" => Self::Clock,
-            "player" => Self::Player,
-            "clipboard" => Self::Clipboard,
-            "bluetooth" => Self::Bluetooth,
-            "network" => Self::Network,
-            "volume" => Self::Volume,
-            "notifications" => Self::Notifications,
-            "power" => Self::Power,
-            _ => {
-                crate::log::warn!("unknown bar module `{name}`");
-                return None;
-            }
-        })
-    }
-
-    fn popup(self) -> Option<PopupKind> {
-        Some(match self {
-            Self::Clock => PopupKind::Calendar,
-            Self::Player => PopupKind::Player,
-            Self::Clipboard => PopupKind::Clipboard,
-            Self::Bluetooth => PopupKind::Bluetooth,
-            Self::Network => PopupKind::Network,
-            Self::Volume => PopupKind::Volume,
-            Self::Notifications => PopupKind::Notifications,
-            Self::Power => PopupKind::Power,
-            _ => return None,
-        })
-    }
-}
-
-/// What a hitbox of the bar refers to.
-#[derive(Debug, Clone, Copy)]
-struct Target {
-    module: Module,
-    id: u64,
-}
-
-/// A clickable piece of the bar.
-struct Segment {
-    spans: Vec<Span<'static>>,
-    target: Target,
-}
-
-impl Segment {
+impl Piece {
     fn width(&self) -> u16 {
-        self.spans.iter().map(|s| s.width() as u16).sum()
+        match self {
+            Piece::Frame { width, .. } => *width,
+            Piece::Placeholder { span, .. } => span.width() as u16,
+        }
     }
 }
 
 struct Bar<'a> {
     config: &'a Config,
     instance: &'a Instance,
-    icons: &'static Icons,
-    services: Services,
-    left: Vec<Module>,
-    center: Vec<Module>,
-    right: Vec<Module>,
+    groups: [Vec<SurfaceHandle>; 3],
 }
 
 /// Shows the bar on the instance's output until its lifetime is over.
-pub fn run(instance: &Instance, services: Services) -> Result<(), String> {
+pub fn run(instance: &Instance, host: Host) -> Result<(), String> {
     let config = &*instance.config;
-    let modules = |names: &[String]| names.iter().filter_map(|n| Module::parse(n)).collect();
-    let bar = Bar {
-        config,
-        instance,
-        icons: icons::get(config.icons),
-        services,
-        left: modules(&config.bar.left),
-        center: modules(&config.bar.center),
-        right: modules(&config.bar.right),
+    let slots = |names: &[String]| -> Vec<SurfaceHandle> {
+        names
+            .iter()
+            .filter(|name| {
+                let exists = host.exists(name, config);
+                if !exists {
+                    crate::log::warn!("no widget named `{name}`, see `rashell widget list`");
+                }
+                exists
+            })
+            .map(|name| host.open(name, SurfaceKind::Bar { output: instance.output.clone() }, (max_width(config, name, u16::MAX), 1)))
+            .collect()
     };
+    let bar = Bar { config, instance, groups: [slots(&config.bar.left), slots(&config.bar.center), slots(&config.bar.right)] };
     bar.run()
 }
 
+/// Room of a widget's bar slot: the bar's width, capped by `max_width`.
+fn max_width(config: &Config, name: &str, bar_width: u16) -> u16 {
+    config.widgets.get(name).and_then(|w| w.max_width).unwrap_or(u16::MAX).min(bar_width)
+}
+
 impl Bar<'_> {
+    fn widget(&self, (group, index): Slot) -> Option<&SurfaceHandle> {
+        self.groups.get(group)?.get(index)
+    }
+
     fn run(&self) -> Result<(), String> {
         let edge = match self.config.bar.position {
             Position::Top => Anchor::Top,
@@ -132,134 +95,122 @@ impl Bar<'_> {
         let (mut term, events) = ui::open(builder).map_err(|e| e.to_string())?;
 
         let mut pointer = Pointer::default();
-        let mut hitboxes: Hitboxes<Target> = Hitboxes::new();
-        let mut popup: Option<popup::Handle> = None;
+        let mut hitboxes: Hitboxes<Slot> = Hitboxes::new();
+        // the slot under the pointer, told when the pointer leaves it
+        let mut hovered: Option<Slot> = None;
 
         while !self.instance.life.over() {
-            if popup.as_ref().is_some_and(|p| p.finished()) {
-                popup = None;
-            }
-            self.services.shared.lock().popup_open = popup.is_some();
-
             hitboxes.clear();
-            let hovered = pointer.pos;
+            let bar_px = term.backend().width();
             term.draw(|f| {
-                let status = self.services.shared.lock();
                 let area = f.area();
                 let buf = f.buffer_mut();
                 buf.set_style(area, Style::new().bg(self.config.theme.bg).fg(self.config.theme.fg));
-                self.render(buf, area, &status, hovered, &mut hitboxes);
+                self.render(buf, area, &mut hitboxes, cell_w, bar_px);
             })
             .map_err(|e| e.to_string())?;
 
-            // raclettui renders only what changed, so redrawing often is cheap
-            for input in pointer.wait(&events, Duration::from_millis(250))? {
+            // widgets draw on their own time: look for new frames often
+            for input in pointer.wait(&events, Duration::from_millis(33))? {
                 match input {
                     Input::Click(click, pos) => {
-                        let Some((rect, target)) = hitboxes.at(pos) else { continue };
-                        self.click(target, click, rect, cell_w, term.backend().width(), &mut popup);
+                        if let Some((rect, slot)) = hitboxes.at(pos)
+                            && let Some(handle) = self.widget(slot)
+                        {
+                            handle.input(WidgetInput::Click { x: pos.x - rect.x, y: pos.y - rect.y, button: popup::widget_button(click) });
+                        }
                     }
                     Input::Scroll(steps, pos) => {
-                        if let Some((_, target)) = hitboxes.at(pos) {
-                            self.scroll(target, steps);
+                        if let Some((rect, slot)) = hitboxes.at(pos)
+                            && let Some(handle) = self.widget(slot)
+                        {
+                            handle.input(WidgetInput::Scroll { x: pos.x - rect.x, y: pos.y - rect.y, steps });
                         }
+                    }
+                    Input::Hover(pos) => {
+                        let now = pos.and_then(|p| hitboxes.at(p).map(|(rect, slot)| (slot, Pos::new(p.x - rect.x, p.y - rect.y))));
+                        if let Some(previous) = hovered
+                            && now.is_none_or(|(slot, _)| slot != previous)
+                            && let Some(handle) = self.widget(previous)
+                        {
+                            handle.input(WidgetInput::Hover(None));
+                        }
+                        if let Some((slot, local)) = now
+                            && let Some(handle) = self.widget(slot)
+                        {
+                            handle.input(WidgetInput::Hover(Some((local.x, local.y))));
+                        }
+                        hovered = now.map(|(slot, _)| slot);
                     }
                     Input::Closed => return Err("the compositor closed the bar".into()),
                     _ => {}
                 }
             }
         }
-        if let Some(popup) = popup {
-            popup.close();
-        }
         Ok(())
     }
 
-    fn click(&self, target: Target, click: Click, rect: Rect, cell_w: u32, bar_width: u32, popup: &mut Option<popup::Handle>) {
-        let s = &self.services;
-        match (target.module, click) {
-            (Module::Launcher, _) => {
-                if !self.instance.life.bus.send(Command::Launcher(None)) {
-                    spawn_self(&["launcher"]);
-                }
-            }
-            (Module::Workspaces, _) => compositor::focus_workspace(target.id),
-            (Module::Windows, _) => compositor::focus_window(target.id),
-            (Module::Volume, Click::Right) => s.act(&s.audio, audio::toggle_mute),
-            (Module::Player, Click::Middle | Click::Right) => {
-                if let Some(bus) = s.shared.lock().player.current().map(|p| p.bus.clone()) {
-                    s.act(&s.player, move || mpris::control(&bus, "PlayPause"));
-                }
-            }
-            (Module::Notifications, Click::Right) => {
-                let dnd = s.shared.lock().notifications.dnd;
-                s.act(&s.notifications, move || crate::services::notifications::set_dnd(!dnd));
-            }
-            (module, _) => {
-                let Some(kind) = module.popup() else { return };
-                let same = popup.as_ref().is_some_and(|p| p.kind == kind);
-                if let Some(old) = popup.take() {
-                    old.close();
-                }
-                if !same {
-                    let x = rect.x as u32 * cell_w;
-                    let place = popup::Place { x, bar_width, output: self.instance.output.clone() };
-                    *popup = Some(popup::open(kind, Some(place), self.config.clone(), self.services.clone()));
-                }
-            }
-        }
-    }
-
-    fn scroll(&self, target: Target, steps: i32) {
-        let s = &self.services;
-        match target.module {
-            Module::Volume => s.act(&s.audio, move || audio::change_volume(-steps.signum() * 5)),
-            Module::Workspaces => compositor::cycle_workspace(steps > 0),
-            Module::Player => {
-                let Some(bus) = s.shared.lock().player.current().map(|p| p.bus.clone()) else { return };
-                let method = if steps > 0 { "Next" } else { "Previous" };
-                s.act(&s.player, move || mpris::control(&bus, method));
-            }
-            _ => {}
-        }
-    }
-
-    fn render(&self, buf: &mut Buffer, area: Rect, status: &Status, hovered: Option<ratatui::layout::Position>, hitboxes: &mut Hitboxes<Target>) {
+    /// What a slot draws.
+    fn piece(&self, slot: Slot, handle: &SurfaceHandle, bar_width: u16) -> Option<Piece> {
         let theme = &self.config.theme;
-        let sep = || Span::styled("│", Style::new().fg(theme.border));
-        let group = |modules: &[Module]| -> Vec<Vec<Segment>> {
-            modules.iter().map(|m| self.module(*m, status)).filter(|s| !s.is_empty()).collect()
+        handle.set_max((max_width(self.config, handle.name(), bar_width), 1));
+        match handle.status() {
+            widgets::Status::Running => {
+                let width = handle.frame(|f| if f.area.height == 0 { 0 } else { f.area.width });
+                (width > 0).then_some(Piece::Frame { slot, width })
+            }
+            widgets::Status::Starting => None,
+            widgets::Status::Building => {
+                Some(Piece::Placeholder { slot, span: Span::styled(format!(" ⟳ {} ", handle.name()), Style::new().fg(theme.dim)) })
+            }
+            widgets::Status::Failed(_) => {
+                Some(Piece::Placeholder { slot, span: Span::styled(format!(" ⚠ {} ", handle.name()), Style::new().fg(theme.red)) })
+            }
+        }
+    }
+
+    fn render(&self, buf: &mut Buffer, area: Rect, hitboxes: &mut Hitboxes<Slot>, cell_w: u32, bar_px: u32) {
+        let theme = &self.config.theme;
+        let sep = Span::styled("│", Style::new().fg(theme.border));
+        let group = |g: usize| -> Vec<Piece> {
+            self.groups[g].iter().enumerate().filter_map(|(i, handle)| self.piece((g, i), handle, area.width)).collect()
         };
-        let (left, center, right) = (group(&self.left), group(&self.center), group(&self.right));
-        let width = |groups: &[Vec<Segment>]| -> u16 {
-            let segs: u16 = groups.iter().flatten().map(Segment::width).sum();
-            segs + groups.len().saturating_sub(1) as u16
+        let (left, center, right) = (group(0), group(1), group(2));
+        let width = |pieces: &[Piece]| -> u16 {
+            let w: u16 = pieces.iter().map(Piece::width).fold(0, u16::saturating_add);
+            w.saturating_add(pieces.len().saturating_sub(1) as u16)
         };
 
-        let mut draw = |x: u16, groups: &[Vec<Segment>], limit: u16| {
+        let mut draw = |x: u16, pieces: &[Piece], limit: u16| {
             let mut x = x;
-            for (i, segments) in groups.iter().enumerate() {
+            for (i, piece) in pieces.iter().enumerate() {
                 if i > 0 && x < limit {
-                    buf.set_span(x, area.y, &sep(), 1);
+                    buf.set_span(x, area.y, &sep, 1);
                     x += 1;
                 }
-                for seg in segments {
-                    let w = seg.width().min(limit.saturating_sub(x));
-                    if w == 0 {
-                        return;
-                    }
-                    let rect = Rect::new(x, area.y, w, 1);
-                    let mut cx = x;
-                    for span in &seg.spans {
-                        let (nx, _) = buf.set_span(cx, area.y, span, limit.saturating_sub(cx));
-                        cx = nx;
-                    }
-                    if hovered.is_some_and(|p| rect.contains(p)) {
-                        buf.set_style(rect, Style::new().bg(theme.surface));
-                    }
-                    hitboxes.push(rect, seg.target);
-                    x += w;
+                let w = piece.width().min(limit.saturating_sub(x));
+                if w == 0 {
+                    return;
                 }
+                match piece {
+                    Piece::Frame { slot, .. } => {
+                        let Some(handle) = self.widget(*slot) else { continue };
+                        handle.frame(|frame| {
+                            for cx in 0..w.min(frame.area.width) {
+                                if let (Some(src), Some(dst)) = (frame.cell((cx, 0)), buf.cell_mut((x + cx, area.y))) {
+                                    *dst = src.clone();
+                                }
+                            }
+                        });
+                        handle.set_place(Place { x: u32::from(x) * cell_w, bar_width: bar_px, output: self.instance.output.clone() });
+                        hitboxes.push(Rect::new(x, area.y, w, 1), *slot);
+                    }
+                    Piece::Placeholder { slot, span } => {
+                        buf.set_span(x, area.y, span, w);
+                        hitboxes.push(Rect::new(x, area.y, w, 1), *slot);
+                    }
+                }
+                x += w;
             }
         };
 
@@ -273,135 +224,6 @@ impl Bar<'_> {
             draw(center_x, &center, right_x);
         }
         draw(right_x, &right, area.width);
-    }
-
-    fn module(&self, module: Module, status: &Status) -> Vec<Segment> {
-        let theme = &self.config.theme;
-        let icons = self.icons;
-        let target = Target { module, id: 0 };
-        let seg = |spans: Vec<Span<'static>>| vec![Segment { spans, target }];
-        let styled = |text: String, color: Color| Span::styled(text, Style::new().fg(color));
-
-        match module {
-            Module::Launcher => seg(vec![styled(format!(" {} ", icons.launcher), theme.accent)]),
-            Module::Workspaces => status
-                .compositor
-                .output_workspaces(self.instance.output.as_deref())
-                .iter()
-                .map(|ws| {
-                    let occupied = status.compositor.windows.iter().any(|w| w.workspace_id == Some(ws.id));
-                    let label = ws.name.clone().unwrap_or_else(|| ws.idx.to_string());
-                    let style = if ws.is_focused || ws.is_active {
-                        Style::new().fg(theme.bg).bg(theme.accent).add_modifier(Modifier::BOLD)
-                    } else if ws.is_urgent {
-                        Style::new().fg(theme.bg).bg(theme.red)
-                    } else if occupied {
-                        Style::new().fg(theme.fg)
-                    } else {
-                        Style::new().fg(theme.dim)
-                    };
-                    Segment { spans: vec![Span::styled(format!(" {label} "), style)], target: Target { module, id: ws.id } }
-                })
-                .collect(),
-            Module::Windows => {
-                let width = self.config.bar.title_width as usize;
-                status
-                    .compositor
-                    .workspace_windows(self.instance.output.as_deref())
-                    .iter()
-                    .map(|w| {
-                        let app = w.app_id.clone().unwrap_or_default();
-                        let app = app.rsplit('.').next().unwrap_or(&app).to_lowercase();
-                        let spans = if w.is_focused {
-                            let title = w.title.clone().unwrap_or_default();
-                            vec![
-                                Span::styled(format!(" {app}"), Style::new().fg(theme.accent).add_modifier(Modifier::BOLD)),
-                                Span::styled(format!(" {} ", ui::ellipsize(&title, width)), Style::new().fg(theme.fg)),
-                            ]
-                        } else {
-                            let color = if w.is_urgent { theme.red } else { theme.dim };
-                            vec![Span::styled(format!(" {} ", ui::ellipsize(&app, 14)), Style::new().fg(color))]
-                        };
-                        Segment { spans, target: Target { module, id: w.id } }
-                    })
-                    .collect()
-            }
-            Module::Clock => {
-                let now = chrono::Local::now().format(&self.config.bar.clock_format).to_string();
-                seg(vec![styled(format!(" {now} "), theme.fg)])
-            }
-            Module::Player => {
-                let Some(player) = status.player.current() else { return Vec::new() };
-                let state = if player.playing() { icons.play } else { icons.pause };
-                let mut text = player.title.clone();
-                if !player.artist.is_empty() {
-                    text = format!("{text} - {}", player.artist);
-                }
-                if text.is_empty() {
-                    text = player.identity.clone();
-                }
-                seg(vec![
-                    styled(format!(" {} {state} ", icons.music), theme.magenta),
-                    styled(format!("{} ", ui::ellipsize(&text, 32)), theme.fg),
-                ])
-            }
-            Module::Clipboard => seg(vec![styled(format!(" {} ", icons.clipboard), theme.blue)]),
-            Module::Bluetooth => {
-                let bt = &status.bluetooth;
-                if !bt.available || bt.adapter.is_none() {
-                    return Vec::new();
-                }
-                let text = match bt.connected().count() {
-                    _ if !bt.powered => "off".to_string(),
-                    0 => "on".to_string(),
-                    1 => ui::ellipsize(&bt.connected().next().map(|d| d.name.clone()).unwrap_or_default(), 14),
-                    n => n.to_string(),
-                };
-                let color = if bt.powered { theme.blue } else { theme.dim };
-                seg(vec![styled(format!(" {} {text} ", icons.bluetooth), color)])
-            }
-            Module::Network => {
-                let net = &status.network;
-                if !net.available {
-                    return Vec::new();
-                }
-                let spans = match net.primary() {
-                    Some(d) if d.kind == "wifi" => {
-                        let signal = net.wifi_signal().unwrap_or(0);
-                        vec![
-                            styled(format!(" {} ", icons::signal_bars(self.config.icons, signal)), theme.green),
-                            styled(format!("{} ", ui::ellipsize(&d.connection, 16)), theme.fg),
-                        ]
-                    }
-                    Some(_) => vec![styled(format!(" {} eth ", icons.ethernet), theme.green)],
-                    None => vec![styled(format!(" {} offline ", icons.offline), theme.red)],
-                };
-                seg(spans)
-            }
-            Module::Volume => {
-                let audio = &status.audio;
-                if !audio.available {
-                    return Vec::new();
-                }
-                let percent = (audio.volume * 100.0).round() as u32;
-                if audio.muted {
-                    seg(vec![styled(format!(" {} {percent}% ", icons.muted), theme.dim)])
-                } else {
-                    seg(vec![styled(format!(" {} {percent}% ", icons.volume), theme.yellow)])
-                }
-            }
-            Module::Notifications => {
-                let center = &status.notifications;
-                if !center.available {
-                    return seg(vec![styled(format!(" {} ", icons.bell), theme.border)]);
-                }
-                let count = center.history.len();
-                let (icon, color) = if center.dnd { (icons.dnd, theme.dim) } else { (icons.bell, theme.cyan) };
-                let text = if count > 0 { format!(" {icon} {count} ") } else { format!(" {icon} ") };
-                seg(vec![styled(text, color)])
-            }
-            Module::Power => seg(vec![styled(format!(" {} ", icons.power), theme.red)]),
-        }
     }
 }
 

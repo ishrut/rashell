@@ -44,6 +44,8 @@ struct Store {
     active: Vec<Notification>,
     history: VecDeque<Notification>,
     dnd: bool,
+    /// Do not disturb ends at this unix time, when timed.
+    dnd_until: Option<i64>,
     history_size: usize,
     timeout: Duration,
 }
@@ -168,8 +170,36 @@ impl CenterServer {
         store
             .history
             .iter()
-            .map(|n| (n.id, n.app.clone(), n.summary.clone(), n.body.clone(), n.time, n.urgency))
+            .map(|n| (n.id, n.app.clone(), n.summary.clone(), n.body.clone(), n.time, n.urgency, n.actions.clone()))
             .collect()
+    }
+
+    /// Runs an action of a notification, as a click on its card would.
+    async fn invoke(&self, id: u32, key: String, #[zbus(signal_emitter)] emitter: SignalEmitter<'_>) {
+        let known = {
+            let mut store = self.0.lock();
+            let known = store.history.iter().any(|n| n.id == id);
+            store.active.retain(|n| n.id != id);
+            known
+        };
+        if known {
+            let _ = Server::action_invoked(&emitter, id, &key).await;
+            // 2: dismissed by the user
+            let _ = Server::notification_closed(&emitter, id, 2).await;
+        }
+    }
+
+    /// Do not disturb for `minutes`.
+    fn dnd_for(&self, minutes: u32) {
+        let mut store = self.0.lock();
+        store.dnd = true;
+        store.dnd_until = Some(chrono::Local::now().timestamp() + i64::from(minutes) * 60);
+        store.active.retain(|n| n.urgency >= 2);
+    }
+
+    /// When timed do not disturb ends (unix time), 0 when not timed.
+    fn dnd_until(&self) -> i64 {
+        self.0.lock().dnd_until.unwrap_or(0)
     }
 
     fn dismiss(&self, id: u32) {
@@ -185,12 +215,19 @@ impl CenterServer {
     }
 
     fn dnd(&self) -> bool {
-        self.0.lock().dnd
+        let mut store = self.0.lock();
+        // timed do not disturb ends on its own
+        if store.dnd_until.is_some_and(|t| chrono::Local::now().timestamp() >= t) {
+            store.dnd = false;
+            store.dnd_until = None;
+        }
+        store.dnd
     }
 
     fn set_dnd(&self, dnd: bool) {
         let mut store = self.0.lock();
         store.dnd = dnd;
+        store.dnd_until = None;
         if dnd {
             store.active.retain(|n| n.urgency >= 2);
         }
@@ -206,6 +243,7 @@ pub fn run(bus: &Bus) -> Result<(), String> {
         active: Vec::new(),
         history: VecDeque::new(),
         dnd: false,
+        dnd_until: None,
         history_size: config.notifications.history_size,
         timeout: Duration::from_millis(config.notifications.timeout_ms),
     })));

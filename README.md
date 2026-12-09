@@ -104,10 +104,11 @@ rashell wallpaper list        list the wallpapers
 rashell wallpaper set <name>  switch the wallpaper
 rashell wallpaper next|prev   cycle through them
 rashell launcher              open the launcher, or close it when open
-rashell popup <name>          toggle a popup (calendar, player, clipboard,
+rashell popup <widget>        toggle a widget's popup (clock, player, clipboard,
                               bluetooth, network, volume, notifications, power)
 rashell lock                  lock the session
 rashell msg <command>         control the daemon, `rashell msg help`
+rashell widget list|new|build|run   widgets, see below
 rashell outputs               list the outputs (monitors)
 rashell doctor                check what rashell needs
 ```
@@ -129,6 +130,8 @@ rashell msg wallpaper set fire
 rashell msg launcher toggle|open|close
 rashell msg popup volume
 rashell msg notifications dnd toggle
+rashell msg widget list|restart|log <name>
+rashell msg widget send <name> '<json>'
 rashell msg lock
 rashell msg quit
 ```
@@ -159,22 +162,94 @@ binds {
 
 ### Bar
 
-| Module | Left click | Right click | Scroll |
+The names in `left`, `center` and `right` are widgets (see
+[Widgets](#widgets)). The bundled ones:
+
+| Widget | Left click | Right click | Scroll |
 |---|---|---|---|
 | launcher | open the launcher | | |
 | workspaces | focus | | switch workspace |
 | windows | focus | | |
 | clock | calendar | | |
-| player | player popup | play/pause | next/previous |
-| clipboard | history | | |
-| bluetooth | devices | | |
-| network | connections and wifi | | |
-| volume | volume popup | mute | volume |
-| notifications | notification center | do not disturb | |
-| power | lock, suspend, log out, reboot, shut down | | |
+| command | `on_click` | | |
+| player | player: seek, controls, players | play/pause | next/previous |
+| clipboard | history, filter, remove | | |
+| bluetooth | devices: connect, pair, trust, forget | power | |
+| network | devices, wifi (with 802.1X), VPNs, hotspot | | |
+| volume | mixer: output, mic, devices, applications | mute | volume |
+| notifications | notification center, timed do not disturb | do not disturb | |
+| power | lock, monitors off, suspend, log out, reboot, shut down | | |
 
-Popups close with Esc, another click on their module, or when the pointer
-leaves them for `popup_autoclose_ms`.
+Popups close with Esc, another click on their widget, or when the pointer
+leaves them for `popup_autoclose_ms`. `rashell popup <widget>` opens a
+widget's popup from a key binding.
+
+### Widgets
+
+Widgets are Rust scripts, in the spirit of
+[rust-script](https://github.com/fornwall/rust-script): one `.rs` file
+with its cargo dependencies in its doc comment. rashell compiles it, caches
+the binary and runs it as its own process, so a crashing widget only blanks
+its slot. The bundled widgets (`widgets/` in this repository) are prebuilt
+with rashell. Your own go in `~/.config/rashell/widgets/<name>.rs` and need
+`cargo`. They override a bundled widget of the same name.
+
+```sh
+rashell widget new weather              # ~/.config/rashell/widgets/weather.rs from a template
+rashell widget run weather              # a window showing it, rebuilt when you save
+rashell widget build weather            # compile it, showing the errors
+rashell widget list                     # bundled, yours and configured ones
+```
+
+Then add its name to the bar. A script looks like this:
+
+```rust
+//! ```cargo
+//! [dependencies]
+//! chrono = "0.4"
+//! ```
+//!
+//! ```rashell
+//! name = "weather"
+//! api = 1
+//! [params]
+//! city = "Paris"            # overridden by [widgets.weather] in config.toml
+//! ```
+use rashell_widget::prelude::*;
+
+struct Weather { /* ... */ }
+
+impl RashellWidget for Weather {
+    type Message = ();
+    fn new(ctx: &mut Ctx<Self>) -> Self { /* read params, subscribe, start timers */ }
+    fn update(&mut self, ctx: &mut Ctx<Self>, event: Event<()>) -> Redraw { /* state, clicks, timers */ }
+    fn size(&self, ctx: &Ctx<Self>, surface: &SurfaceInfo) -> (u16, u16) { /* width in the bar */ }
+    fn render(&mut self, ctx: &Ctx<Self>, surface: &SurfaceInfo, buf: &mut Buffer, ui: &mut Ui) { /* ratatui */ }
+}
+
+fn main() { rashell_widget::run::<Weather>() }
+```
+
+Widgets read the shell's state (workspaces, windows, outputs, the shell)
+and ask it to act (focus, spawn, open the launcher or a popup) through the
+`rashell-widget` SDK in `crates/rashell-widget`. Its docs (`cargo doc -p
+rashell-widget --open`) and `widgets/template.rs` are the reference, and
+`docs/design/widgets.md` describes the system. The bar's widgets above are
+all scripts in `widgets/`; copy one to `~/.config/rashell/widgets/` to
+change it. `command` shows the output of a shell command and can be used
+several times:
+
+```toml
+[widgets.uptime]
+widget = "command"
+command = "uptime -p"
+interval = 60          # seconds, 0 for commands that keep printing
+on_click = "foot -e htop"
+```
+
+Changed params reach a running widget without restarting it. A changed
+script is rebuilt and restarted. Widgets run as you, with no sandbox: only
+use scripts you trust.
 
 ### Wallpapers
 
@@ -218,14 +293,14 @@ wallpaper = "fire"   # this wallpaper instead of the selected one, "none" for no
 | Feature | Uses |
 |---|---|
 | workspaces, windows, launching | niri IPC |
-| volume | `wpctl` (PipeWire / WirePlumber) |
+| volume | PipeWire (libpipewire) |
 | network | NetworkManager over D-Bus |
 | bluetooth | BlueZ over D-Bus |
 | player | MPRIS over D-Bus |
 | clipboard | `wlr-data-control` (built in, history kept in memory) |
 | power | `systemctl` |
 
-Missing services simply hide their module.
+Missing services simply hide their widget.
 
 ## Limitations
 
@@ -234,7 +309,6 @@ Missing services simply hide their module.
   stopped for rashell's notifications to work: rashell does not take the
   name from it, and gives up after a few attempts (`rashell doctor` tells
   who owns it).
-- Volume still uses `wpctl`.
 
 ## License
 

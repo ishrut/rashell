@@ -200,17 +200,6 @@ pub fn spawn_detached(program: &str, args: &[&str]) {
     }
 }
 
-/// Runs a command and returns its stdout, `None` if it failed to run.
-pub fn output(program: &str, args: &[&str]) -> Option<String> {
-    let out = std::process::Command::new(program)
-        .args(args)
-        .stdin(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .output()
-        .ok()?;
-    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
-}
-
 /// Word wraps `text` to lines of at most `width` characters.
 pub fn wrap(text: &str, width: usize) -> Vec<String> {
     let width = width.max(1);
@@ -243,4 +232,14 @@ pub fn wrap(text: &str, width: usize) -> Vec<String> {
         lines.pop();
     }
     lines
+}
+
+/// Keeps `selected` visible in a list of `visible` rows, returns the first row.
+pub fn scroll_offset(offset: &mut usize, selected: usize, visible: usize) -> usize {
+    if selected < *offset {
+        *offset = selected;
+    } else if visible > 0 && selected >= *offset + visible {
+        *offset = selected + 1 - visible;
+    }
+    *offset
 }

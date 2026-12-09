@@ -269,7 +269,7 @@ pub fn run(config: &Config, close: &AtomicBool) -> Result<(), String> {
             }
 
             let rows = list.height as usize;
-            let first = crate::popup::scroll_offset(&mut offset, selected, rows);
+            let first = crate::ui::scroll_offset(&mut offset, selected, rows);
             for (row, (i, app)) in matches.iter().enumerate().skip(first).take(rows).enumerate() {
                 let rect = Rect::new(list.x, list.y + row as u16, list.width, 1);
                 let is_selected = i == selected;

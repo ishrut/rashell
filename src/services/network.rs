@@ -42,9 +42,16 @@ pub struct Network {
     pub devices: Vec<Device>,
     pub wifi_enabled: bool,
     pub access_points: Vec<AccessPoint>,
+    /// VPN and WireGuard connections: (name, type, active).
+    pub vpns: Vec<(String, String, bool)>,
+    /// The hotspot rashell started is active.
+    pub hotspot: bool,
     /// Result of the last connection attempt, shown in the popup.
     pub message: Option<String>,
 }
+
+/// Name of the connection `hotspot` creates.
+const HOTSPOT: &str = "rashell-hotspot";
 
 #[derive(Debug, Clone)]
 pub struct Device {
@@ -66,21 +73,10 @@ pub struct AccessPoint {
     pub secure: bool,
     pub in_use: bool,
     pub saved: bool,
+    pub enterprise: bool,
     /// The strongest access point of the network, and its device.
     path: OwnedObjectPath,
     device: OwnedObjectPath,
-}
-
-impl Network {
-    /// The connected device to show in the bar, ethernet first.
-    pub fn primary(&self) -> Option<&Device> {
-        let connected = |kind: &str| self.devices.iter().find(|d| d.kind == kind && d.state == "connected");
-        connected("ethernet").or_else(|| connected("wifi"))
-    }
-
-    pub fn wifi_signal(&self) -> Option<u8> {
-        self.access_points.iter().find(|ap| ap.in_use).map(|ap| ap.signal)
-    }
 }
 
 fn proxy<'a>(conn: &Connection, path: &'a str, interface: &'a str) -> zbus::Result<Proxy<'a>> {
@@ -100,7 +96,7 @@ pub fn run(shared: Shared, kick: Kick) {
         if conn.is_none() {
             conn = Connection::system().ok();
         }
-        let popup_open = shared.lock().popup_open;
+        let popup_open = shared.lock().scan_network();
         let mut network = match &conn {
             Some(conn) => read(conn).unwrap_or_else(|e| {
                 crate::log::debug!("networkmanager: {e}");
@@ -169,7 +165,115 @@ fn read(conn: &Connection) -> zbus::Result<Network> {
     }
     let wifi_enabled: bool = nm.get_property("WirelessEnabled")?;
     let access_points = if wifi_enabled { access_points(conn, &devices).unwrap_or_default() } else { Vec::new() };
-    Ok(Network { available: true, devices, wifi_enabled, access_points, message: None })
+    let active = active_connections(conn).unwrap_or_default();
+    let vpns = saved_connections(conn)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|(_, kind, _)| kind == "vpn" || kind == "wireguard")
+        .map(|(name, kind, _)| {
+            let on = active.iter().any(|(n, _)| *n == name);
+            (name, kind, on)
+        })
+        .collect();
+    let hotspot = active.iter().any(|(n, _)| n == HOTSPOT);
+    Ok(Network { available: true, devices, wifi_enabled, access_points, vpns, hotspot, message: None })
+}
+
+/// `(id, type, settings path)` of every saved connection.
+fn saved_connections(conn: &Connection) -> zbus::Result<Vec<(String, String, OwnedObjectPath)>> {
+    let paths: Vec<OwnedObjectPath> = proxy(conn, SETTINGS_PATH, SETTINGS)?.call("ListConnections", &())?;
+    let mut list = Vec::new();
+    for path in paths {
+        let settings: HashMap<String, HashMap<String, OwnedValue>> = proxy(conn, path.as_str(), CONNECTION)?.call("GetSettings", &())?;
+        let field = |key: &str| {
+            settings.get("connection").and_then(|c| c.get(key)).and_then(|v| String::try_from(v.try_clone().ok()?).ok()).unwrap_or_default()
+        };
+        list.push((field("id"), field("type"), path));
+    }
+    Ok(list)
+}
+
+/// `(id, active connection path)` of the active connections.
+fn active_connections(conn: &Connection) -> zbus::Result<Vec<(String, OwnedObjectPath)>> {
+    let paths: Vec<OwnedObjectPath> = proxy(conn, NM_PATH, NM)?.get_property("ActiveConnections")?;
+    Ok(paths
+        .into_iter()
+        .filter_map(|p| {
+            let id: String = proxy(conn, p.as_str(), ACTIVE).and_then(|a| a.get_property("Id")).ok()?;
+            Some((id, p))
+        })
+        .collect())
+}
+
+/// Brings a saved connection up or down, by name.
+pub fn set_connection(name: &str, up: bool) -> Result<(), String> {
+    let conn = Connection::system().map_err(|e| e.to_string())?;
+    let nm = proxy(&conn, NM_PATH, NM).map_err(|e| e.to_string())?;
+    if up {
+        let (_, _, path) = saved_connections(&conn).map_err(|e| e.to_string())?.into_iter().find(|(n, ..)| n == name).ok_or_else(|| format!("no connection named {name}"))?;
+        let root = OwnedObjectPath::try_from("/").map_err(|e| e.to_string())?;
+        nm.call_method("ActivateConnection", &(path, &root, &root)).map_err(|e| e.to_string())?;
+    } else {
+        let (_, active) = active_connections(&conn).map_err(|e| e.to_string())?.into_iter().find(|(n, _)| n == name).ok_or_else(|| format!("{name} is not active"))?;
+        nm.call_method("DeactivateConnection", &(active,)).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+/// Starts a wifi hotspot on the first wifi device, or stops it with `None`.
+pub fn hotspot(config: Option<(&str, &str)>) -> Result<(), String> {
+    let conn = Connection::system().map_err(|e| e.to_string())?;
+    let nm = proxy(&conn, NM_PATH, NM).map_err(|e| e.to_string())?;
+    // a hotspot is recreated with the new settings each time
+    for (name, _, path) in saved_connections(&conn).map_err(|e| e.to_string())? {
+        if name == HOTSPOT {
+            let _ = proxy(&conn, path.as_str(), CONNECTION).and_then(|p| p.call_method("Delete", &()).map(drop));
+        }
+    }
+    let Some((ssid, password)) = config else { return Ok(()) };
+    if password.len() < 8 {
+        return Err("a hotspot password needs at least 8 characters".into());
+    }
+    let network = read(&conn).map_err(|e| e.to_string())?;
+    let device = network.devices.iter().find(|d| d.kind == "wifi").ok_or("no wifi device")?;
+    let mut settings: HashMap<&str, HashMap<&str, Value>> = HashMap::new();
+    let connection = settings.entry("connection").or_default();
+    connection.insert("id", Value::from(HOTSPOT));
+    connection.insert("type", Value::from("802-11-wireless"));
+    connection.insert("autoconnect", Value::from(false));
+    let wireless = settings.entry("802-11-wireless").or_default();
+    wireless.insert("ssid", Value::from(ssid.as_bytes().to_vec()));
+    wireless.insert("mode", Value::from("ap"));
+    let security = settings.entry("802-11-wireless-security").or_default();
+    security.insert("key-mgmt", Value::from("wpa-psk"));
+    security.insert("psk", Value::from(password));
+    settings.entry("ipv4").or_default().insert("method", Value::from("shared"));
+    settings.entry("ipv6").or_default().insert("method", Value::from("ignore"));
+    let root = OwnedObjectPath::try_from("/").map_err(|e| e.to_string())?;
+    nm.call_method("AddAndActivateConnection", &(settings, &device.path, &root)).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// Connects to an 802.1X (enterprise) wifi network.
+pub fn connect_enterprise(ssid: &str, method: &str, identity: &str, password: &str, phase2: Option<&str>) -> Result<(), String> {
+    let conn = Connection::system().map_err(|e| e.to_string())?;
+    let nm = proxy(&conn, NM_PATH, NM).map_err(|e| e.to_string())?;
+    let network = read(&conn).map_err(|e| e.to_string())?;
+    let device = network.devices.iter().find(|d| d.kind == "wifi").ok_or("no wifi device")?;
+    let mut settings: HashMap<&str, HashMap<&str, Value>> = HashMap::new();
+    let connection = settings.entry("connection").or_default();
+    connection.insert("id", Value::from(ssid));
+    connection.insert("type", Value::from("802-11-wireless"));
+    settings.entry("802-11-wireless").or_default().insert("ssid", Value::from(ssid.as_bytes().to_vec()));
+    settings.entry("802-11-wireless-security").or_default().insert("key-mgmt", Value::from("wpa-eap"));
+    let eap = settings.entry("802-1x").or_default();
+    eap.insert("eap", Value::from(vec![method.to_string()]));
+    eap.insert("identity", Value::from(identity));
+    eap.insert("password", Value::from(password));
+    eap.insert("phase2-auth", Value::from(phase2.unwrap_or("mschapv2")));
+    let root = OwnedObjectPath::try_from("/").map_err(|e| e.to_string())?;
+    nm.call_method("AddAndActivateConnection", &(settings, &device.path, &root)).map_err(|e| e.to_string())?;
+    Ok(())
 }
 
 /// SSIDs of the saved wifi connections, with their settings paths.
@@ -213,6 +317,8 @@ fn access_points(conn: &Connection, devices: &[Device]) -> zbus::Result<Vec<Acce
                 ssid,
                 signal,
                 secure: flags & 1 != 0 || wpa != 0 || rsn != 0,
+                // NM_802_11_AP_SEC_KEY_MGMT_802_1X
+                enterprise: (wpa | rsn) & 0x200 != 0,
                 path: path.clone(),
                 device: device.path.clone(),
             };
@@ -331,7 +437,7 @@ mod tests {
         for d in &network.devices {
             println!("device {} {} {} {:?}", d.name, d.kind, d.state, d.connection);
         }
-        println!("wifi enabled {}, primary {:?}", network.wifi_enabled, network.primary().map(|d| &d.name));
+        println!("wifi enabled {}", network.wifi_enabled);
         for ap in network.access_points.iter().take(5) {
             println!("ap {:?} {}% secure={} in_use={} saved={}", ap.ssid, ap.signal, ap.secure, ap.in_use, ap.saved);
         }

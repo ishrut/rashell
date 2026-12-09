@@ -264,11 +264,10 @@ mod tests {
             "layout": {"pos_in_scrolling_layout": [3, 1]}}}}));
         niri.apply(&json!({"WorkspaceActivated": {"id": 2, "focused": true}}));
         let state = niri.to_state();
-        assert_eq!(state.focused_output(), Some("A"));
-        assert_eq!(state.output_workspaces(None).iter().find(|w| w.is_focused).map(|w| w.id), Some(2));
-        let windows = state.workspace_windows(None);
-        assert_eq!(windows.len(), 1);
-        assert_eq!(windows[0].order, (3, 1));
+        let focused: Vec<_> = state.workspaces.iter().filter(|w| w.is_focused).map(|w| (w.id, w.output.as_deref())).collect();
+        assert_eq!(focused, [(2, Some("A"))]);
+        assert_eq!(state.windows.len(), 1);
+        assert_eq!((state.windows[0].workspace_id, state.windows[0].order), (Some(2), (3, 1)));
         niri.apply(&json!({"WindowClosed": {"id": 7}}));
         assert!(niri.to_state().windows.is_empty());
         // unknown events are ignored

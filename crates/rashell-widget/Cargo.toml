@@ -1,0 +1,15 @@
+[package]
+name = "rashell-widget"
+version = "0.1.0"
+edition = "2024"
+description = "SDK for rashell widgets: Rust scripts drawing into the rashell desktop shell."
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/ishrut/rashell"
+
+# explicit versions, no workspace inheritance: widget scripts build this crate
+# as a path dependency, also from an installed copy outside the workspace
+[dependencies]
+ratatui = { version = "0.30", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+postcard = { version = "1", default-features = false, features = ["use-std"] }

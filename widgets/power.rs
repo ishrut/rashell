@@ -1,0 +1,184 @@
+#!/usr/bin/env -S rashell widget run
+//! Session actions: lock, monitors off, suspend, log out, reboot, shut
+//! down. Logging out, rebooting and shutting down ask for a second click.
+//!
+//! ```rashell
+//! name = "power"
+//! api = 1
+//! surfaces = ["bar", "popup"]
+//! [params]
+//! hibernate = false   # also offer hibernation
+//! ```
+
+use rashell_widget::api::{Session, ShellAction};
+use rashell_widget::prelude::*;
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct Params {
+    hibernate: bool,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Entry {
+    Lock,
+    MonitorsOff,
+    Suspend,
+    Hibernate,
+    Logout,
+    Reboot,
+    Poweroff,
+}
+
+impl Entry {
+    fn label(self) -> &'static str {
+        match self {
+            Entry::Lock => "lock",
+            Entry::MonitorsOff => "monitors off",
+            Entry::Suspend => "suspend",
+            Entry::Hibernate => "hibernate",
+            Entry::Logout => "log out",
+            Entry::Reboot => "reboot",
+            Entry::Poweroff => "shut down",
+        }
+    }
+
+    /// Asks for confirmation: a second click.
+    fn dangerous(self) -> bool {
+        matches!(self, Entry::Logout | Entry::Reboot | Entry::Poweroff)
+    }
+
+    fn action(self) -> ShellAction {
+        match self {
+            Entry::Lock => ShellAction::Session(Session::Lock),
+            Entry::MonitorsOff => ShellAction::PowerOffMonitors,
+            Entry::Suspend => ShellAction::Session(Session::Suspend),
+            Entry::Hibernate => ShellAction::Session(Session::Hibernate),
+            Entry::Logout => ShellAction::Session(Session::Logout),
+            Entry::Reboot => ShellAction::Session(Session::Reboot),
+            Entry::Poweroff => ShellAction::Session(Session::Poweroff),
+        }
+    }
+}
+
+struct Power {
+    entries: Vec<Entry>,
+    selected: usize,
+    /// The entry waiting for a second click.
+    armed: Option<usize>,
+}
+
+impl Power {
+    fn entries(params: &Params) -> Vec<Entry> {
+        let mut entries = vec![Entry::Lock, Entry::MonitorsOff, Entry::Suspend];
+        if params.hibernate {
+            entries.push(Entry::Hibernate);
+        }
+        entries.extend([Entry::Logout, Entry::Reboot, Entry::Poweroff]);
+        entries
+    }
+
+    fn activate(&mut self, ctx: &mut Ctx<Self>, index: usize) {
+        let Some(&entry) = self.entries.get(index) else { return };
+        if entry.dangerous() && self.armed != Some(index) {
+            self.armed = Some(index);
+            return;
+        }
+        self.armed = None;
+        let popups: Vec<_> = ctx.popups().map(|p| p.id).collect();
+        popups.into_iter().for_each(|p| ctx.close_popup(p));
+        ctx.act_or_log(entry.action());
+    }
+}
+
+impl RashellWidget for Power {
+    type Message = ();
+
+    fn new(ctx: &mut Ctx<Self>) -> Self {
+        Power { entries: Self::entries(&ctx.params().unwrap_or_default()), selected: 0, armed: None }
+    }
+
+    fn update(&mut self, ctx: &mut Ctx<Self>, event: Event<()>) -> Redraw {
+        let popup = |ctx: &Ctx<Self>, surface: SurfaceId| ctx.surface(surface).is_some_and(SurfaceInfo::is_popup);
+        match event {
+            Event::Theme => Redraw::Yes,
+            Event::Params => {
+                self.entries = Self::entries(&ctx.params().unwrap_or_default());
+                Redraw::Yes
+            }
+            Event::SurfaceOpened(id) if popup(ctx, id) => {
+                self.selected = 0;
+                self.armed = None;
+                Redraw::Yes
+            }
+            Event::Click { surface, hit: Some(i), .. } if popup(ctx, surface) => {
+                self.selected = i as usize;
+                self.activate(ctx, i as usize);
+                Redraw::Yes
+            }
+            Event::Key { key, .. } => {
+                match key.code {
+                    KeyCode::Up | KeyCode::Char('k') => self.selected = self.selected.saturating_sub(1),
+                    KeyCode::Down | KeyCode::Char('j') => self.selected = (self.selected + 1).min(self.entries.len() - 1),
+                    KeyCode::Enter => self.activate(ctx, self.selected),
+                    _ => return Redraw::No,
+                }
+                Redraw::Yes
+            }
+            Event::Click { .. } | Event::Activate { .. } => {
+                ctx.toggle_popup(PopupSpec::new("power", (24, self.entries.len() as u16 + 1)));
+                Redraw::No
+            }
+            _ => Redraw::No,
+        }
+    }
+
+    fn size(&self, ctx: &Ctx<Self>, surface: &SurfaceInfo) -> (u16, u16) {
+        if surface.is_popup() {
+            return surface.max;
+        }
+        ((Span::raw(format!(" {} ", ctx.theme().icons().power)).width() as u16).min(surface.max.0), 1)
+    }
+
+    fn render(&mut self, _ctx: &Ctx<Self>, surface: &SurfaceInfo, buf: &mut Buffer, ui: &mut Ui) {
+        let theme = *ui.theme();
+        if !surface.is_popup() {
+            ui.segment(buf, 0, 0, &[Span::styled(format!(" {} ", theme.icons().power), Style::new().fg(theme.red))], Some(0));
+            return;
+        }
+        for (i, entry) in self.entries.iter().enumerate() {
+            let line = if self.armed == Some(i) {
+                Line::from(Span::styled(format!(" {}? click again", entry.label()), Style::new().fg(theme.red)))
+            } else {
+                Line::from(ui.text(format!(" {}", entry.label())))
+            };
+            ui.row(buf, Rect::new(0, i as u16, buf.area.width, 1), line, i as u64, i == self.selected);
+        }
+    }
+}
+
+fn main() {
+    rashell_widget::run::<Power>();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rashell_widget::proto::Input;
+    use rashell_widget::testing::{Harness, text};
+
+    #[test]
+    fn draws_at_any_size() {
+        Harness::<Power>::new("{}").assert_any_size().assert_popup_any_size();
+        Harness::<Power>::new(r#"{"hibernate":true}"#).assert_popup_any_size();
+    }
+
+    #[test]
+    fn dangerous_entries_ask_twice() {
+        let mut h = Harness::<Power>::new("{}");
+        let popup = h.open(SurfaceKind::Popup { parent: None, output: None }, (24, 7));
+        h.render(popup);
+        h.input(popup, Input::Click { x: 1, y: 4, button: Button::Left });
+        assert!(text(&h.render(popup))[4].contains("reboot? click again"));
+    }
+}

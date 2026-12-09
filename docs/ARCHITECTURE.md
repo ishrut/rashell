@@ -18,6 +18,10 @@ foundations work. Update it when the structure changes.
   opened by `Command`s from the bar or the control socket.
   `rashell launcher` and `rashell popup <name>` forward to the daemon and
   fall back to running on their own when no daemon is running.
+- **Widgets** are separate processes: Rust scripts compiled by rashell
+  (`src/widgets/`, `docs/design/widgets.md`). The daemon's widget host
+  starts one per widget instance when a bar slot needs it, and stops it
+  30 s after its last slot closed, so widgets survive bar restarts.
 - **The lock** (`rashell lock`) is always its own process, even when the
   daemon asks for it (`msg lock` spawns it). A bug elsewhere can't take the
   lock screen down, and a failure after locking leaves the session locked.
@@ -78,12 +82,15 @@ command table is `Daemon::handle` plus `COMMANDS` in `src/daemon.rs`.
 | `compositor/mod.rs` | The `Backend` trait, compositor-independent `State`/`Workspace`/`Window`, `detect()`/`get()`, and the `Generic` fallback |
 | `compositor/niri.rs` | The niri backend (IPC socket, event stream) |
 | `ui.rs` | Window helpers: `open` (raclettui `WgpuWindow` + ratatui `Terminal`), `builder`, cached `cell_metrics`, `Pointer::wait`, which turns crossterm-style events into `Input`s and is the frame pacing, `Hitboxes`, text helpers |
-| `bar.rs` | The bar of one output: modules laid out left/center/right, workspaces/windows of its own output |
-| `popup/` | Popup framework (`Content` trait, `Draw` helpers, `Place`) and one file per popup |
+| `bar.rs` | The bar of one output: widget slots laid out left/center/right |
+| `popup/` | The popup window of a widget's popup surface: placement under its slot (or centered for key bindings), border and title, Esc, autoclose, key and pointer input |
+| `widgets/` | The widget host: `mod.rs` finds widgets by name (config `script`, `~/.config/rashell/widgets`, bundled), `script.rs` compiles scripts rust-script style into `~/.cache/rashell`, `host.rs` runs and supervises the processes (socket pair on fd 3, writer/reader threads, restart backoff, hot reload, live params), `state.rs` maps the API's topics and actions onto the services, `preview.rs` is `rashell widget run` |
+| `crates/rashell-widget` | The widget SDK: `RashellWidget`, `Ctx`, `Ui`, the API types (`api/`), the wire protocol (`proto.rs`, postcard frames) and cell diffs (`cells.rs`). The only crate scripts depend on |
+| `crates/rashell-bundled`, `widgets/` | The bundled widget scripts, built as binaries next to `rashell` so they need no compiler |
 | `launcher.rs` | App launcher. Closes on a flag (daemon) or a pid file (standalone) |
 | `notifyd.rs` | `org.freedesktop.Notifications` server and the toast stack |
 | `lock.rs` | Lock screen on raclettui's `SessionLock`, and `unix_chkpwd` authentication |
-| `services/` | Background state for the bar and popups (`Status` behind a mutex, `Kick` to refresh early). Network is NetworkManager over D-Bus, bluetooth BlueZ, player MPRIS, compositor through `compositor::get().follow`. Audio still uses `wpctl` |
+| `services/` | The state behind the widget API (`Status` behind a mutex, `Kick` to refresh early). Audio is a PipeWire main loop (`pipewire` crate: nodes, device routes, links, default metadata), network NetworkManager and bluetooth BlueZ over D-Bus (scanning while a widget subscribes to the scan topics), player MPRIS, compositor through `compositor::get().follow` |
 | `wallpaper/` | `Scene` trait, scenes, per-output runner with fps cap and pause-while-hidden. `tests::write_png` renders previews with raclettui's offscreen renderer |
 
 ## Rendering (raclettui)
@@ -111,8 +118,6 @@ the timeout passes.
 
 ## Known structural debt
 
-- Audio shells out to `wpctl`. A native PipeWire client needs `libpipewire`
-  (C bindings), which is still to be decided.
 - Only niri has a compositor backend.
 - `services::Status` is one mutex shared by every service and the bar. The
   wallpaper's live signals (see `docs/design/wallpaper-api.md`) should go

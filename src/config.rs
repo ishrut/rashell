@@ -22,6 +22,8 @@ pub struct Config {
     pub launcher: LauncherConfig,
     pub wallpaper: WallpaperConfig,
     pub lock: LockConfig,
+    /// Widgets by name (`[widgets.<name>]`): params and where the script is.
+    pub widgets: BTreeMap<String, WidgetConfig>,
     /// Per-output overrides, by connector name (`[output.DP-1]`).
     pub output: BTreeMap<String, OutputConfig>,
 }
@@ -49,20 +51,14 @@ impl Default for Config {
             launcher: LauncherConfig::default(),
             wallpaper: WallpaperConfig::default(),
             lock: LockConfig::default(),
+            widgets: BTreeMap::new(),
             output: BTreeMap::new(),
         }
     }
 }
 
-/// Glyphs used for the bar icons. `nerd` needs a Nerd Font, `unicode` works
-/// with any font covering basic symbols and `ascii` with every font.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum IconSet {
-    Ascii,
-    Unicode,
-    Nerd,
-}
+/// Glyphs used for icons, see [`rashell_widget::icons::IconSet`].
+pub use rashell_widget::icons::IconSet;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -81,10 +77,6 @@ pub struct BarConfig {
     pub left: Vec<String>,
     pub center: Vec<String>,
     pub right: Vec<String>,
-    /// strftime format of the clock.
-    pub clock_format: String,
-    /// Maximum width of the focused window title, in cells.
-    pub title_width: u16,
     /// Popups close when the pointer stays outside of them for this long,
     /// 0 keeps them open until Esc or another click on the module.
     pub popup_autoclose_ms: u64,
@@ -108,11 +100,23 @@ impl Default for BarConfig {
                 "notifications",
                 "power",
             ]),
-            clock_format: "%a %d %b  %H:%M".into(),
-            title_width: 40,
             popup_autoclose_ms: 1500,
         }
     }
+}
+
+/// `[widgets.<name>]`: a widget instance. Keys other than these are the
+/// widget's params.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+pub struct WidgetConfig {
+    /// Path of the script, instead of looking it up by name.
+    pub script: Option<String>,
+    /// Another widget this one is an instance of, e.g. `"command"`.
+    pub widget: Option<String>,
+    /// Caps the width of its bar slot, in cells.
+    pub max_width: Option<u16>,
+    #[serde(flatten)]
+    pub params: toml::Table,
 }
 
 #[derive(Debug, Clone, Deserialize)]

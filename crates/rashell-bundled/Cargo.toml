@@ -1,0 +1,67 @@
+[package]
+name = "rashell-bundled"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "The widgets bundled with rashell, prebuilt from the scripts in widgets/."
+
+# Each bundled widget is a script in widgets/, built here as a binary so the
+# shell needs no compiler for them. Their ```cargo dependencies must be
+# listed here too (a test in rashell checks it).
+[dependencies]
+rashell-widget = { path = "../rashell-widget" }
+# injected into every widget script too, for #[derive(Deserialize)]
+serde = { version = "1", features = ["derive"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+
+[[bin]]
+name = "rashell-widget-template"
+path = "../../widgets/template.rs"
+
+[[bin]]
+name = "rashell-widget-clock"
+path = "../../widgets/clock.rs"
+
+[[bin]]
+name = "rashell-widget-launcher"
+path = "../../widgets/launcher.rs"
+
+[[bin]]
+name = "rashell-widget-workspaces"
+path = "../../widgets/workspaces.rs"
+
+[[bin]]
+name = "rashell-widget-windows"
+path = "../../widgets/windows.rs"
+
+[[bin]]
+name = "rashell-widget-command"
+path = "../../widgets/command.rs"
+
+[[bin]]
+name = "rashell-widget-volume"
+path = "../../widgets/volume.rs"
+
+[[bin]]
+name = "rashell-widget-network"
+path = "../../widgets/network.rs"
+
+[[bin]]
+name = "rashell-widget-bluetooth"
+path = "../../widgets/bluetooth.rs"
+
+[[bin]]
+name = "rashell-widget-player"
+path = "../../widgets/player.rs"
+
+[[bin]]
+name = "rashell-widget-clipboard"
+path = "../../widgets/clipboard.rs"
+
+[[bin]]
+name = "rashell-widget-notifications"
+path = "../../widgets/notifications.rs"
+
+[[bin]]
+name = "rashell-widget-power"
+path = "../../widgets/power.rs"

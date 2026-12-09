@@ -23,12 +23,28 @@ cyan = "#8ec07c"
 position = "top"                   # "top" or "bottom"
 # font_size = 16.0
 bg_alpha = 0.92
+# widgets (see `rashell widget list`) or built-in modules
 left = ["launcher", "workspaces", "windows"]
 center = ["clock"]
 right = ["player", "clipboard", "bluetooth", "network", "volume", "notifications", "power"]
-clock_format = "%a %d %b  %H:%M"
-title_width = 40
 popup_autoclose_ms = 1500          # 0 keeps popups open until Esc
+
+# Widget params: [widgets.<name>] overrides the defaults in the widget's
+# script. `script = "path.rs"` uses a script from elsewhere, `widget =
+# "other"` makes an instance of another widget, `max_width` caps its slot.
+[widgets.clock]
+format = "%a %d %b  %H:%M"         # strftime
+
+[widgets.windows]
+title_width = 40                   # cells of the focused window's title
+
+# [widgets.uptime]                 # a `command` widget, add "uptime" to the bar
+# widget = "command"
+# command = "uptime -p"
+# interval = 60                    # seconds, 0 for commands that keep printing
+# on_click = "foot -e htop"
+# color = "cyan"
+# max_width = 30
 
 [notifications]
 timeout_ms = 6000

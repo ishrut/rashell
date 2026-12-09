@@ -201,8 +201,30 @@ pub fn run() -> Result<(), String> {
     report.check("notifications", notification_server(), Level::Warn);
     report.check("networkmanager", bus_name(true, "org.freedesktop.NetworkManager"), Level::Warn);
     report.check("bluez", bus_name(true, "org.bluez"), Level::Warn);
-    report.check("wpctl (volume)", on_path("wpctl"), Level::Warn);
+    let pipewire = crate::config::runtime_dir().join("pipewire-0");
+    report.check(
+        "pipewire (volume)",
+        if pipewire.exists() { Ok(pipewire.display().to_string()) } else { Err("no PipeWire socket, the volume widget is hidden".into()) },
+        Level::Warn,
+    );
     report.check("systemctl (power)", on_path("systemctl"), Level::Warn);
+    report.check(
+        "widget sdk",
+        crate::widgets::sdk_dir().filter(|d| d.join("Cargo.toml").is_file()).map(|d| d.display().to_string()).ok_or_else(|| "not found, set RASHELL_SDK (needed to build your own widgets)".to_string()),
+        Level::Warn,
+    );
+    report.check("cargo (widgets)", on_path("cargo").map_err(|e| format!("{e}: your own widgets can't be built")), Level::Warn);
+    let cache = crate::widgets::script::cache_dir();
+    report.check(
+        "widget cache",
+        std::fs::create_dir_all(&cache).map(|()| cache.display().to_string()).map_err(|e| format!("{}: {e}", cache.display())),
+        Level::Warn,
+    );
+    let broken: Vec<String> = crate::widgets::all(&config)
+        .into_iter()
+        .filter_map(|source| crate::widgets::script::Script::load(&source.script).err())
+        .collect();
+    report.check("widget scripts", if broken.is_empty() { Ok("all parse".into()) } else { Err(broken.join("; ")) }, Level::Warn);
 
     println!();
     match (report.failed, report.warned) {

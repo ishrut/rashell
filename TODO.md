@@ -34,6 +34,7 @@ and `docs/decisions/0001`–`0003`.
 - [x] raclettui: choose the output for a surface (`WindowBuilder::set_output`, `outputs()`).
 - [x] raclettui: session-lock surface type (`lock::SessionLock`, one window per output, hotplug while locked).
 - [x] raclettui: offscreen render of a ratatui `Buffer` to an image (`offscreen::Offscreen`).
+- [~] Widget system: Rust scripts compiled rust-script style, one process per widget, `rashell-widget` SDK (see `docs/design/widgets.md`). Phases 1–2 done: bar slots and popups, the full state/action API, every bar module as a bundled widget, `rashell widget new|build|run|list`. Next: desktop widgets (phase 3), launcher providers (phase 4).
 - [x] raclettui: native image widget (`widgets::image`, ratatui-image API), drawn texel for texel from an image atlas. See `docs/design/images.md`. Not used by any rashell component yet.
 - [ ] Release raclettui with the above and switch rashell back from the path dependency (until then `nix build` fails).
 - [~] Multi-monitor: a bar and a wallpaper per output, following hotplug, with `[output.<name>]` overrides (`bar`, `wallpaper`) (N D M). Only tested with one monitor so far.
@@ -100,7 +101,7 @@ and `docs/decisions/0001`–`0003`.
 - [ ] dark/light theme toggle (N D)
 - [ ] screenshot button (N)
 - [ ] color picker (N D)
-- [ ] custom button / custom script module (polling and streaming output) (N)
+- [x] custom button / custom script module (polling and streaming output) (N): the `command` widget.
 - [ ] text and spacer (N)
 - [ ] VPN (D)
 - [ ] screen recorder indicator (M)
@@ -304,8 +305,8 @@ and `docs/decisions/0001`–`0003`.
 
 ## 16. Extensibility
 
-- [ ] Plugin system. The runtime is TBD: WASM (M), Lua/Luau (N), or a separate process over IPC (R). Plugins could provide:
-  - [ ] bar widgets
+- [~] Plugin system: Rust widget scripts, each in its own process (decision 0005, `docs/design/widgets.md`). Plugins could provide:
+  - [x] bar widgets
   - [ ] launcher providers
   - [ ] control center tiles
   - [ ] daemons

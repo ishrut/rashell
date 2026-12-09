@@ -27,6 +27,7 @@ pub struct Player {
     pub title: String,
     pub artist: String,
     pub album: String,
+    pub art_url: Option<String>,
     pub position: Option<Duration>,
     pub length: Option<Duration>,
 }
@@ -109,6 +110,7 @@ fn player(conn: &Connection, bus: &str) -> Option<Player> {
         title: get(&metadata, "xesam:title").unwrap_or_default(),
         artist,
         album: get(&metadata, "xesam:album").unwrap_or_default(),
+        art_url: get(&metadata, "mpris:artUrl"),
         position: micros(get(&player, "Position")),
         length,
     })
@@ -125,13 +127,14 @@ pub fn control(bus: &str, method: &str) {
     }
 }
 
-/// Seeks by `offset` seconds.
-pub fn seek(bus: &str, offset: i64) {
+/// Seeks by `millis` milliseconds.
+pub fn seek_millis(bus: &str, millis: i64) {
     let result = Connection::session().and_then(|conn| {
-        Proxy::new(&conn, bus, PATH, PLAYER)?.call_method("Seek", &(offset * 1_000_000,))?;
+        Proxy::new(&conn, bus, PATH, PLAYER)?.call_method("Seek", &(millis * 1000,))?;
         Ok(())
     });
     if let Err(e) = result {
         crate::log::warn!("player seek failed: {e}");
     }
 }
+

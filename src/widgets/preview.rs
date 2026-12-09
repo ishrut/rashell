@@ -1,0 +1,156 @@
+//! `rashell widget run <file|name>`: a window showing one widget, for
+//! writing widgets. The widget is rebuilt and restarted when its script is
+//! saved. Shell actions go to the running daemon if there is one.
+
+use std::time::Duration;
+
+use raclettui::{KeyboardInteractivity, Layer};
+use raclettui::event::KeyCode;
+use rashell_widget::SurfaceKind;
+use rashell_widget::proto::{Button, Input as WidgetInput};
+use ratatui::layout::{Position, Rect};
+use ratatui::style::Style;
+use ratatui::text::Line;
+use ratatui::widgets::{Block, BorderType, Paragraph, Widget};
+
+use super::{Host, Status, resolve_arg};
+use crate::bus::{Bus, Command};
+use crate::config::Config;
+use crate::services::Services;
+use crate::ui::{self, Click, Input, Pointer};
+
+/// Width of the preview in cells.
+const COLUMNS: u16 = 80;
+
+/// A widget host outside the daemon. Its shell commands go to the daemon
+/// when one runs.
+fn standalone_host(config: &Config) -> (Bus, Host) {
+    let (bus, commands) = Bus::new(config.clone());
+    if let Ok(list) = crate::outputs::current() {
+        bus.outputs().set(list);
+    }
+    std::thread::spawn(move || {
+        for command in commands {
+            let args: Vec<String> = match command {
+                Command::Launcher(_) => vec!["launcher".into(), "toggle".into()],
+                Command::Lock => vec!["lock".into()],
+                Command::Quit => return,
+            };
+            let args: Vec<&str> = args.iter().map(String::as_str).collect();
+            if crate::ipc::forward(&args).is_none() {
+                crate::log::info!("{} (no daemon running, ignored)", args.join(" "));
+            }
+        }
+    });
+    let host = Host::new(bus.clone(), Services::start(config.notifications.history_size));
+    (bus, host)
+}
+
+/// `rashell popup <widget>` without a daemon: shows the widget's popup and
+/// returns when it closes.
+pub fn popup(name: &str) -> Result<(), String> {
+    let config = Config::load();
+    let (bus, host) = standalone_host(&config);
+    // the services fill in their state
+    std::thread::sleep(Duration::from_millis(300));
+    host.activate(name, None)?;
+    let started = std::time::Instant::now();
+    while !host.popup_open() {
+        if started.elapsed() > Duration::from_secs(120) {
+            bus.stop();
+            return Err(format!("`{name}` didn't open a popup"));
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    while host.popup_open() {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    bus.stop();
+    Ok(())
+}
+
+pub fn run(arg: &str) -> Result<(), String> {
+    let config = Config::load();
+    let source = resolve_arg(arg, &config)?;
+    let name = source.name.clone();
+    let (bus, host) = standalone_host(&config);
+    host.add_source(source);
+    let handle = host.open(&name, SurfaceKind::Bar { output: None }, (COLUMNS - 2, 1));
+
+    let builder = ui::builder(&config, "rashell-widget-preview", config.bar_font_size())
+        .set_layer(Layer::Top)
+        .set_keyboard_interactivity(KeyboardInteractivity::OnDemand)
+        .set_bg_alpha(0.95);
+    let (cell_w, cell_h) = ui::cell_metrics(&builder);
+    let builder = builder.set_width(cell_w * u32::from(COLUMNS)).set_height(cell_h * 5);
+    let (mut term, events) = ui::open(builder).map_err(|e| e.to_string())?;
+    let mut pointer = Pointer::default();
+    let theme = &config.theme;
+    let slot = Rect::new(1, 2, COLUMNS - 2, 1);
+
+    loop {
+        let status = handle.status();
+        let last_log = host.log(&name).ok().and_then(|lines| lines.last().cloned()).unwrap_or_default();
+        term.draw(|f| {
+            let area = f.area();
+            let buf = f.buffer_mut();
+            buf.set_style(area, Style::new().bg(theme.bg).fg(theme.fg));
+            let state = match &status {
+                Status::Running => "running".to_string(),
+                Status::Starting => "starting".to_string(),
+                Status::Building => "building…".to_string(),
+                Status::Failed(e) => format!("failed: {}", e.lines().next().unwrap_or_default()),
+            };
+            Block::bordered()
+                .border_type(BorderType::Rounded)
+                .border_style(Style::new().fg(theme.border))
+                .title(format!(" {name}: {state} "))
+                .title_bottom(Line::from(" Esc to close ").right_aligned())
+                .render(area, buf);
+            let slot = slot.intersection(area);
+            if status == Status::Running {
+                handle.frame(|frame| {
+                    for x in 0..frame.area.width.min(slot.width) {
+                        if let (Some(src), Some(dst)) = (frame.cell((x, 0)), buf.cell_mut((slot.x + x, slot.y))) {
+                            *dst = src.clone();
+                        }
+                    }
+                });
+            }
+            let log = Rect::new(1, 3, area.width.saturating_sub(2), 1).intersection(area);
+            Paragraph::new(last_log.as_str()).style(Style::new().fg(theme.dim)).render(log, buf);
+        })
+        .map_err(|e| e.to_string())?;
+
+        let local = |p: Position| slot.contains(p).then(|| (p.x - slot.x, p.y - slot.y));
+        for input in pointer.wait(&events, Duration::from_millis(33))? {
+            match input {
+                Input::Key(key) if matches!(key.code, KeyCode::Esc | KeyCode::Char('q')) => {
+                    bus.stop();
+                    return Ok(());
+                }
+                Input::Click(click, pos) => {
+                    if let Some((x, y)) = local(pos) {
+                        let button = match click {
+                            Click::Left => Button::Left,
+                            Click::Right => Button::Right,
+                            Click::Middle => Button::Middle,
+                        };
+                        handle.input(WidgetInput::Click { x, y, button });
+                    }
+                }
+                Input::Scroll(steps, pos) => {
+                    if let Some((x, y)) = local(pos) {
+                        handle.input(WidgetInput::Scroll { x, y, steps });
+                    }
+                }
+                Input::Hover(pos) => handle.input(WidgetInput::Hover(pos.and_then(local))),
+                Input::Closed => {
+                    bus.stop();
+                    return Ok(());
+                }
+                _ => {}
+            }
+        }
+    }
+}

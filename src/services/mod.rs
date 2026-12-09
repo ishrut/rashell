@@ -20,19 +20,33 @@ use crate::compositor;
 #[derive(Default)]
 pub struct Status {
     pub compositor: compositor::State,
-    pub audio: audio::Audio,
+    pub audio: rashell_widget::api::Audio,
     pub network: network::Network,
     pub bluetooth: bluetooth::Bluetooth,
     pub player: mpris::Players,
     pub clipboard: Vec<String>,
     pub notifications: notifications::Center,
-    /// Popups set this to poll the services that are expensive to query
-    /// (wifi scans, bluetooth discovery results) more often.
-    pub popup_open: bool,
+    /// When a widget subscribed to `NetworkScan` last asked: wifi is
+    /// scanned while that is recent.
+    pub network_scan_wanted: Option<Instant>,
+    /// The same for `BluetoothScan`: devices nearby are discovered.
+    pub bluetooth_scan_wanted: Option<Instant>,
 }
 
 #[derive(Clone, Default)]
 pub struct Shared(Arc<Mutex<Status>>);
+
+impl Status {
+    /// Whether some widget wants wifi scanning.
+    pub fn scan_network(&self) -> bool {
+        self.network_scan_wanted.is_some_and(|t| t.elapsed() < Duration::from_secs(2))
+    }
+
+    /// Whether some widget wants bluetooth discovery.
+    pub fn scan_bluetooth(&self) -> bool {
+        self.bluetooth_scan_wanted.is_some_and(|t| t.elapsed() < Duration::from_secs(2))
+    }
+}
 
 impl Shared {
     pub fn lock(&self) -> MutexGuard<'_, Status> {
@@ -66,7 +80,7 @@ impl Kick {
 #[derive(Clone)]
 pub struct Services {
     pub shared: Shared,
-    pub audio: Kick,
+    pub audio: audio::Handle,
     pub network: Kick,
     pub bluetooth: Kick,
     pub player: Kick,
@@ -78,7 +92,7 @@ impl Services {
     pub fn start(history_size: usize) -> Self {
         let shared = Shared::default();
         let services = Self {
-            audio: Kick::default(),
+            audio: audio::start(shared.clone()),
             network: Kick::default(),
             bluetooth: Kick::default(),
             player: Kick::default(),
@@ -89,8 +103,6 @@ impl Services {
 
         let shared = services.shared.clone();
         spawn("compositor", move || compositor::get().follow(&mut |state| shared.lock().compositor = state.clone()));
-        let (shared, kick) = (services.shared.clone(), services.audio.clone());
-        spawn("audio", move || audio::run(shared, kick));
         let (shared, kick) = (services.shared.clone(), services.network.clone());
         spawn("network", move || network::run(shared, kick));
         let (shared, kick) = (services.shared.clone(), services.bluetooth.clone());
@@ -100,15 +112,6 @@ impl Services {
         let (shared, kick) = (services.shared.clone(), services.notifications.clone());
         spawn("notifications", move || notifications::run(shared, kick));
         services
-    }
-
-    /// Runs `action` on a background thread, then kicks `kick`.
-    pub fn act(&self, kick: &Kick, action: impl FnOnce() + Send + 'static) {
-        let kick = kick.clone();
-        std::thread::spawn(move || {
-            action();
-            kick.kick();
-        });
     }
 }
 

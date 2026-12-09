@@ -1,7 +1,21 @@
-//! Glyphs for the bar, in three flavours so any font works.
+//! Glyphs in three flavours so any font works: the shell's icon set,
+//! chosen with `icons = "ascii" | "unicode" | "nerd"` in its configuration.
 
-use crate::config::IconSet;
+use serde::{Deserialize, Serialize};
 
+/// Which glyphs to use. `Nerd` needs a Nerd Font, `Unicode` works with any
+/// font covering basic symbols and `Ascii` with every font.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum IconSet {
+    Ascii,
+    #[default]
+    Unicode,
+    Nerd,
+}
+
+/// Glyphs of one [`IconSet`].
+#[derive(Debug)]
 pub struct Icons {
     pub launcher: &'static str,
     pub music: &'static str,
@@ -86,6 +100,7 @@ const NERD: Icons = Icons {
     lock: "\u{f023}",
 };
 
+/// The glyphs of `set`.
 pub fn get(set: IconSet) -> &'static Icons {
     match set {
         IconSet::Ascii => &ASCII,

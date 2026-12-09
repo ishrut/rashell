@@ -51,8 +51,6 @@ impl<T> Watch<T> {
 pub enum Command {
     /// Toggle, open (`Some(true)`) or close (`Some(false)`) the launcher.
     Launcher(Option<bool>),
-    /// Toggle a popup by name, on the focused output.
-    Popup(String),
     /// Lock the session.
     Lock,
     /// Stop every component and exit.
