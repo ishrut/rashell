@@ -254,10 +254,10 @@ and `docs/decisions/0001`–`0003`.
 ## 11. Media
 
 - [x] MPRIS player popup.
-- [ ] Album art rendered as half-blocks (R).
+- [x] Album art rendered as half-blocks (R): `Ui::image_blocks`, the player popup.
 - [x] Audio visualizer (N D M): `visualizer` widget, bar, desktop and popup.
-- [ ] Synced lyrics (D M).
-- [ ] Per-player selection.
+- [x] Synced lyrics (D M): the `lyrics` widget, `.lrc` files, lrclib.net opt-in.
+- [x] Per-player selection.
 
 ## 12. System tools
 

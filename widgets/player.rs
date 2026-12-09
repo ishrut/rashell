@@ -1,7 +1,8 @@
 #!/usr/bin/env -S rashell widget run
 //! The media player (MPRIS). Right or middle click plays/pauses, scroll
-//! skips tracks, a click opens the player: progress (click to seek, scroll
-//! to seek by 5 s), previous/play/next, Tab for the next player.
+//! skips tracks, a click opens the player: album art, progress (click to
+//! seek, scroll to seek by 5 s), previous/play/next, and the players to
+//! pick from (Tab or 1-9).
 //!
 //! ```rashell
 //! name = "player"
@@ -9,7 +10,10 @@
 //! surfaces = ["bar", "popup"]
 //! [params]
 //! max_chars = 32
+//! art = "blocks"   # album art as half-blocks, "image" for the picture itself, or "none"
 //! ```
+
+use std::path::PathBuf;
 
 use rashell_widget::api::media::{Control, Media, MediaAction};
 use rashell_widget::prelude::*;
@@ -19,12 +23,36 @@ use rashell_widget::ui::{clock, ellipsize, gauge};
 #[serde(default)]
 struct Params {
     max_chars: usize,
+    art: String,
 }
 
 impl Default for Params {
     fn default() -> Self {
-        Self { max_chars: 32 }
+        Self { max_chars: 32, art: "blocks".into() }
     }
+}
+
+/// Columns and rows of the album art in the popup.
+const ART: (u16, u16) = (14, 7);
+/// Hits of the player picker: `PICK + index`.
+const PICK: u64 = 100;
+
+/// A local file for an art URL: `file://` as is, `http(s)://` downloaded
+/// into `cache` (the file name hashes the URL).
+fn art_file(url: &str, cache: &std::path::Path) -> Option<(PathBuf, bool)> {
+    if let Some(path) = url.strip_prefix("file://") {
+        return Some((PathBuf::from(path), false));
+    }
+    if url.starts_with("https://") || url.starts_with("http://") {
+        let hash = url.bytes().fold(0xcbf29ce484222325u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100000001b3));
+        return Some((cache.join(format!("{hash:016x}")), true));
+    }
+    None
+}
+
+enum Message {
+    /// A cover was downloaded.
+    Art(PathBuf),
 }
 
 const PREV: u64 = 1;
@@ -35,6 +63,9 @@ const SEEK: u64 = 5;
 
 struct Player {
     max_chars: usize,
+    art: String,
+    /// The cover being shown or fetched.
+    cover: Option<PathBuf>,
     /// The progress bar of the last render, to seek by clicking it.
     seek_bar: Rect,
 }
@@ -58,6 +89,33 @@ impl Player {
         ])
     }
 
+    /// Loads the current player's cover, downloading it first if needed.
+    fn load_art(&mut self, ctx: &mut Ctx<Self>) {
+        if self.art == "none" {
+            return;
+        }
+        let url = ctx.state::<Media>().and_then(Media::current).and_then(|p| p.art_url.clone());
+        let Some((path, remote)) = url.as_deref().and_then(|u| art_file(u, &ctx.data_dir())) else {
+            self.cover = None;
+            return;
+        };
+        if self.cover.as_ref() == Some(&path) {
+            return;
+        }
+        self.cover = Some(path.clone());
+        if !remote || path.is_file() {
+            ctx.load_image(ImageSource::File(path.to_string_lossy().into_owned()));
+            return;
+        }
+        let (url, sender) = (url.unwrap_or_default(), ctx.sender());
+        std::thread::spawn(move || {
+            let ok = std::process::Command::new("curl").args(["-fsSL", "--max-time", "15", "-o"]).arg(&path).arg(&url).status().is_ok_and(|s| s.success());
+            if ok {
+                sender.send(Message::Art(path));
+            }
+        });
+    }
+
     fn control(ctx: &mut Ctx<Self>, control: Control) {
         ctx.act_or_log(MediaAction::Control(None, control));
     }
@@ -72,6 +130,18 @@ impl Player {
         };
         let players = media.map_or(0, |m| m.players.len());
         let index = media.and_then(|m| m.players.iter().position(|x| x.id == p.id)).unwrap_or(0) + 1;
+        // the cover on the left, when there is one
+        let cover = self.cover.as_ref().and_then(|c| ctx.images_for_source(&ImageSource::File(c.to_string_lossy().into_owned()))).filter(|id| ctx.image_ready(*id) == Some(true));
+        let text_x = match cover {
+            Some(id) if area.width > ART.0 * 2 => {
+                let rect = Rect::new(0, 0, ART.0, ART.1).intersection(area);
+                if self.art == "image" { ui.image(buf, rect, id) } else { ui.image_blocks(buf, rect, id) }
+                ART.0 + 2
+            }
+            _ => 0,
+        };
+        let full = area;
+        let area = Rect::new(text_x, 0, area.width.saturating_sub(text_x), area.height);
         let w = area.width as usize;
         let icons = theme.icons();
         let lines = [
@@ -82,7 +152,7 @@ impl Player {
         ];
         for (y, line) in lines.iter().enumerate() {
             if (y as u16) < area.height {
-                buf.set_line(0, y as u16, line, area.width);
+                buf.set_line(area.x, y as u16, line, area.width);
             }
         }
         self.seek_bar = Rect::default();
@@ -93,37 +163,59 @@ impl Player {
             let mut spans = vec![ui.dim(format!("{start} "))];
             spans.extend(gauge(bar_w, position as f32 / length.max(1) as f32, theme.accent, theme.border));
             spans.push(ui.dim(format!(" {end}")));
-            buf.set_line(0, 5, &Line::from(spans), area.width);
-            self.seek_bar = Rect::new(start.len() as u16 + 1, 5, bar_w, 1).intersection(area);
+            buf.set_line(area.x, 5, &Line::from(spans), area.width);
+            self.seek_bar = Rect::new(area.x + start.len() as u16 + 1, 5, bar_w, 1).intersection(area);
             ui.hit(self.seek_bar, SEEK);
         }
         if area.height > 7 {
             let state = if p.playing() { icons.pause } else { icons.play };
-            let mut x = area.width.saturating_sub(17) / 2;
+            let mut x = area.x + area.width.saturating_sub(17) / 2;
             x += ui.button(buf, x, 7, &format!(" {} ", icons.prev), PREV, false) + 1;
             x += ui.button(buf, x, 7, &format!(" {state} "), PLAY, true) + 1;
             ui.button(buf, x, 7, &format!(" {} ", icons.next), NEXT, false);
             if players > 1 {
-                ui.button(buf, area.width.saturating_sub(5), 7, "tab", CYCLE, false);
+                ui.button(buf, area.right().saturating_sub(5), 7, "tab", CYCLE, false);
+            }
+        }
+        // the players to pick from
+        if let Some(media) = media.filter(|m| m.players.len() > 1 && full.height > 8) {
+            let mut x = 0;
+            for (i, player) in media.players.iter().enumerate() {
+                let label = format!("{} {}", i + 1, ellipsize(&player.identity, 14));
+                x += ui.button(buf, x, full.height - 1, &label, PICK + i as u64, player.id == p.id) + 1;
             }
         }
     }
 }
 
 impl RashellWidget for Player {
-    type Message = ();
+    type Message = Message;
 
     fn new(ctx: &mut Ctx<Self>) -> Self {
         ctx.subscribe::<Media>();
-        Player { max_chars: ctx.params::<Params>().unwrap_or_default().max_chars, seek_bar: Rect::default() }
+        let params = ctx.params::<Params>().unwrap_or_default();
+        Player { max_chars: params.max_chars, art: params.art, cover: None, seek_bar: Rect::default() }
     }
 
-    fn update(&mut self, ctx: &mut Ctx<Self>, event: Event<()>) -> Redraw {
+    fn update(&mut self, ctx: &mut Ctx<Self>, event: Event<Message>) -> Redraw {
         let popup = |ctx: &Ctx<Self>, surface: SurfaceId| ctx.surface(surface).is_some_and(SurfaceInfo::is_popup);
         match event {
-            Event::State(_) | Event::Theme => Redraw::Yes,
+            Event::State(_) => {
+                self.load_art(ctx);
+                Redraw::Yes
+            }
+            Event::Message(Message::Art(path)) => {
+                if self.cover.as_ref() == Some(&path) {
+                    ctx.load_image(ImageSource::File(path.to_string_lossy().into_owned()));
+                }
+                Redraw::No
+            }
+            Event::Theme | Event::ImageLoaded { .. } => Redraw::Yes,
             Event::Params => {
-                self.max_chars = ctx.params::<Params>().unwrap_or_default().max_chars;
+                let params = ctx.params::<Params>().unwrap_or_default();
+                (self.max_chars, self.art) = (params.max_chars, params.art);
+                self.cover = None;
+                self.load_art(ctx);
                 Redraw::Yes
             }
             Event::Click { surface, hit, pos, .. } if popup(ctx, surface) => {
@@ -132,6 +224,11 @@ impl RashellWidget for Player {
                     Some(PLAY) => Self::control(ctx, Control::PlayPause),
                     Some(NEXT) => Self::control(ctx, Control::Next),
                     Some(CYCLE) => ctx.act_or_log(MediaAction::Cycle),
+                    Some(hit) if hit >= PICK => {
+                        if let Some(player) = ctx.state::<Media>().and_then(|m| m.players.get((hit - PICK) as usize)).cloned() {
+                            ctx.act_or_log(MediaAction::Select(player.id));
+                        }
+                    }
                     Some(SEEK) => {
                         let player = ctx.state::<Media>().and_then(Media::current).cloned();
                         if let Some((length, position)) = player.and_then(|p| Some((p.length?, p.position.unwrap_or(0)))) {
@@ -154,6 +251,11 @@ impl RashellWidget for Player {
                     KeyCode::Char('n') | KeyCode::Right => Self::control(ctx, Control::Next),
                     KeyCode::Char('p') | KeyCode::Left => Self::control(ctx, Control::Previous),
                     KeyCode::Tab => ctx.act_or_log(MediaAction::Cycle),
+                    KeyCode::Char(c @ '1'..='9') => {
+                        if let Some(player) = ctx.state::<Media>().and_then(|m| m.players.get(c as usize - '1' as usize)).cloned() {
+                            ctx.act_or_log(MediaAction::Select(player.id));
+                        }
+                    }
                     _ => {}
                 }
                 Redraw::No
@@ -163,7 +265,7 @@ impl RashellWidget for Player {
                 Redraw::No
             }
             Event::Click { .. } | Event::Activate { .. } => {
-                ctx.toggle_popup(PopupSpec::new("player", (46, 8)));
+                ctx.toggle_popup(PopupSpec::new("player", (62, 10)));
                 Redraw::No
             }
             Event::Scroll { steps, .. } => {
@@ -213,6 +315,7 @@ mod tests {
             artist: "Band".into(),
             album: "Album".into(),
             art_url: None,
+            url: None,
             position: Some(61_000),
             length: Some(180_000),
         };
@@ -233,5 +336,25 @@ mod tests {
         let popup = h.open(SurfaceKind::Popup { parent: None, output: None }, (46, 8));
         let shown = text(&h.render(popup)).join("\n");
         assert!(shown.contains("1:01") && shown.contains("3:00") && shown.contains("Spotify (1/1)"), "{shown}");
+    }
+
+    #[test]
+    fn covers_and_the_picker() {
+        let cache = std::path::Path::new("/cache");
+        assert_eq!(art_file("file:///music/a.jpg", cache), Some((PathBuf::from("/music/a.jpg"), false)));
+        let (remote, download) = art_file("https://i.scdn.co/image/x", cache).unwrap();
+        assert!(download && remote.starts_with("/cache"));
+        assert_eq!(art_file("data:abc", cache), None);
+        // two players: a picker row
+        let StateUpdate::Media(mut media) = state() else { unreachable!() };
+        let mut other = media.players[0].clone();
+        (other.id, other.identity) = ("org.mpris.MediaPlayer2.mpv".into(), "mpv".into());
+        media.players.push(other);
+        let mut h = Harness::<Player>::new("{}");
+        h.state(StateUpdate::Media(media));
+        let popup = h.open(SurfaceKind::Popup { parent: None, output: None }, (62, 10));
+        let shown = text(&h.render(popup));
+        assert!(shown[9].contains("1 Spotify") && shown[9].contains("2 mpv"), "{shown:?}");
+        h.assert_popup_any_size();
     }
 }

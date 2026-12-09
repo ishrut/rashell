@@ -18,6 +18,7 @@
 //! Messages to a widget go through a writer thread, so a widget that stops
 //! reading can't block the bar.
 
+use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::io::{BufRead, BufReader};
 use std::os::fd::AsRawFd;
@@ -177,6 +178,7 @@ impl Widget {
 
 /// An image made for some cells, and the color of its placeholders.
 type SizedImage = (raclettui::widgets::image::Protocol, ratatui::style::Color);
+use crate::images::HalfBlocks;
 
 /// One surface of a widget: what it shows, and where.
 struct Surface {
@@ -191,6 +193,8 @@ struct Surface {
     /// Images sized for this surface: (widget image id, columns, rows) →
     /// the protocol and its placeholder color.
     protocols: Mutex<HashMap<(u32, u16, u16), SizedImage>>,
+    /// Images as half-block cells, by id and size in cells.
+    blocks: Mutex<HashMap<(u32, u16, u16), HalfBlocks>>,
     /// Where the surface is on screen, for popups opened from it.
     place: Mutex<Option<Place>>,
 }
@@ -410,6 +414,7 @@ impl Host {
             frame: Mutex::new(cells::empty(0, 0)),
             cell_size: Mutex::new((8, 16)),
             protocols: Mutex::new(HashMap::new()),
+            blocks: Mutex::new(HashMap::new()),
             place: Mutex::new(None),
         });
         // under the map's lock, so an idle widget can't be removed in between
@@ -913,7 +918,8 @@ fn handle(widget: &Arc<Widget>, conn: &Arc<Conn>, bus: &Bus, msg: WidgetMsg) {
 /// cells they cover.
 fn resolve_images(widget: &Widget, surface: &Surface) {
     use rashell_widget::image::{decode_placeholder, placeholder_id};
-    let raw = surface.raw.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let mut raw = surface.raw.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    resolve_blocks(widget, surface, &mut raw);
     // the cells each image covers: (columns, rows)
     let mut sizes: HashMap<u32, (u16, u16)> = HashMap::new();
     for cell in raw.content() {
@@ -964,6 +970,53 @@ fn resolve_images(widget: &Widget, surface: &Surface) {
         }
     }
     *surface.frame.lock().unwrap_or_else(|e| e.into_inner()) = frame;
+}
+
+/// Replaces half-block placeholders with `▀` cells colored from the image.
+fn resolve_blocks(widget: &Widget, surface: &Surface, raw: &mut Buffer) {
+    use rashell_widget::image::{decode_block_placeholder, placeholder_id};
+    let mut sizes: HashMap<u32, (u16, u16)> = HashMap::new();
+    for cell in raw.content() {
+        if let (Some((row, col)), Some(id)) = (decode_block_placeholder(cell.symbol()), placeholder_id(cell.fg)) {
+            let size = sizes.entry(id).or_default();
+            *size = (size.0.max(col as u16 + 1), size.1.max(row as u16 + 1));
+        }
+    }
+    let mut blocks = surface.blocks.lock().unwrap_or_else(|e| e.into_inner());
+    blocks.retain(|(id, w, h), _| sizes.get(id) == Some(&(*w, *h)));
+    if sizes.is_empty() {
+        return;
+    }
+    let images = widget.lock().images.clone();
+    for (&id, &(w, h)) in &sizes {
+        if let (Entry::Vacant(slot), Some(image)) = (blocks.entry((id, w, h)), images.get(&id)) {
+            slot.insert(crate::images::half_blocks(image, w, h));
+        }
+    }
+    let rgb = |c: [u8; 3]| ratatui::style::Color::Rgb(c[0], c[1], c[2]);
+    for cell in raw.content.iter_mut() {
+        let (Some((row, col)), Some(id)) = (decode_block_placeholder(cell.symbol()), placeholder_id(cell.fg)) else { continue };
+        let (w, h) = sizes[&id];
+        let pixels = blocks.get(&(id, w, h)).and_then(|cells| cells.get(row as usize * w as usize + col as usize)).copied();
+        cell.reset();
+        // not loaded yet, or transparent: an empty cell
+        match pixels {
+            Some((Some(top), Some(bottom))) => {
+                cell.set_symbol("▀");
+                cell.fg = rgb(top);
+                cell.bg = rgb(bottom);
+            }
+            Some((Some(top), None)) => {
+                cell.set_symbol("▀");
+                cell.fg = rgb(top);
+            }
+            Some((None, Some(bottom))) => {
+                cell.set_symbol("▄");
+                cell.fg = rgb(bottom);
+            }
+            _ => {}
+        }
+    }
 }
 
 /// Serves a running widget process until it ends or must be restarted.

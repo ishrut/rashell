@@ -79,6 +79,13 @@ khal = false                       # also read events with `khal list`
 hotspot_ssid = "rashell"
 hotspot_password = ""              # 8 characters or more to offer a hotspot
 
+[widgets.player]
+art = "blocks"                     # album art as half-blocks, "image", or "none"
+
+[widgets.lyrics]                   # synced lyrics from .lrc files
+online = false                     # also ask lrclib.net (sends the track's title, artist, album)
+dirs = ["~/.lyrics"]
+
 [widgets.web]
 engine = "https://duckduckgo.com/?q={}"
 # engines = { g = "https://www.google.com/search?q={}" }   # `?g query`

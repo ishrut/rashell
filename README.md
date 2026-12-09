@@ -188,6 +188,7 @@ The names in `left`, `center` and `right` are widgets (see
 | notifications | notification center, timed do not disturb | do not disturb | |
 | power | lock, monitors off, suspend, log out, reboot, shut down | | |
 | control | the control center: quick settings, sliders and tabs | | |
+| lyrics | synced lyrics popup | | |
 | tray | activate an item | its menu | scroll it |
 | battery | batteries (peripherals too) and power profile | | |
 | brightness | a slider per display | | brightness |
@@ -321,6 +322,15 @@ notifications come at `[battery] warn` and `critical`, and `action` can
 suspend or hibernate when it runs out. The power popup offers hibernation
 when the system supports it, and counts down before logging out,
 rebooting or shutting down.
+
+### Media
+
+The `player` popup shows the album art (as half-blocks by default,
+`art = "image"` for the picture), and lets you pick between players with
+1–9. The `lyrics` widget follows the playing track with synced lyrics from
+`.lrc` files next to the music or in `~/.lyrics`; `online = true` fetches
+missing ones from lrclib.net, which sends it the track's title, artist and
+album.
 
 ### Displays
 

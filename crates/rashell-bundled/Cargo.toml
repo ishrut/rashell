@@ -190,3 +190,7 @@ path = "../../widgets/list.rs"
 [[bin]]
 name = "rashell-widget-control"
 path = "../../widgets/control.rs"
+
+[[bin]]
+name = "rashell-widget-lyrics"
+path = "../../widgets/lyrics.rs"

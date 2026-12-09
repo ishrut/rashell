@@ -175,8 +175,55 @@ fn walk(dir: &Path, depth: u32, found: &mut dyn FnMut(&Path)) {
     }
 }
 
+/// The (upper, lower) pixel colors of half-block cells, row by row;
+/// `None` is transparent.
+pub type HalfBlocks = Vec<(Option<[u8; 3]>, Option<[u8; 3]>)>;
+
+/// A picture as `width` x `height` half-block cells: the colors of the
+/// upper and lower pixel of each, row by row, cropped to fill. `None` for
+/// a transparent pixel.
+pub fn half_blocks(image: &DynamicImage, width: u16, height: u16) -> HalfBlocks {
+    let (w, h) = (u32::from(width), u32::from(height) * 2);
+    if w == 0 || h == 0 || image.width() == 0 || image.height() == 0 {
+        return Vec::new();
+    }
+    // crop the source to the cells' shape (cells are twice as tall as wide,
+    // two pixels each: square pixels)
+    let (iw, ih) = (u64::from(image.width()), u64::from(image.height()));
+    let (cw, ch) = if iw * u64::from(h) > ih * u64::from(w) { (ih * u64::from(w) / u64::from(h), ih) } else { (iw, iw * u64::from(h) / u64::from(w)) };
+    let cropped = image.crop_imm(((iw - cw) / 2) as u32, ((ih - ch) / 2) as u32, cw.max(1) as u32, ch.max(1) as u32);
+    let small = cropped.resize_exact(w, h, image::imageops::FilterType::Triangle).to_rgba8();
+    let pixel = |x: u32, y: u32| {
+        let p = small.get_pixel(x, y).0;
+        (p[3] >= 128).then_some([p[0], p[1], p[2]])
+    };
+    let mut cells = Vec::with_capacity((w * u32::from(height)) as usize);
+    for row in 0..u32::from(height) {
+        for x in 0..w {
+            cells.push((pixel(x, row * 2), pixel(x, row * 2 + 1)));
+        }
+    }
+    cells
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn half_blocks_crop_and_split() {
+        // a 4x2 picture: left half red, right half blue; top row opaque, bottom transparent
+        let mut img = RgbaImage::new(4, 2);
+        for (x, y, p) in img.enumerate_pixels_mut() {
+            let color = if x < 2 { [255, 0, 0] } else { [0, 0, 255] };
+            *p = image::Rgba([color[0], color[1], color[2], if y == 0 { 255 } else { 0 }]);
+        }
+        let cells = half_blocks(&DynamicImage::ImageRgba8(img), 4, 1);
+        assert_eq!(cells.len(), 4);
+        assert_eq!(cells[0], (Some([255, 0, 0]), None));
+        assert_eq!(cells[3].0, Some([0, 0, 255]));
+        assert!(half_blocks(&DynamicImage::new_rgba8(4, 4), 0, 3).is_empty());
+        assert_eq!(half_blocks(&DynamicImage::new_rgba8(9, 3), 2, 2).len(), 4);
+    }
+
     use super::*;
 
     #[test]

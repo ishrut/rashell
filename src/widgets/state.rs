@@ -214,6 +214,7 @@ fn media_state(players: &mpris::Players) -> api::Media {
                 artist: p.artist.clone(),
                 album: p.album.clone(),
                 art_url: p.art_url.clone(),
+                url: p.url.clone(),
                 position: p.position.map(|d| d.as_millis() as u64),
                 length: p.length.map(|d| d.as_millis() as u64),
             })
@@ -377,6 +378,7 @@ pub fn act(ctx: &ActCtx, action: Action) -> Result<Reply, String> {
                 }
                 MediaAction::Seek(id, millis) => mpris::seek_millis(&player(id)?, millis),
                 MediaAction::Cycle => s.shared.lock().player.cycle(),
+                MediaAction::Select(id) => s.shared.lock().player.selected = Some(id),
             }
             s.player.kick();
             Ok(Reply::Done)

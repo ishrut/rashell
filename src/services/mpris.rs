@@ -28,6 +28,8 @@ pub struct Player {
     pub artist: String,
     pub album: String,
     pub art_url: Option<String>,
+    /// The track's location (`xesam:url`), e.g. a `file://` path.
+    pub url: Option<String>,
     pub position: Option<Duration>,
     pub length: Option<Duration>,
 }
@@ -111,6 +113,7 @@ fn player(conn: &Connection, bus: &str) -> Option<Player> {
         artist,
         album: get(&metadata, "xesam:album").unwrap_or_default(),
         art_url: get(&metadata, "mpris:artUrl"),
+        url: get(&metadata, "xesam:url"),
         position: micros(get(&player, "Position")),
         length,
     })

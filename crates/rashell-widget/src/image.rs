@@ -6,6 +6,8 @@
 //! [`Ui::image`](crate::Ui::image) then shows it in any rectangle of
 //! cells: the widget draws placeholder cells, the shell puts the picture
 //! there, scaled crisply to the pixels of those cells.
+//! [`Ui::image_blocks`](crate::Ui::image_blocks) draws it with half-block
+//! characters instead, two pixels per cell, for a terminal look.
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
@@ -31,20 +33,36 @@ pub enum ImageSource {
 /// First character of a placeholder cell (the same encoding as raclettui's
 /// image widget, so the shell only rewrites the image id).
 pub(crate) const MARKER: char = '\u{10EEEE}';
+/// First character of a half-block placeholder.
+pub(crate) const BLOCK_MARKER: char = '\u{10EEED}';
 const SELECTOR: u32 = 0xE0100;
 const BASE: u32 = 240;
 
 /// The symbol of the placeholder for tile `(row, col)`.
+#[cfg(test)]
 pub(crate) fn placeholder(row: u32, col: u32) -> String {
+    placeholder_with(MARKER, row, col)
+}
+
+fn placeholder_with(marker: char, row: u32, col: u32) -> String {
     let digit = |d: u32| char::from_u32(SELECTOR + d).unwrap_or('\u{E0100}');
     let (row, col) = (row.min(BASE * BASE - 1), col.min(BASE * BASE - 1));
-    [MARKER, digit(row / BASE), digit(row % BASE), digit(col / BASE), digit(col % BASE)].iter().collect()
+    [marker, digit(row / BASE), digit(row % BASE), digit(col / BASE), digit(col % BASE)].iter().collect()
 }
 
 /// The tile `(row, col)` of a placeholder symbol.
 pub fn decode_placeholder(symbol: &str) -> Option<(u32, u32)> {
+    decode_with(MARKER, symbol)
+}
+
+/// The tile `(row, col)` of a half-block placeholder symbol.
+pub fn decode_block_placeholder(symbol: &str) -> Option<(u32, u32)> {
+    decode_with(BLOCK_MARKER, symbol)
+}
+
+fn decode_with(marker: char, symbol: &str) -> Option<(u32, u32)> {
     let mut chars = symbol.chars();
-    if chars.next()? != MARKER {
+    if chars.next()? != marker {
         return None;
     }
     let mut digits = [0; 4];
@@ -73,12 +91,21 @@ pub fn id_color(id: u32) -> Color {
 
 /// Writes the placeholder cells of image `id` into `rect` of `buf`.
 pub(crate) fn draw(buf: &mut Buffer, rect: Rect, id: ImageId) {
+    draw_with(MARKER, buf, rect, id);
+}
+
+/// Writes half-block placeholder cells of image `id` into `rect` of `buf`.
+pub(crate) fn draw_blocks(buf: &mut Buffer, rect: Rect, id: ImageId) {
+    draw_with(BLOCK_MARKER, buf, rect, id);
+}
+
+fn draw_with(marker: char, buf: &mut Buffer, rect: Rect, id: ImageId) {
     let rect = rect.intersection(buf.area);
     for row in 0..rect.height {
         for col in 0..rect.width {
             if let Some(cell) = buf.cell_mut((rect.x + col, rect.y + row)) {
                 cell.reset();
-                cell.set_symbol(&placeholder(u32::from(row), u32::from(col)));
+                cell.set_symbol(&placeholder_with(marker, u32::from(row), u32::from(col)));
                 cell.fg = id_color(id.0);
             }
         }
@@ -95,6 +122,9 @@ mod tests {
             assert_eq!(decode_placeholder(&placeholder(r, c)), Some((r, c)));
         }
         assert_eq!(decode_placeholder("a"), None);
+        // the two kinds don't mix
+        let block = placeholder_with(BLOCK_MARKER, 3, 4);
+        assert_eq!((decode_block_placeholder(&block), decode_placeholder(&block)), (Some((3, 4)), None));
         assert_eq!(placeholder_id(id_color(0x12_3456)), Some(0x12_3456));
         let mut buf = Buffer::empty(Rect::new(0, 0, 3, 2));
         draw(&mut buf, Rect::new(1, 0, 5, 5), ImageId(7));

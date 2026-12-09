@@ -126,6 +126,12 @@ impl Ui {
         crate::image::draw(buf, rect, id);
     }
 
+    /// Shows a loaded image in `rect` with half-block characters (two
+    /// pixels per cell, the picture cropped to fill), for a terminal look.
+    pub fn image_blocks(&mut self, buf: &mut Buffer, rect: Rect, id: crate::image::ImageId) {
+        crate::image::draw_blocks(buf, rect, id);
+    }
+
     /// Draws a clickable `[label]` button at `(x, y)`, returns its width.
     pub fn button(&mut self, buf: &mut Buffer, x: u16, y: u16, label: &str, id: u64, active: bool) -> u16 {
         let text = format!("[{label}]");

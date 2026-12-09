@@ -15,6 +15,8 @@ pub struct Player {
     pub album: String,
     /// Cover art, usually `file://` or `https://`.
     pub art_url: Option<String>,
+    /// The track's location, e.g. `file:///music/song.flac`.
+    pub url: Option<String>,
     /// Position and length in milliseconds.
     pub position: Option<u64>,
     pub length: Option<u64>,
@@ -58,4 +60,6 @@ pub enum MediaAction {
     Seek(Option<String>, i64),
     /// Makes the next player current.
     Cycle,
+    /// Makes a player current, by id.
+    Select(String),
 }
