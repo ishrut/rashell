@@ -103,7 +103,7 @@ start a new `rashell lock` and signal that one.
   There are tests for this (`scenes_render_at_any_size`,
   `lock_screen_draws_at_any_size`), so follow that pattern for new widgets.
 - Keep dependencies lean. Prefer D-Bus (zbus, blocking API) or Wayland
-  protocols over shelling out. Existing `wpctl`/`nmcli` calls are tech debt.
+  protocols over shelling out. Existing shell-outs (`gsettings`, `ddcutil`) are tech debt.
 - Theme colors come from `config::Theme`. Never hardcode colors except in
   art and scenes that are colorful on purpose.
 - The lock screen is security-critical. Never let a code path unlock on

@@ -54,9 +54,9 @@ and `docs/decisions/0001`–`0003`.
 - [x] Graceful degradation on unsupported compositors (generic backend: no workspaces or windows, logout via `loginctl`).
 - [x] Crash supervisor: restarts with backoff, gives up after 5 failures within 60 s, visible in `rashell msg status` (M).
 - [x] Logging (`RASHELL_LOG`, journal priorities when stderr is the journal) and a `rashell doctor` diagnostics command (D).
-- [~] Remove the dependency on `wpctl`/`nmcli` shell-outs:
+- [x] Remove the dependency on `wpctl`/`nmcli` shell-outs:
   - [x] NetworkManager over D-Bus.
-  - [ ] Audio still uses `wpctl`: a native PipeWire client needs `libpipewire` (C bindings), decide first.
+  - [x] Audio: a native PipeWire client (the `pipewire` crate).
 
 ## 1. Bar
 
