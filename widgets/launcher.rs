@@ -36,8 +36,7 @@ impl RashellWidget for Launcher {
     }
 
     fn size(&self, ctx: &Ctx<Self>, surface: &SurfaceInfo) -> (u16, u16) {
-        let width = Span::raw(Self::label(ctx.theme())).width() as u16;
-        (width.min(surface.max.0), 1)
+        surface.extent(&[Span::raw(Self::label(ctx.theme()))])
     }
 
     fn render(&mut self, _ctx: &Ctx<Self>, _surface: &SurfaceInfo, buf: &mut Buffer, ui: &mut Ui) {

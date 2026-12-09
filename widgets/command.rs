@@ -171,7 +171,7 @@ impl RashellWidget for CommandWidget {
 
     fn size(&self, _ctx: &Ctx<Self>, surface: &SurfaceInfo) -> (u16, u16) {
         match self.label() {
-            Some(label) => ((Span::raw(label).width() as u16).min(surface.max.0), 1),
+            Some(label) => surface.extent(&[Span::raw(label)]),
             None => (0, 0),
         }
     }

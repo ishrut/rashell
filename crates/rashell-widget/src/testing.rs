@@ -100,7 +100,7 @@ impl<W: RashellWidget> Harness<W> {
 
     /// Opens a bar surface with room for `max` and renders it.
     pub fn render_bar(&mut self, max: (u16, u16)) -> Buffer {
-        let id = self.open(SurfaceKind::Bar { output: None }, max);
+        let id = self.open(SurfaceKind::bar(None), max);
         let buf = self.render(id);
         assert!(buf.area.width <= max.0 && buf.area.height <= max.1, "{:?} is larger than {max:?}", buf.area);
         buf
@@ -145,10 +145,16 @@ impl<W: RashellWidget> Harness<W> {
         self
     }
 
-    /// Renders a bar surface at every size in [`SIZES`]; panics if drawing does.
+    /// Renders a bar surface at every size in [`SIZES`], in vertical bars
+    /// and peeking too; panics if drawing does.
     pub fn assert_any_size(&mut self) -> &mut Self {
         for max in SIZES {
             self.render_bar(max);
+            for (vertical, peek, max) in [(true, false, (max.1.max(3), max.0)), (false, true, max), (true, true, (4, max.0))] {
+                let id = self.open(SurfaceKind::Bar { output: None, vertical, peek }, max);
+                let buf = self.render(id);
+                assert!(buf.area.width <= max.0 && buf.area.height <= max.1, "{:?} is larger than {max:?}", buf.area);
+            }
         }
         self
     }

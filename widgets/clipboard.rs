@@ -135,7 +135,7 @@ impl RashellWidget for ClipboardWidget {
             return surface.max;
         }
         let label = format!(" {} ", ctx.theme().icons().clipboard);
-        ((Span::raw(label).width() as u16).min(surface.max.0), 1)
+        surface.extent(&[Span::raw(label)])
     }
 
     fn render(&mut self, ctx: &Ctx<Self>, surface: &SurfaceInfo, buf: &mut Buffer, ui: &mut Ui) {

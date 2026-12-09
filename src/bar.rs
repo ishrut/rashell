@@ -1,55 +1,61 @@
-//! The status bar: a one row layer surface spanning the screen edge.
+//! A bar: a layer surface along a screen edge, holding widget slots.
 //!
-//! The bar is a row of slots in three groups (left, center, right), each a
-//! widget surface (see [`crate::widgets`]). The bar lays the slots out with
-//! the widths the widgets ask for, copies their frames in, and passes them
-//! clicks, scrolls and hovers.
+//! Slots come in three groups (left/top, center, right/bottom), each a
+//! widget surface (see [`crate::widgets`]). The bar lays them out along its
+//! axis with the size each widget asks for, copies their frames in, and
+//! passes them clicks, scrolls and hovers. `[widgets.<name>] on_click = ...`
+//! and friends replace a widget's own handling of an input.
+//!
+//! A bar can be horizontal (top, bottom) or vertical (left, right), styled
+//! (flat, segmented, pills, frame), floating, and hidden until the pointer
+//! reaches it (`auto_hide`).
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use raclettui::{Anchor, Layer};
-use rashell_widget::proto::Input as WidgetInput;
 use rashell_widget::SurfaceKind;
+use rashell_widget::proto::Input as WidgetInput;
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Position as Pos, Rect};
-use ratatui::style::Style;
+use ratatui::style::{Color, Style};
 use ratatui::text::Span;
+use ratatui::widgets::{Block, BorderType, Widget};
 
-use crate::config::{Config, Position};
+use crate::bus::Command;
+use crate::config::{BarConfig, BarStyle, Config, Position};
 use crate::daemon::Instance;
 use crate::popup::{self, Place};
-use crate::ui::{self, Hitboxes, Input, Pointer};
+use crate::ui::{self, Click, Hitboxes, Input, Pointer};
 use crate::widgets::{self, Host, SurfaceHandle};
 
 /// A widget slot, by group and index.
 type Slot = (usize, usize);
 
+/// How long the pointer must be away before an auto-hiding bar hides.
+const HIDE_DELAY: Duration = Duration::from_millis(600);
+
 /// What a slot draws this frame.
 enum Piece {
-    /// The widget's frame, `width` cells wide.
-    Frame { slot: Slot, width: u16 },
+    /// The widget's frame, `len` cells along the bar.
+    Frame { slot: Slot, len: u16 },
     /// A widget that is building or failed.
     Placeholder { slot: Slot, span: Span<'static> },
 }
 
-impl Piece {
-    fn width(&self) -> u16 {
-        match self {
-            Piece::Frame { width, .. } => *width,
-            Piece::Placeholder { span, .. } => span.width() as u16,
-        }
-    }
-}
-
 struct Bar<'a> {
     config: &'a Config,
+    bar: &'a BarConfig,
     instance: &'a Instance,
+    host: &'a Host,
     groups: [Vec<SurfaceHandle>; 3],
 }
 
-/// Shows the bar on the instance's output until its lifetime is over.
-pub fn run(instance: &Instance, host: Host) -> Result<(), String> {
+/// Shows bar `index` (see `Config::bars_on`) on the instance's output until
+/// its lifetime is over.
+pub fn run(instance: &Instance, host: Host, index: usize) -> Result<(), String> {
     let config = &*instance.config;
+    let bar = config.bar_at(index).ok_or("no such bar")?;
+    let vertical = bar.position.vertical();
     let slots = |names: &[String]| -> Vec<SurfaceHandle> {
         names
             .iter()
@@ -60,16 +66,14 @@ pub fn run(instance: &Instance, host: Host) -> Result<(), String> {
                 }
                 exists
             })
-            .map(|name| host.open(name, SurfaceKind::Bar { output: instance.output.clone() }, (max_width(config, name, u16::MAX), 1)))
+            .map(|name| {
+                let kind = SurfaceKind::Bar { output: instance.output.clone(), vertical, peek: bar.peek.contains(name) };
+                host.open(name, kind, (1, 1))
+            })
             .collect()
     };
-    let bar = Bar { config, instance, groups: [slots(&config.bar.left), slots(&config.bar.center), slots(&config.bar.right)] };
-    bar.run()
-}
-
-/// Room of a widget's bar slot: the bar's width, capped by `max_width`.
-fn max_width(config: &Config, name: &str, bar_width: u16) -> u16 {
-    config.widgets.get(name).and_then(|w| w.max_width).unwrap_or(u16::MAX).min(bar_width)
+    let groups = [slots(&bar.left), slots(&bar.center), slots(&bar.right)];
+    Bar { config, bar, instance, host: &host, groups }.run()
 }
 
 impl Bar<'_> {
@@ -77,29 +81,64 @@ impl Bar<'_> {
         self.groups.get(group)?.get(index)
     }
 
+    fn vertical(&self) -> bool {
+        self.bar.position.vertical()
+    }
+
+    /// Rows (horizontal) or columns (vertical) of the frame around content.
+    fn frame_border(&self) -> u16 {
+        u16::from(self.bar.style == BarStyle::Frame)
+    }
+
     fn run(&self) -> Result<(), String> {
-        let edge = match self.config.bar.position {
+        let bar = self.bar;
+        let edge = match bar.position {
             Position::Top => Anchor::Top,
             Position::Bottom => Anchor::Bottom,
+            Position::Left => Anchor::Left,
+            Position::Right => Anchor::Right,
         };
         let builder = self
             .instance
-            .builder("rashell-bar", self.config.bar_font_size())
+            .builder("rashell-bar", bar.font_size.unwrap_or(self.config.font_size))
             .set_layer(Layer::Top)
             .set_anchor(edge)
-            .set_anchor(Anchor::Left)
-            .set_anchor(Anchor::Right)
-            .set_bg_alpha(self.config.bar.bg_alpha);
+            .set_bg_alpha(bar.bg_alpha);
         let (cell_w, cell_h) = ui::cell_metrics(&builder);
-        let builder = builder.set_height(cell_h).set_exclusive_zone(cell_h as i32);
+        let border = self.frame_border();
+        let (builder, thickness) = if self.vertical() {
+            let width = u32::from(bar.size.max(1) + 2 * border) * cell_w;
+            (builder.set_anchor(Anchor::Top).set_anchor(Anchor::Bottom).set_width(width), width)
+        } else {
+            let height = u32::from(1 + 2 * border) * cell_h;
+            (builder.set_anchor(Anchor::Left).set_anchor(Anchor::Right).set_height(height), height)
+        };
+        let gap = if bar.floating { bar.margin } else { 0 };
+        let builder = builder.set_margin(gap, gap, gap, gap);
+        // an auto-hiding bar doesn't push windows away
+        let zone = if bar.auto_hide { 0 } else { thickness as i32 + gap };
+        let builder = builder.set_exclusive_zone(zone);
         let (mut term, events) = ui::open(builder).map_err(|e| e.to_string())?;
 
         let mut pointer = Pointer::default();
         let mut hitboxes: Hitboxes<Slot> = Hitboxes::new();
         // the slot under the pointer, told when the pointer leaves it
         let mut hovered: Option<Slot> = None;
+        let mut hidden = false;
+        let mut last_inside = Instant::now();
 
         while !self.instance.life.over() {
+            if bar.auto_hide {
+                if pointer.pos.is_some() {
+                    last_inside = Instant::now();
+                }
+                let hide = pointer.pos.is_none() && last_inside.elapsed() >= HIDE_DELAY;
+                if hide != hidden {
+                    hidden = hide;
+                    term.backend_mut().set_bg_alpha(if hidden { 0.0 } else { bar.bg_alpha });
+                    term.clear().map_err(|e| e.to_string())?;
+                }
+            }
             hitboxes.clear();
             let bar_px = term.backend().width();
             let cell = term.backend().cell_size();
@@ -109,6 +148,9 @@ impl Bar<'_> {
             term.draw(|f| {
                 let area = f.area();
                 let buf = f.buffer_mut();
+                if hidden {
+                    return;
+                }
                 buf.set_style(area, Style::new().bg(self.config.theme.bg).fg(self.config.theme.fg));
                 self.render(buf, area, &mut hitboxes, cell_w, bar_px);
             })
@@ -121,14 +163,24 @@ impl Bar<'_> {
                         if let Some((rect, slot)) = hitboxes.at(pos)
                             && let Some(handle) = self.widget(slot)
                         {
-                            handle.input(WidgetInput::Click { x: pos.x - rect.x, y: pos.y - rect.y, button: popup::widget_button(click) });
+                            let key = match click {
+                                Click::Left => "on_click",
+                                Click::Right => "on_right_click",
+                                Click::Middle => "on_middle_click",
+                            };
+                            if !self.configured_action(handle, key) {
+                                handle.input(WidgetInput::Click { x: pos.x - rect.x, y: pos.y - rect.y, button: popup::widget_button(click) });
+                            }
                         }
                     }
                     Input::Scroll(steps, pos) => {
                         if let Some((rect, slot)) = hitboxes.at(pos)
                             && let Some(handle) = self.widget(slot)
                         {
-                            handle.input(WidgetInput::Scroll { x: pos.x - rect.x, y: pos.y - rect.y, steps });
+                            let key = if steps > 0 { "on_scroll_down" } else { "on_scroll_up" };
+                            if !self.configured_action(handle, key) {
+                                handle.input(WidgetInput::Scroll { x: pos.x - rect.x, y: pos.y - rect.y, steps });
+                            }
                         }
                     }
                     Input::Hover(pos) => {
@@ -154,80 +206,176 @@ impl Bar<'_> {
         Ok(())
     }
 
+    /// Runs `[widgets.<name>] <key>` if configured: `popup` opens the
+    /// widget's popup, `launcher` the launcher, anything else is a shell
+    /// command. Returns whether it was configured.
+    fn configured_action(&self, handle: &SurfaceHandle, key: &str) -> bool {
+        let Some(action) = self.config.widgets.get(handle.name()).and_then(|w| w.params.get(key)).and_then(|v| v.as_str()) else {
+            return false;
+        };
+        match action {
+            "default" => return false,
+            "popup" => {
+                if let Err(e) = self.host.activate(handle.name(), self.instance.output.clone()) {
+                    crate::log::warn!("{e}");
+                }
+            }
+            "launcher" => {
+                self.instance.life.bus.send(Command::Launcher(None));
+            }
+            other if other.starts_with("popup:") => {
+                if let Err(e) = self.host.activate(&other["popup:".len()..], self.instance.output.clone()) {
+                    crate::log::warn!("{e}");
+                }
+            }
+            command => crate::compositor::spawn_sh(command),
+        }
+        true
+    }
+
+    /// Room of a widget's slot: (across, along) the bar, `max_width` capping along.
+    fn room(&self, name: &str, along: u16, across: u16) -> (u16, u16) {
+        let cap = self.config.widgets.get(name).and_then(|w| w.max_width).unwrap_or(u16::MAX).min(along);
+        if self.vertical() { (across, cap) } else { (cap, across) }
+    }
+
     /// What a slot draws.
-    fn piece(&self, slot: Slot, handle: &SurfaceHandle, bar_width: u16) -> Option<Piece> {
+    fn piece(&self, slot: Slot, handle: &SurfaceHandle, along: u16, across: u16) -> Option<Piece> {
         let theme = &self.config.theme;
-        handle.set_max((max_width(self.config, handle.name(), bar_width), 1));
+        handle.set_max(self.room(handle.name(), along, across));
+        let placeholder = |text: String, color: Color| {
+            let text = if self.vertical() { text.split_whitespace().next().unwrap_or("").to_string() } else { text };
+            Piece::Placeholder { slot, span: Span::styled(text, Style::new().fg(color)) }
+        };
         match handle.status() {
             widgets::Status::Running => {
-                let width = handle.frame(|f| if f.area.height == 0 { 0 } else { f.area.width });
-                (width > 0).then_some(Piece::Frame { slot, width })
+                let len = handle.frame(|f| {
+                    if f.area.is_empty() {
+                        0
+                    } else if self.vertical() {
+                        f.area.height
+                    } else {
+                        f.area.width
+                    }
+                });
+                (len > 0).then_some(Piece::Frame { slot, len })
             }
             widgets::Status::Starting => None,
-            widgets::Status::Building => {
-                Some(Piece::Placeholder { slot, span: Span::styled(format!(" ⟳ {} ", handle.name()), Style::new().fg(theme.dim)) })
-            }
-            widgets::Status::Failed(_) => {
-                Some(Piece::Placeholder { slot, span: Span::styled(format!(" ⚠ {} ", handle.name()), Style::new().fg(theme.red)) })
-            }
+            widgets::Status::Building => Some(placeholder(format!(" ⟳ {} ", handle.name()), theme.dim)),
+            widgets::Status::Failed(_) => Some(placeholder(format!(" ⚠ {} ", handle.name()), theme.red)),
         }
     }
 
-    fn render(&self, buf: &mut Buffer, area: Rect, hitboxes: &mut Hitboxes<Slot>, cell_w: u32, bar_px: u32) {
-        let theme = &self.config.theme;
-        let sep = Span::styled("│", Style::new().fg(theme.border));
-        let group = |g: usize| -> Vec<Piece> {
-            self.groups[g].iter().enumerate().filter_map(|(i, handle)| self.piece((g, i), handle, area.width)).collect()
+    fn piece_len(&self, piece: &Piece) -> u16 {
+        let caps = if self.bar.style == BarStyle::Pills && !self.vertical() { 2 } else { 0 };
+        let len = match piece {
+            Piece::Frame { len, .. } => *len,
+            Piece::Placeholder { span, .. } => {
+                if self.vertical() {
+                    1
+                } else {
+                    span.width() as u16
+                }
+            }
         };
-        let (left, center, right) = (group(0), group(1), group(2));
-        let width = |pieces: &[Piece]| -> u16 {
-            let w: u16 = pieces.iter().map(Piece::width).fold(0, u16::saturating_add);
-            w.saturating_add(pieces.len().saturating_sub(1) as u16)
+        len + caps
+    }
+
+    fn render(&self, buf: &mut Buffer, full: Rect, hitboxes: &mut Hitboxes<Slot>, cell_w: u32, bar_px: u32) {
+        let theme = &self.config.theme;
+        let style = self.bar.style;
+        let border = self.frame_border();
+        if style == BarStyle::Frame {
+            Block::bordered().border_type(BorderType::Rounded).border_style(Style::new().fg(theme.border)).render(full, buf);
+        }
+        let area = Rect::new(full.x + border, full.y + border, full.width.saturating_sub(2 * border), full.height.saturating_sub(2 * border));
+        let vertical = self.vertical();
+        let (along, across) = if vertical { (area.height, area.width) } else { (area.width, area.height.min(1)) };
+        // a cell at an offset along the bar
+        let at = |offset: u16| if vertical { (area.x, area.y + offset) } else { (area.x + offset, area.y) };
+        let group = |g: usize| -> Vec<Piece> {
+            self.groups[g].iter().enumerate().filter_map(|(i, handle)| self.piece((g, i), handle, along, across)).collect()
+        };
+        let (start, center, end) = (group(0), group(1), group(2));
+        let gaps = matches!(style, BarStyle::Flat | BarStyle::Segmented | BarStyle::Pills) as u16;
+        let len = |pieces: &[Piece]| -> u16 {
+            let l: u16 = pieces.iter().map(|p| self.piece_len(p)).fold(0, u16::saturating_add);
+            l.saturating_add(pieces.len().saturating_sub(1) as u16 * gaps)
         };
 
-        let mut draw = |x: u16, pieces: &[Piece], limit: u16| {
-            let mut x = x;
+        let mut draw = |offset: u16, pieces: &[Piece], limit: u16| {
+            let mut offset = offset;
             for (i, piece) in pieces.iter().enumerate() {
-                if i > 0 && x < limit {
-                    buf.set_span(x, area.y, &sep, 1);
-                    x += 1;
+                if i > 0 && offset < limit {
+                    if style == BarStyle::Flat {
+                        let (x, y) = at(offset);
+                        let sep = if vertical { "─".repeat(area.width as usize) } else { "│".into() };
+                        buf.set_stringn(x, y, sep, area.width as usize, Style::new().fg(theme.border));
+                    }
+                    offset += gaps;
                 }
-                let w = piece.width().min(limit.saturating_sub(x));
-                if w == 0 {
+                let total = self.piece_len(piece).min(limit.saturating_sub(offset));
+                if total == 0 {
                     return;
                 }
-                match piece {
+                // pill caps around the content
+                let pill = style == BarStyle::Pills && !vertical;
+                let content_offset = offset + u16::from(pill);
+                let content_len = total.saturating_sub(if pill { 2 } else { 0 });
+                let (x, y) = at(content_offset);
+                let rect = if vertical { Rect::new(x, y, across, content_len) } else { Rect::new(x, y, content_len, 1) };
+                let slot = match piece {
                     Piece::Frame { slot, .. } => {
                         let Some(handle) = self.widget(*slot) else { continue };
                         handle.frame(|frame| {
-                            for cx in 0..w.min(frame.area.width) {
-                                if let (Some(src), Some(dst)) = (frame.cell((cx, 0)), buf.cell_mut((x + cx, area.y))) {
-                                    *dst = src.clone();
+                            for dy in 0..frame.area.height.min(rect.height) {
+                                for dx in 0..frame.area.width.min(rect.width) {
+                                    if let (Some(src), Some(dst)) = (frame.cell((dx, dy)), buf.cell_mut((rect.x + dx, rect.y + dy))) {
+                                        *dst = src.clone();
+                                    }
                                 }
                             }
                         });
-                        handle.set_place(Place { x: u32::from(x) * cell_w, bar_width: bar_px, output: self.instance.output.clone() });
-                        hitboxes.push(Rect::new(x, area.y, w, 1), *slot);
+                        let place_x = if vertical { full.x } else { rect.x };
+                        handle.set_place(Place { x: u32::from(place_x) * cell_w, bar_width: bar_px, output: self.instance.output.clone() });
+                        *slot
                     }
                     Piece::Placeholder { slot, span } => {
-                        buf.set_span(x, area.y, span, w);
-                        hitboxes.push(Rect::new(x, area.y, w, 1), *slot);
+                        buf.set_span(rect.x, rect.y, span, rect.width);
+                        *slot
+                    }
+                };
+                if matches!(style, BarStyle::Segmented | BarStyle::Pills) {
+                    // raise the slot, keeping the backgrounds widgets set themselves
+                    for p in rect.positions() {
+                        if let Some(cell) = buf.cell_mut(p)
+                            && (cell.bg == Color::Reset || cell.bg == theme.bg)
+                        {
+                            cell.bg = theme.surface;
+                        }
                     }
                 }
-                x += w;
+                if pill {
+                    let (lx, ly) = at(offset);
+                    let (rx, ry) = at(offset + total - 1);
+                    buf.set_string(lx, ly, "\u{e0b6}", Style::new().fg(theme.surface));
+                    buf.set_string(rx, ry, "\u{e0b4}", Style::new().fg(theme.surface));
+                }
+                hitboxes.push(rect, slot);
+                offset += total;
             }
         };
 
-        let right_w = width(&right);
-        let right_x = area.width.saturating_sub(right_w);
-        draw(0, &left, right_x);
-        let left_w = width(&left);
-        let center_w = width(&center);
-        let center_x = area.width.saturating_sub(center_w) / 2;
-        if center_x > left_w && center_x + center_w < right_x {
-            draw(center_x, &center, right_x);
+        let end_len = len(&end);
+        let end_offset = along.saturating_sub(end_len);
+        draw(0, &start, end_offset);
+        let start_len = len(&start);
+        let center_len = len(&center);
+        let center_offset = along.saturating_sub(center_len) / 2;
+        if center_offset > start_len && center_offset + center_len < end_offset {
+            draw(center_offset, &center, end_offset);
         }
-        draw(right_x, &right, area.width);
+        draw(end_offset, &end, along);
     }
 }
 
@@ -235,4 +383,31 @@ impl Bar<'_> {
 pub fn spawn_self(args: &[&str]) {
     let exe = std::env::current_exe().map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|_| "rashell".into());
     ui::spawn_detached(&exe, args);
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::config::Config;
+
+    #[test]
+    fn bars_per_output() {
+        let config = Config::parse(
+            r#"
+            [output.HDMI-A-1]
+            bar = false
+            [[bars]]
+            position = "left"
+            outputs = ["HDMI-A-1"]
+            left = ["workspaces"]
+            [[bars]]
+            position = "bottom"
+            style = "pills"
+            "#,
+        )
+        .unwrap();
+        assert_eq!(config.bars_on(Some("DP-1")), [0, 2]);
+        assert_eq!(config.bars_on(Some("HDMI-A-1")), [1, 2]);
+        assert!(config.bar_at(1).unwrap().position.vertical());
+        assert!(Config::parse("[bar]\nstyle = \"wavy\"\n").is_err());
+    }
 }

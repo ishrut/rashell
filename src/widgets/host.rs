@@ -175,6 +175,9 @@ impl Widget {
     }
 }
 
+/// An image made for some cells, and the color of its placeholders.
+type SizedImage = (raclettui::widgets::image::Protocol, ratatui::style::Color);
+
 /// One surface of a widget: what it shows, and where.
 struct Surface {
     info: Mutex<SurfaceInfo>,
@@ -187,7 +190,7 @@ struct Surface {
     cell_size: Mutex<(u32, u32)>,
     /// Images sized for this surface: (widget image id, columns, rows) →
     /// the protocol and its placeholder color.
-    protocols: Mutex<HashMap<(u32, u16, u16), (raclettui::widgets::image::Protocol, ratatui::style::Color)>>,
+    protocols: Mutex<HashMap<(u32, u16, u16), SizedImage>>,
     /// Where the surface is on screen, for popups opened from it.
     place: Mutex<Option<Place>>,
 }
@@ -1072,7 +1075,7 @@ mod tests {
         let (bus, _commands) = Bus::new(Config::default());
         let host = Host::new(bus.clone(), Services::start(1));
         host.add_source(source);
-        let handle = host.open("template-test", SurfaceKind::Bar { output: None }, (40, 1));
+        let handle = host.open("template-test", SurfaceKind::bar(None), (40, 1));
 
         wait_for("the first frame", || handle.status() == Status::Running && text(&handle) == " hello ");
         handle.input(Input::Click { x: 1, y: 0, button: rashell_widget::Button::Left });
@@ -1090,7 +1093,7 @@ mod tests {
         });
 
         // a second surface of the same process
-        let second = host.open("template-test", SurfaceKind::Bar { output: Some("X".into()) }, (3, 1));
+        let second = host.open("template-test", SurfaceKind::bar(Some("X".into())), (3, 1));
         wait_for("the second surface", || text(&second) == " he");
         assert_eq!(host.status_json()[0]["surfaces"], 2);
         drop(second);
@@ -1102,7 +1105,7 @@ mod tests {
     fn unknown_widgets_fail_without_crashing_the_shell() {
         let (bus, _commands) = Bus::new(Config::default());
         let host = Host::new(bus.clone(), Services::start(1));
-        let handle = host.open("no-such-widget", SurfaceKind::Bar { output: None }, (40, 1));
+        let handle = host.open("no-such-widget", SurfaceKind::bar(None), (40, 1));
         wait_for("the failure", || matches!(handle.status(), Status::Failed(_)));
         assert!(host.log("no-such-widget").unwrap().iter().any(|l| l.contains("no widget named")));
         bus.stop();

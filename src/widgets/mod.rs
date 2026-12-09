@@ -28,7 +28,7 @@ use crate::config::{self, Config};
 pub use host::{Host, Provider, Status, SurfaceHandle};
 
 /// Keys of `[widgets.<name>]` that are not params.
-pub const RESERVED_KEYS: [&str; 3] = ["script", "widget", "max_width"];
+pub const RESERVED_KEYS: [&str; 8] = ["script", "widget", "max_width", "on_click", "on_right_click", "on_middle_click", "on_scroll_up", "on_scroll_down"];
 
 /// Where a widget comes from.
 #[derive(Debug, Clone, PartialEq, Eq)]

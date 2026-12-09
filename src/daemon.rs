@@ -83,7 +83,7 @@ impl Component {
     /// Whether the configuration wants it on `output`.
     fn enabled(self, config: &Config, output: Option<&str>) -> bool {
         match self {
-            Component::Bar => config.output(output).bar != Some(false),
+            Component::Bar => !config.bars_on(output).is_empty(),
             Component::Wallpaper => wallpaper::for_output(config, output).is_some(),
             Component::Notifyd => true,
             Component::Desktop => !crate::desktop::entries(config, output).is_empty(),
@@ -340,6 +340,19 @@ impl Daemon {
         for &component in &self.components {
             let targets = if component.per_output() { targets(&outputs) } else { vec![None] };
             for output in targets {
+                if component == Component::Bar {
+                    // one instance per bar on the output
+                    for index in config.bars_on(output.as_deref()) {
+                        let mut name = instance_name(component, output.as_deref());
+                        if index > 0 {
+                            name.push_str(&format!("#{index}"));
+                        }
+                        if !self.registry.contains(&name) {
+                            self.start_bar(name, output.clone(), index);
+                        }
+                    }
+                    continue;
+                }
                 let name = instance_name(component, output.as_deref());
                 if self.registry.contains(&name) || !component.enabled(&config, output.as_deref()) {
                     continue;
@@ -347,6 +360,16 @@ impl Daemon {
                 self.start(component, name, output);
             }
         }
+    }
+
+    /// Starts bar `index` (see `Config::bars_on`) on `output`.
+    fn start_bar(&self, name: String, output: Option<String>, index: usize) {
+        let target = output.clone();
+        let wanted = move |config: &Config, outputs: &[Output]| {
+            targets(outputs).contains(&target) && config.bars_on(target.as_deref()).contains(&index)
+        };
+        let (bus, registry, host) = (self.bus.clone(), self.registry.clone(), self.host());
+        supervise(name, bus, registry, wanted, output, move |instance| bar::run(instance, host.clone(), index));
     }
 
     fn start(&self, component: Component, name: String, output: Option<String>) {
@@ -357,10 +380,7 @@ impl Daemon {
         };
         let (bus, registry) = (self.bus.clone(), self.registry.clone());
         match component {
-            Component::Bar => {
-                let host = self.host();
-                supervise(name, bus, registry, wanted, output, move |instance| bar::run(instance, host.clone()));
-            }
+            Component::Bar => self.start_bar(name, output, 0),
             Component::Wallpaper => supervise(name, bus, registry, wanted, output, wallpaper::run),
             Component::Desktop => {
                 let host = self.host();

@@ -302,8 +302,11 @@ impl RashellWidget for Sysmon {
         if !surface.is_bar() {
             return surface.max;
         }
-        let width = rashell_widget::ui::width(&self.bar_spans(ctx.theme()));
-        (width.min(surface.max.0), if width > 1 { 1 } else { 0 })
+        let spans = self.bar_spans(ctx.theme());
+        if rashell_widget::ui::width(&spans) <= 1 {
+            return (0, 0);
+        }
+        surface.extent(&spans)
     }
 
     fn render(&mut self, _ctx: &Ctx<Self>, surface: &SurfaceInfo, buf: &mut Buffer, ui: &mut Ui) {

@@ -279,10 +279,18 @@ pub(crate) fn draw<W: RashellWidget>(
     hover: Option<Position>,
     hits: &mut Vec<(Rect, u64)>,
 ) -> Buffer {
+    // a peeking bar segment shows everything while hovered
+    let mut info = info.clone();
+    if hover.is_some()
+        && let crate::SurfaceKind::Bar { peek, .. } = &mut info.kind
+    {
+        *peek = false;
+    }
+    let info = &info;
     let (w, h) = widget.size(ctx, info);
     let (w, h) = (w.min(info.max.0), h.min(info.max.1));
     let mut buf = cells::empty(w, h);
-    let mut ui = Ui::new(*ctx.theme(), hover);
+    let mut ui = Ui::for_surface(*ctx.theme(), hover, info);
     widget.render(ctx, info, &mut buf, &mut ui);
     *hits = ui.into_hits();
     buf

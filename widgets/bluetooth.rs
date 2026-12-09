@@ -187,7 +187,7 @@ impl RashellWidget for BluetoothWidget {
             return surface.max;
         }
         match Self::label(ctx) {
-            Some((label, _)) => ((Span::raw(label).width() as u16).min(surface.max.0), 1),
+            Some((label, _)) => surface.extent(&[Span::raw(label)]),
             None => (0, 0),
         }
     }

@@ -20,6 +20,8 @@ pub struct Config {
     pub icon_theme: Option<String>,
     pub theme: Theme,
     pub bar: BarConfig,
+    /// More bars (`[[bars]]`), besides `[bar]`.
+    pub bars: Vec<BarConfig>,
     pub notifications: NotificationConfig,
     pub launcher: LauncherConfig,
     pub wallpaper: WallpaperConfig,
@@ -52,6 +54,7 @@ impl Default for Config {
             icon_theme: None,
             theme: Theme::default(),
             bar: BarConfig::default(),
+            bars: Vec::new(),
             notifications: NotificationConfig::default(),
             launcher: LauncherConfig::default(),
             wallpaper: WallpaperConfig::default(),
@@ -71,18 +74,55 @@ pub use rashell_widget::icons::IconSet;
 pub enum Position {
     Top,
     Bottom,
+    Left,
+    Right,
+}
+
+impl Position {
+    pub fn vertical(self) -> bool {
+        matches!(self, Position::Left | Position::Right)
+    }
+}
+
+/// How the bar's widgets are set off from each other.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum BarStyle {
+    /// Separated by thin lines.
+    Flat,
+    /// Each widget on its own raised background.
+    Segmented,
+    /// Each widget in a rounded capsule (needs a font with powerline glyphs).
+    Pills,
+    /// The whole bar in a rounded frame, three rows high.
+    Frame,
 }
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default)]
 pub struct BarConfig {
+    /// `top`, `bottom`, `left` or `right`.
     pub position: Position,
+    /// Outputs the bar is on, every output when empty.
+    pub outputs: Vec<String>,
     /// Font size of the bar, defaults to the global `font_size`.
     pub font_size: Option<f32>,
     pub bg_alpha: f32,
+    /// Widgets at the start (left or top), center and end.
     pub left: Vec<String>,
     pub center: Vec<String>,
     pub right: Vec<String>,
+    pub style: BarStyle,
+    /// Leaves a gap to the screen edges.
+    pub floating: bool,
+    /// The gap of a floating bar, in pixels.
+    pub margin: i32,
+    /// Width of a vertical bar, in cells.
+    pub size: u16,
+    /// Hidden until the pointer reaches it; windows go under it.
+    pub auto_hide: bool,
+    /// Widgets showing only their icon until hovered.
+    pub peek: Vec<String>,
     /// Popups close when the pointer stays outside of them for this long,
     /// 0 keeps them open until Esc or another click on the module.
     pub popup_autoclose_ms: u64,
@@ -93,21 +133,27 @@ impl Default for BarConfig {
         let strings = |list: &[&str]| list.iter().map(|s| s.to_string()).collect();
         Self {
             position: Position::Top,
+            outputs: Vec::new(),
             font_size: None,
             bg_alpha: 0.92,
             left: strings(&["launcher", "workspaces", "windows"]),
             center: strings(&["clock"]),
-            right: strings(&[
-                "player",
-                "clipboard",
-                "bluetooth",
-                "network",
-                "volume",
-                "notifications",
-                "power",
-            ]),
+            right: strings(&["player", "clipboard", "bluetooth", "network", "volume", "notifications", "power"]),
+            style: BarStyle::Flat,
+            floating: false,
+            margin: 6,
+            size: 4,
+            auto_hide: false,
+            peek: Vec::new(),
             popup_autoclose_ms: 1500,
         }
+    }
+}
+
+impl BarConfig {
+    /// Whether the bar is shown on `output`.
+    pub fn on_output(&self, output: Option<&str>) -> bool {
+        self.outputs.is_empty() || output.is_some_and(|o| self.outputs.iter().any(|x| x == o))
     }
 }
 
@@ -317,8 +363,20 @@ impl Config {
         name.and_then(|n| self.output.get(n)).cloned().unwrap_or_default()
     }
 
-    pub fn bar_font_size(&self) -> f32 {
-        self.bar.font_size.unwrap_or(self.font_size)
+    /// The bars on `output` by index: 0 is `[bar]`, then the `[[bars]]`.
+    pub fn bars_on(&self, output: Option<&str>) -> Vec<usize> {
+        let enabled = self.output(output).bar != Some(false);
+        std::iter::once(&self.bar)
+            .chain(&self.bars)
+            .enumerate()
+            .filter(|(i, b)| b.on_output(output) && (*i > 0 || enabled))
+            .map(|(i, _)| i)
+            .collect()
+    }
+
+    /// The bar with an index of [`bars_on`](Self::bars_on).
+    pub fn bar_at(&self, index: usize) -> Option<&BarConfig> {
+        if index == 0 { Some(&self.bar) } else { self.bars.get(index - 1) }
     }
 }
 

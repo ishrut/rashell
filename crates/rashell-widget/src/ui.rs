@@ -18,11 +18,18 @@ pub struct Ui {
     theme: Theme,
     hover: Option<Position>,
     hits: Vec<(Rect, u64)>,
+    vertical: bool,
+    peek: bool,
 }
 
 impl Ui {
     pub fn new(theme: Theme, hover: Option<Position>) -> Self {
-        Self { theme, hover, hits: Vec::new() }
+        Self { theme, hover, hits: Vec::new(), vertical: false, peek: false }
+    }
+
+    /// A `Ui` drawing bar segments the way `surface` wants them (vertical, peek).
+    pub fn for_surface(theme: Theme, hover: Option<Position>, surface: &crate::SurfaceInfo) -> Self {
+        Self { theme, hover, hits: Vec::new(), vertical: surface.is_vertical(), peek: surface.is_peek() }
     }
 
     pub fn theme(&self) -> &Theme {
@@ -52,11 +59,49 @@ impl Ui {
         self.hits.iter().rev().find(|(rect, _)| rect.contains(pos)).map(|(_, id)| *id)
     }
 
-    /// Draws `spans` at `(x, y)` as one bar segment, highlighted while
-    /// hovered, clickable as `id`. Returns the width drawn (clipped to the
-    /// buffer).
+    /// Draws `spans` as one bar segment, highlighted while hovered,
+    /// clickable as `id`, and returns how far it reaches along the bar.
+    ///
+    /// In a horizontal bar it is drawn at `(x, y)` and the width is
+    /// returned. In a vertical bar `x` is the offset along the bar (the
+    /// row): each word goes on its own line, centered. With peek only the
+    /// first word is shown. Measure segments with
+    /// [`SurfaceInfo::extent`](crate::SurfaceInfo::extent).
     pub fn segment(&mut self, buf: &mut Buffer, x: u16, y: u16, spans: &[Span], id: Option<u64>) -> u16 {
         let area = buf.area;
+        if self.vertical || self.peek {
+            let words = visible_words(spans, self.peek);
+            if words.is_empty() {
+                return 0;
+            }
+            let rect = if self.vertical {
+                let rect = Rect::new(0, x, area.width, words.len() as u16).intersection(area);
+                for (i, word) in words.iter().enumerate() {
+                    let row = x + i as u16;
+                    if row >= area.bottom() {
+                        break;
+                    }
+                    let w = (word.width() as u16).min(area.width);
+                    buf.set_span((area.width - w) / 2, row, word, w);
+                }
+                rect
+            } else {
+                // peek in a horizontal bar: " word "
+                let mut cx = x + 1;
+                for word in &words {
+                    let (nx, _) = buf.set_span(cx, y, word, area.right().saturating_sub(cx));
+                    cx = nx + 1;
+                }
+                Rect::new(x, y, cx.saturating_sub(x), 1).intersection(area)
+            };
+            if id.is_some() && self.hovered(rect) {
+                buf.set_style(rect, self.theme.hover());
+            }
+            if let Some(id) = id {
+                self.hit(rect, id);
+            }
+            return if self.vertical { rect.height } else { rect.width };
+        }
         if y >= area.bottom() || x >= area.right() {
             return 0;
         }
@@ -169,6 +214,20 @@ pub fn ellipsize(text: &str, width: usize) -> String {
         out.push('…');
     }
     out
+}
+
+/// The words of spans with their styles; only the first one when `peek`.
+pub(crate) fn visible_words<'a>(spans: &[Span<'a>], peek: bool) -> Vec<Span<'a>> {
+    let mut words = Vec::new();
+    for span in spans {
+        for word in span.content.split_whitespace() {
+            words.push(Span::styled(word.to_string(), span.style));
+        }
+    }
+    if peek {
+        words.truncate(1);
+    }
+    words
 }
 
 /// Width in cells of spans.

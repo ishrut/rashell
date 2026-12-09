@@ -61,13 +61,13 @@ and `docs/decisions/0001`–`0003`.
 ## 1. Bar
 
 - [x] Top/bottom position, and left/center/right module lists.
-- [ ] Left/right (vertical) bars (N D M).
-- [ ] Multiple bars, and per-monitor bars (N D).
-- [ ] Bar styles/presets: floating, pills/capsules, segmented, frame mode with rounded screen corners (N D M).
-- [ ] Auto-hide / reveal on hover (D).
+- [x] Left/right (vertical) bars (N D M).
+- [x] Multiple bars, and per-monitor bars (N D): `[[bars]]` with `outputs`.
+- [~] Bar styles/presets: floating, pills/capsules, segmented, frame (N D M). Rounded screen corners still to do.
+- [x] Auto-hide / reveal on hover (D).
 - [ ] Multiple instances of one widget with different settings (N).
-- [ ] "Peek" mode: show only the icon, and reveal the value on hover (N).
-- [ ] Configurable click/scroll/middle-click actions per widget (N).
+- [x] "Peek" mode: show only the icon, and reveal the value on hover (N).
+- [x] Configurable click/scroll/middle-click actions per widget (N): `on_click` etc. in `[widgets.<name>]`.
 - [ ] Middle-click a widget to open its settings (N).
 - [ ] Scripts can push progress or text into the bar via IPC (M).
 

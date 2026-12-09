@@ -251,7 +251,7 @@ impl RashellWidget for Volume {
             return surface.max;
         }
         match Self::label(ctx) {
-            Some((label, _)) => ((Span::raw(label).width() as u16).min(surface.max.0), 1),
+            Some((label, _)) => surface.extent(&[Span::raw(label)]),
             None => (0, 0),
         }
     }
@@ -302,7 +302,7 @@ mod tests {
         let mut h = Harness::<Volume>::new("{}");
         h.state(audio());
         assert!(text(&h.render_bar((40, 1)))[0].contains("50%"));
-        let bar = h.open(SurfaceKind::Bar { output: None }, (40, 1));
+        let bar = h.open(SurfaceKind::bar(None), (40, 1));
         h.render(bar);
         h.input(bar, rashell_widget::proto::Input::Click { x: 1, y: 0, button: Button::Left });
         let popups = h.open_requested_popups();

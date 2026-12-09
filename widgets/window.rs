@@ -78,26 +78,36 @@ impl RashellWidget for Window {
 
     fn size(&self, ctx: &Ctx<Self>, surface: &SurfaceInfo) -> (u16, u16) {
         let Some((_, title)) = Self::focused(ctx, surface) else { return (0, 0) };
+        if surface.is_vertical() {
+            // only the icon
+            return (surface.max.0, 1.min(surface.max.1));
+        }
         let width = ellipsize(&title, self.params.max_chars).chars().count() as u16 + 2 + if self.params.icon { 3 } else { 0 };
-        (width.min(surface.max.0), 1)
+        (width.min(surface.max.0), 1.min(surface.max.1))
     }
 
     fn render(&mut self, ctx: &Ctx<Self>, surface: &SurfaceInfo, buf: &mut Buffer, ui: &mut Ui) {
+        let area = buf.area;
         let Some((app, title)) = Self::focused(ctx, surface) else { return };
+        if area.is_empty() {
+            return;
+        }
+        let icon_x = if surface.is_vertical() { area.width.saturating_sub(2) / 2 } else { 1 };
         let mut x = 0;
-        if self.params.icon {
-            let icon = ctx.images_for(&app);
-            match icon.filter(|id| ctx.image_ready(*id) == Some(true)) {
-                Some(id) => ui.image(buf, Rect::new(1, 0, 2, 1), id),
+        if self.params.icon || surface.is_vertical() {
+            match ctx.images_for(&app).filter(|id| ctx.image_ready(*id) == Some(true)) {
+                Some(id) => ui.image(buf, Rect::new(icon_x, 0, 2, 1), id),
                 None => {
                     let letter = app.rsplit('.').next().and_then(|a| a.chars().next()).unwrap_or('?').to_uppercase().to_string();
-                    buf.set_stringn(1, 0, format!("{letter} "), 2, Style::new().fg(ui.theme().accent));
+                    buf.set_stringn(icon_x.min(area.width - 1), 0, format!("{letter} "), (area.width - icon_x.min(area.width - 1)) as usize, Style::new().fg(ui.theme().accent));
                 }
             }
             x = 3;
         }
-        let text = format!(" {} ", ellipsize(&title, self.params.max_chars));
-        ui.segment(buf, x, 0, &[ui.text(text)], None);
+        if !surface.is_vertical() {
+            let text = format!(" {} ", ellipsize(&title, self.params.max_chars));
+            ui.segment(buf, x, 0, &[ui.text(text)], None);
+        }
     }
 }
 

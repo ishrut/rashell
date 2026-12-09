@@ -77,7 +77,7 @@ pub fn widget_button(click: Click) -> Button {
 /// Shows a widget's popup surface until it closes.
 pub fn show(handle: &SurfaceHandle, spec: &PopupSpec, place: Option<Place>, config: &Config, close: &AtomicBool) -> Result<(), String> {
     let edge = match config.bar.position {
-        crate::config::Position::Top => Anchor::Top,
+        crate::config::Position::Top | crate::config::Position::Left | crate::config::Position::Right => Anchor::Top,
         crate::config::Position::Bottom => Anchor::Bottom,
     };
     let builder = ui::builder(config, "rashell-popup", config.font_size)

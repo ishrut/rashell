@@ -61,9 +61,7 @@ impl RashellWidget for Workspaces {
     }
 
     fn size(&self, ctx: &Ctx<Self>, surface: &SurfaceInfo) -> (u16, u16) {
-        let width: usize = Self::segments(ctx, surface, ctx.theme()).iter().map(|(_, label, _)| Span::raw(label.as_str()).width()).sum();
-        let width = (width.min(u16::MAX as usize) as u16).min(surface.max.0);
-        (width, if width == 0 { 0 } else { 1 })
+        surface.extent_sum(Self::segments(ctx, surface, ctx.theme()).iter().map(|(_, label, style)| surface.extent(&[Span::styled(label.clone(), *style)])))
     }
 
     fn render(&mut self, ctx: &Ctx<Self>, surface: &SurfaceInfo, buf: &mut Buffer, ui: &mut Ui) {
@@ -112,11 +110,11 @@ mod tests {
     fn shows_the_bar_output_only() {
         let mut h = Harness::<Workspaces>::new("{}");
         h.state(state());
-        let bar = h.open(SurfaceKind::Bar { output: Some("DP-1".into()) }, (40, 1));
+        let bar = h.open(SurfaceKind::bar(Some("DP-1".into())), (40, 1));
         assert_eq!(text(&h.render(bar)), [" 1  2 "]);
-        let other = h.open(SurfaceKind::Bar { output: Some("HDMI-A-1".into()) }, (40, 1));
+        let other = h.open(SurfaceKind::bar(Some("HDMI-A-1".into())), (40, 1));
         assert_eq!(text(&h.render(other)), [" 1 "]);
-        let none = h.open(SurfaceKind::Bar { output: Some("gone".into()) }, (40, 1));
+        let none = h.open(SurfaceKind::bar(Some("gone".into())), (40, 1));
         assert_eq!(h.render(none).area.width, 0);
     }
 }

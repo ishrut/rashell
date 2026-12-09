@@ -177,7 +177,7 @@ impl RashellWidget for Clock {
         if surface.is_popup() {
             return surface.max;
         }
-        ((self.now.chars().count() as u16).saturating_add(2).min(surface.max.0), 1)
+        surface.extent(&[Span::raw(format!(" {} ", self.now))])
     }
 
     fn render(&mut self, _ctx: &Ctx<Self>, surface: &SurfaceInfo, buf: &mut Buffer, ui: &mut Ui) {

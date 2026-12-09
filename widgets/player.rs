@@ -179,7 +179,7 @@ impl RashellWidget for Player {
             return surface.max;
         }
         match self.label(ctx) {
-            Some(spans) => (rashell_widget::ui::width(&spans).min(surface.max.0), 1),
+            Some(spans) => surface.extent(&spans),
             None => (0, 0),
         }
     }

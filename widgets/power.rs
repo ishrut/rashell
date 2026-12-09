@@ -137,7 +137,7 @@ impl RashellWidget for Power {
         if surface.is_popup() {
             return surface.max;
         }
-        ((Span::raw(format!(" {} ", ctx.theme().icons().power)).width() as u16).min(surface.max.0), 1)
+        surface.extent(&[Span::raw(format!(" {} ", ctx.theme().icons().power))])
     }
 
     fn render(&mut self, _ctx: &Ctx<Self>, surface: &SurfaceInfo, buf: &mut Buffer, ui: &mut Ui) {

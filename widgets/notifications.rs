@@ -185,7 +185,7 @@ impl RashellWidget for Center {
         if surface.is_popup() {
             return surface.max;
         }
-        ((Span::raw(Self::label(ctx).0).width() as u16).min(surface.max.0), 1)
+        surface.extent(&[Span::raw(Self::label(ctx).0)])
     }
 
     fn render(&mut self, ctx: &Ctx<Self>, surface: &SurfaceInfo, buf: &mut Buffer, ui: &mut Ui) {

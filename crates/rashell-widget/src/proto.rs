@@ -217,7 +217,7 @@ mod tests {
 
     #[test]
     fn messages_round_trip() {
-        let surface = SurfaceInfo { id: SurfaceId(3), kind: SurfaceKind::Bar { output: Some("DP-1".into()) }, max: (80, 1) };
+        let surface = SurfaceInfo { id: SurfaceId(3), kind: SurfaceKind::bar(Some("DP-1".into())), max: (80, 1) };
         round_trip(HostMsg::Hello { api: 1, name: "clock".into(), params: "{\"format\":\"%H\"}".into(), theme: Theme::default() });
         round_trip(HostMsg::SurfaceOpened(surface));
         round_trip(HostMsg::Input { surface: SurfaceId(1), input: Input::Click { x: 2, y: 0, button: Button::Right } });

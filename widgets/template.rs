@@ -67,7 +67,7 @@ impl RashellWidget for Template {
     }
 
     fn size(&self, _ctx: &Ctx<Self>, surface: &SurfaceInfo) -> (u16, u16) {
-        (ui_width(&self.spans()).min(surface.max.0), 1)
+        surface.extent(&self.spans())
     }
 
     fn render(&mut self, _ctx: &Ctx<Self>, _surface: &SurfaceInfo, buf: &mut Buffer, ui: &mut Ui) {
@@ -85,10 +85,6 @@ impl Template {
         }
         vec![Span::raw(text)]
     }
-}
-
-fn ui_width(spans: &[Span]) -> u16 {
-    rashell_widget::ui::width(spans)
 }
 
 fn main() {
@@ -109,7 +105,7 @@ mod tests {
     #[test]
     fn counts_clicks() {
         let mut h = Harness::<Template>::new(r#"{"greeting":"hi"}"#);
-        let bar = h.open(SurfaceKind::Bar { output: None }, (40, 1));
+        let bar = h.open(SurfaceKind::bar(None), (40, 1));
         assert_eq!(text(&h.render(bar)), [" hi "]);
         h.input(bar, Input::Click { x: 1, y: 0, button: Button::Left });
         assert_eq!(text(&h.render(bar)), [" hi ×1 "]);

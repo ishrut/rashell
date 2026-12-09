@@ -81,9 +81,7 @@ impl RashellWidget for Windows {
     }
 
     fn size(&self, ctx: &Ctx<Self>, surface: &SurfaceInfo) -> (u16, u16) {
-        let width: u16 = self.segments(ctx, surface, ctx.theme()).iter().map(|(_, s)| rashell_widget::ui::width(s)).fold(0, u16::saturating_add);
-        let width = width.min(surface.max.0);
-        (width, if width == 0 { 0 } else { 1 })
+        surface.extent_sum(self.segments(ctx, surface, ctx.theme()).iter().map(|(_, s)| surface.extent(s)))
     }
 
     fn render(&mut self, ctx: &Ctx<Self>, surface: &SurfaceInfo, buf: &mut Buffer, ui: &mut Ui) {

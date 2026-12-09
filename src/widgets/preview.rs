@@ -75,9 +75,9 @@ pub fn run(arg: &str) -> Result<(), String> {
     let name = source.name.clone();
     let (bus, host) = standalone_host(&config);
     host.add_source(source);
-    let handle = host.open(&name, SurfaceKind::Bar { output: None }, (COLUMNS - 2, 1));
+    let handle = host.open(&name, SurfaceKind::bar(None), (COLUMNS - 2, 1));
 
-    let builder = ui::builder(&config, "rashell-widget-preview", config.bar_font_size())
+    let builder = ui::builder(&config, "rashell-widget-preview", config.bar.font_size.unwrap_or(config.font_size))
         .set_layer(Layer::Top)
         .set_keyboard_interactivity(KeyboardInteractivity::OnDemand)
         .set_bg_alpha(0.95);
