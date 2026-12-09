@@ -135,6 +135,7 @@ rashell msg notifications dnd toggle
 rashell msg notifications dnd until 07:00      (or: dnd for 30)
 rashell msg notifications invoke-last          run the latest one's default action
 rashell msg notifications dismiss-last
+rashell msg toast "build finished"             an on-screen message (`… 40%` shows a level)
 rashell msg widget list|restart|log <name>
 rashell msg widget send <name> '<json>'
 rashell msg lock
@@ -301,6 +302,13 @@ timeout or sound. The history survives restarts (`persist`).
 
 The `notifications` widget's popup is the notification center: grouped by
 application, with keys for everything (see `rashell widget list`).
+
+### On-screen displays
+
+Volume, microphone, brightness, caps lock, keyboard layout and power
+profile changes show briefly at the right edge (`[osd] position`), however
+they were made, media keys included. Scripts show their own with
+`rashell msg toast <text>`, and widgets with `ShellAction::Toast`.
 
 ### Control center
 

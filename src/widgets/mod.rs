@@ -18,6 +18,7 @@ pub mod host;
 pub mod preview;
 pub mod script;
 pub mod state;
+pub use state::lock_led;
 
 use std::path::{Path, PathBuf};
 

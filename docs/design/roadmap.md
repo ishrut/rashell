@@ -143,3 +143,29 @@ widget system itself is described in `widgets.md`.
 
 `pipewire` (libpipewire, bindgen), `resvg` (SVG icons), `lewton` (Ogg
 Vorbis sounds). `image` is used directly, beyond raclettui's feature.
+
+## OSDs, idle and power, display and color, media (TODO §5, §8, §9, §11)
+
+Decisions (December 2026):
+
+| Topic | Decision |
+|---|---|
+| Idle manager | Opt-in: `[idle] enabled = true`. Off by default so it never fights swayidle, hypridle or another shell |
+| Lyrics | Local `.lrc` files always; lrclib.net only with `online = true` in the lyrics widget's params, since it sends the track's title, artist and album |
+| OSD placement | A vertical OSD at the right edge, `[osd] position` changes it |
+| Output profiles | Applied at runtime through niri's IPC; niri's config is never edited |
+
+- **OSDs**: a native `osd` component watching the services (so hardware
+  keys show it too): volume, mic, brightness, caps lock, keyboard layout,
+  power profile; `rashell msg toast <text>` for scripts. niri exposes no
+  touchpad state, so there is no touchpad OSD.
+- **Idle**: ext-idle-notify timeouts dim → lock → screen off → suspend, per
+  AC and battery; a logind sleep inhibitor locks before suspend;
+  inhibition while media plays or a window is fullscreen; caffeine can be
+  timed and survives restarts; battery alerts and low-battery actions;
+  hibernate, and a countdown before shutting down.
+- **Display**: night light by sunrise and sunset; software dimming as an
+  overlay; output profiles matched by connected outputs, with a
+  keep-or-revert countdown.
+- **Media**: album art as half-blocks, a player picker, synced lyrics.
+

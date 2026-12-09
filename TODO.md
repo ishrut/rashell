@@ -169,11 +169,11 @@ and `docs/decisions/0001`–`0003`.
 
 ## 5. OSDs
 
-- [ ] Volume and mic OSD (N D M).
-- [ ] Brightness OSD.
-- [ ] Caps lock / keyboard layout OSD.
-- [ ] Power profile OSD and touchpad OSD (D).
-- [ ] Toast API for scripts (`rashell msg toast …`) (D).
+- [x] Volume and mic OSD (N D M).
+- [x] Brightness OSD.
+- [x] Caps lock / keyboard layout OSD.
+- [~] Power profile OSD and touchpad OSD (D). Power profile done; niri exposes no touchpad state to follow.
+- [x] Toast API for scripts (`rashell msg toast …`) (D).
 
 ## 6. Wallpaper (see docs/design/wallpaper-api.md)
 

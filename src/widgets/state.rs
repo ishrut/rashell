@@ -108,7 +108,7 @@ impl Topics {
 }
 
 /// Whether a lock key's LED is on (`/sys/class/leds/*::capslock`).
-fn lock_led(name: &str) -> bool {
+pub fn lock_led(name: &str) -> bool {
     let Ok(entries) = std::fs::read_dir("/sys/class/leds") else { return false };
     entries.flatten().filter(|e| e.file_name().to_string_lossy().ends_with(&format!("::{name}"))).any(|e| {
         std::fs::read_to_string(e.path().join("brightness")).is_ok_and(|v| v.trim() != "0")
@@ -294,6 +294,9 @@ pub fn act(ctx: &ActCtx, action: Action) -> Result<Reply, String> {
                 done(result)
             }
             ShellAction::Screenshot(kind) => done(compositor::get().screenshot(&kind)),
+            ShellAction::Toast(text) => {
+                if crate::osd::show(crate::osd::toast(&text)) { Ok(Reply::Done) } else { Err("the on-screen display isn't running".into()) }
+            }
             ShellAction::PickColor => match compositor::get().pick_color()? {
                 Some([r, g, b]) => {
                     let byte = |c: f64| (c.clamp(0.0, 1.0) * 255.0).round() as u8;

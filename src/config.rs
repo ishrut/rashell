@@ -31,6 +31,7 @@ pub struct Config {
     /// More bars (`[[bars]]`), besides `[bar]`.
     pub bars: Vec<BarConfig>,
     pub notifications: NotificationConfig,
+    pub osd: OsdConfig,
     pub launcher: LauncherConfig,
     pub wallpaper: WallpaperConfig,
     pub lock: LockConfig,
@@ -66,6 +67,7 @@ impl Default for Config {
             bar: BarConfig::default(),
             bars: Vec::new(),
             notifications: NotificationConfig::default(),
+            osd: OsdConfig::default(),
             launcher: LauncherConfig::default(),
             wallpaper: WallpaperConfig::default(),
             lock: LockConfig::default(),
@@ -260,6 +262,41 @@ impl Default for NotificationConfig {
             rules: Vec::new(),
         }
     }
+}
+
+/// `[osd]`: on-screen displays of volume, brightness and such.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct OsdConfig {
+    pub enabled: bool,
+    pub position: OsdPosition,
+    /// How long one stays, in milliseconds.
+    pub timeout_ms: u64,
+    pub bg_alpha: f32,
+    /// What shows: volume, mic, brightness, caps_lock, layout, profile.
+    pub show: Vec<String>,
+}
+
+impl Default for OsdConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            position: OsdPosition::Right,
+            timeout_ms: 1500,
+            bg_alpha: 0.92,
+            show: ["volume", "mic", "brightness", "caps_lock", "layout", "profile"].map(String::from).to_vec(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum OsdPosition {
+    #[default]
+    Right,
+    Left,
+    Top,
+    Bottom,
 }
 
 /// `[[notifications.rules]]`: how notifications of an application are treated.

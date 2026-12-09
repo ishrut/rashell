@@ -130,6 +130,13 @@ persist = true                     # keep the history across restarts
 # timeout_ms = 3000
 # sound = false
 
+[osd]                              # on-screen displays
+enabled = true
+position = "right"                 # "right", "left", "top" or "bottom"
+timeout_ms = 1500
+bg_alpha = 0.92
+show = ["volume", "mic", "brightness", "caps_lock", "layout", "profile"]
+
 [launcher]
 width = 640
 height = 420

@@ -89,6 +89,7 @@ command table is `Daemon::handle` plus `COMMANDS` in `src/daemon.rs`.
 | `crates/rashell-widget` | The widget SDK: `RashellWidget`, `Ctx`, `Ui`, the API types (`api/`), the wire protocol (`proto.rs`, postcard frames) and cell diffs (`cells.rs`). The only crate scripts depend on |
 | `crates/rashell-bundled`, `widgets/` | The bundled widget scripts, built as binaries next to `rashell` so they need no compiler |
 | `launcher/` | The launcher window over a `Backend`: the provider widgets of `[launcher] providers` (routed by prefix, merged by score), or stdin lines for `rashell dmenu`. List, grid and spotlight layouts, item action menus, icons decoded on a thread. `edit.rs` is the readline input line. Closes on a flag (daemon) or a pid file (standalone) |
+| `osd.rs` | On-screen displays: a watcher of the services' state and a click-through overlay window; toasts from IPC and widgets |
 | `theme/` | Resolves `[theme]` into the colors in use: built-in `palettes`, dark/light by time or `sun`, palettes `generate`d from the wallpaper, `templates` for other apps, `looks` presets merged under the config. A daemon thread re-resolves it as time passes and publishes changes as a new configuration |
 | `notifyd/` | `org.freedesktop.Notifications` server, rules, the saved history and the stack of cards (grouped, with pictures and inline replies). `markup.rs` parses and wraps bodies, `sound.rs` plays the sound theme over PipeWire |
 | `lock.rs` | Lock screen on raclettui's `SessionLock`, and `unix_chkpwd` authentication |

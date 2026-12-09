@@ -13,6 +13,7 @@ mod launcher;
 mod lock;
 mod log;
 mod notifyd;
+mod osd;
 mod outputs;
 mod popup;
 mod services;

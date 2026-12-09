@@ -57,4 +57,7 @@ pub enum ShellAction {
     Screenshot(String),
     /// Lets the user click a pixel; answers `Reply::Message("#rrggbb")`.
     PickColor,
+    /// A short on-screen message (not a notification); a level when it
+    /// ends in a percentage, e.g. `"volume 40%"`.
+    Toast(String),
 }
