@@ -34,6 +34,7 @@ and `docs/decisions/0001`–`0003`.
 - [x] raclettui: choose the output for a surface (`WindowBuilder::set_output`, `outputs()`).
 - [x] raclettui: session-lock surface type (`lock::SessionLock`, one window per output, hotplug while locked).
 - [x] raclettui: offscreen render of a ratatui `Buffer` to an image (`offscreen::Offscreen`).
+- [x] raclettui: native image widget (`widgets::image`, ratatui-image API), drawn texel for texel from an image atlas. See `docs/design/images.md`. Not used by any rashell component yet.
 - [ ] Release raclettui with the above and switch rashell back from the path dependency (until then `nix build` fails).
 - [~] Multi-monitor: a bar and a wallpaper per output, following hotplug, with `[output.<name>]` overrides (`bar`, `wallpaper`) (N D M). Only tested with one monitor so far.
 - [x] HiDPI / fractional scaling: done in raclettui 0.5.5, comes with the migration.

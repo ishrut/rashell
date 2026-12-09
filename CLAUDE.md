@@ -53,7 +53,8 @@ start a new `rashell lock` and signal that one.
 - rashell uses a **path dependency** on `../raclettui`. Its branch
   `rashell-foundations` adds `set_output`/`outputs()`, `lock::SessionLock`,
   `offscreen::Offscreen`, `EventReader::pointer_cell`,
-  `WindowBuilder::cell_size` and `WgpuWindow::is_hidden`/`is_closed`. See
+  `WindowBuilder::cell_size`, `WgpuWindow::is_hidden`/`is_closed` and the
+  image widget `widgets::image` (feature `image`, see `docs/design/images.md`). See
   `docs/decisions/0001-raclettui-path-dependency.md`. `nix build` fails
   until rashell depends on a raclettui release again.
 - The API of 0.5:

@@ -12,7 +12,7 @@ authors = ["Ishrut"]
 
 [dependencies]
 # path dependency until the next raclettui release, see CLAUDE.md
-raclettui = { path = "../raclettui" }
+raclettui = { path = "../raclettui", features = ["image"] }
 ratatui = { version = "0.30", default-features = false }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 serde = { version = "1", features = ["derive"] }
