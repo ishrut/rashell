@@ -60,22 +60,24 @@ pub enum Component {
     Bar,
     Wallpaper,
     Notifyd,
+    Desktop,
 }
 
 impl Component {
-    pub const ALL: [Component; 3] = [Component::Bar, Component::Wallpaper, Component::Notifyd];
+    pub const ALL: [Component; 4] = [Component::Bar, Component::Wallpaper, Component::Notifyd, Component::Desktop];
 
     pub fn name(self) -> &'static str {
         match self {
             Component::Bar => "bar",
             Component::Wallpaper => "wallpaper",
             Component::Notifyd => "notifyd",
+            Component::Desktop => "desktop",
         }
     }
 
     /// Whether it runs once per output.
     fn per_output(self) -> bool {
-        matches!(self, Component::Bar | Component::Wallpaper)
+        matches!(self, Component::Bar | Component::Wallpaper | Component::Desktop)
     }
 
     /// Whether the configuration wants it on `output`.
@@ -84,6 +86,7 @@ impl Component {
             Component::Bar => config.output(output).bar != Some(false),
             Component::Wallpaper => wallpaper::for_output(config, output).is_some(),
             Component::Notifyd => true,
+            Component::Desktop => !crate::desktop::entries(config, output).is_empty(),
         }
     }
 }
@@ -359,6 +362,10 @@ impl Daemon {
                 supervise(name, bus, registry, wanted, output, move |instance| bar::run(instance, host.clone()));
             }
             Component::Wallpaper => supervise(name, bus, registry, wanted, output, wallpaper::run),
+            Component::Desktop => {
+                let host = self.host();
+                supervise(name, bus, registry, wanted, output, move |instance| crate::desktop::run(instance, host.clone()));
+            }
             Component::Notifyd => {
                 let notify_bus = bus.clone();
                 supervise(name, bus, registry, wanted, output, move |_| notifyd::run(&notify_bus));

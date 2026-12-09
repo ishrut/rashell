@@ -24,6 +24,8 @@ pub struct Config {
     pub lock: LockConfig,
     /// Widgets by name (`[widgets.<name>]`): params and where the script is.
     pub widgets: BTreeMap<String, WidgetConfig>,
+    /// Widgets on the desktop (`[[desktop]]`).
+    pub desktop: Vec<DesktopConfig>,
     /// Per-output overrides, by connector name (`[output.DP-1]`).
     pub output: BTreeMap<String, OutputConfig>,
 }
@@ -52,6 +54,7 @@ impl Default for Config {
             wallpaper: WallpaperConfig::default(),
             lock: LockConfig::default(),
             widgets: BTreeMap::new(),
+            desktop: Vec::new(),
             output: BTreeMap::new(),
         }
     }
@@ -117,6 +120,43 @@ pub struct WidgetConfig {
     pub max_width: Option<u16>,
     #[serde(flatten)]
     pub params: toml::Table,
+}
+
+/// `[[desktop]]`: a widget shown on the desktop, below the windows.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct DesktopConfig {
+    /// The widget, as in the bar's lists.
+    pub widget: String,
+    /// The output it is on, every output when unset.
+    pub output: Option<String>,
+    /// `top-left`, `top`, `top-right`, `left`, `center`, `right`,
+    /// `bottom-left`, `bottom` or `bottom-right`.
+    pub anchor: String,
+    /// Distance from the anchored edges, in pixels: `[x, y]`.
+    pub margin: [i32; 2],
+    /// Size in cells: `[columns, rows]`.
+    pub size: [u16; 2],
+    /// `bottom` (above the wallpaper, below windows) or `background`.
+    pub layer: String,
+    pub font_size: Option<f32>,
+    /// Opacity of the background, 0 for none.
+    pub bg_alpha: f32,
+}
+
+impl Default for DesktopConfig {
+    fn default() -> Self {
+        Self {
+            widget: String::new(),
+            output: None,
+            anchor: "top-right".into(),
+            margin: [32, 32],
+            size: [32, 10],
+            layer: "bottom".into(),
+            font_size: None,
+            bg_alpha: 0.6,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]

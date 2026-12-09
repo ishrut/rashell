@@ -34,7 +34,7 @@ and `docs/decisions/0001`–`0003`.
 - [x] raclettui: choose the output for a surface (`WindowBuilder::set_output`, `outputs()`).
 - [x] raclettui: session-lock surface type (`lock::SessionLock`, one window per output, hotplug while locked).
 - [x] raclettui: offscreen render of a ratatui `Buffer` to an image (`offscreen::Offscreen`).
-- [~] Widget system: Rust scripts compiled rust-script style, one process per widget, `rashell-widget` SDK (see `docs/design/widgets.md`). Phases 1–2 done: bar slots and popups, the full state/action API, every bar module as a bundled widget, `rashell widget new|build|run|list`. Next: desktop widgets (phase 3), launcher providers (phase 4).
+- [~] Widget system: Rust scripts compiled rust-script style, one process per widget, `rashell-widget` SDK (see `docs/design/widgets.md`). Phases 1–3 done: bar slots, popups and desktop panels, the full state/action API, every bar module as a bundled widget, `rashell widget new|build|run|list`. Next: launcher providers (phase 4).
 - [x] raclettui: native image widget (`widgets::image`, ratatui-image API), drawn texel for texel from an image atlas. See `docs/design/images.md`. Not used by any rashell component yet.
 - [ ] Release raclettui with the above and switch rashell back from the path dependency (until then `nix build` fails).
 - [~] Multi-monitor: a bar and a wallpaper per output, following hotplug, with `[output.<name>]` overrides (`bar`, `wallpaper`) (N D M). Only tested with one monitor so far.
@@ -284,12 +284,12 @@ and `docs/decisions/0001`–`0003`.
 
 ## 14. Desktop widgets
 
-- [ ] Movable widgets on the background layer, with an edit mode (N D M):
-  - [ ] clocks
+- [~] Widgets on the desktop (`[[desktop]]`, any widget, placed by anchor and margin). No edit mode to move them yet (N D M):
+  - [x] clocks
   - [ ] calendar / agenda
   - [ ] weather
   - [ ] media
-  - [ ] sysmon
+  - [x] sysmon
   - [ ] notes / todo
   - [ ] countdown
 - [ ] Shared with the lock screen (passive widgets only) (M).

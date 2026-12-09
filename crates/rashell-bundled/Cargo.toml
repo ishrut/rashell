@@ -65,3 +65,7 @@ path = "../../widgets/notifications.rs"
 [[bin]]
 name = "rashell-widget-power"
 path = "../../widgets/power.rs"
+
+[[bin]]
+name = "rashell-widget-sysmon"
+path = "../../widgets/sysmon.rs"

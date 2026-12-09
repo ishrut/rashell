@@ -123,6 +123,16 @@ impl<W: RashellWidget> Harness<W> {
         self
     }
 
+    /// Renders a desktop surface at many sizes; panics if drawing does.
+    pub fn assert_desktop_any_size(&mut self) -> &mut Self {
+        for max in [(0, 0), (1, 1), (4, 2), (20, 6), (40, 12), (120, 40)] {
+            let id = self.open(SurfaceKind::Desktop { output: None, name: "test".into() }, max);
+            let buf = self.render(id);
+            assert!(buf.area.width <= max.0 && buf.area.height <= max.1, "{:?} is larger than {max:?}", buf.area);
+        }
+        self
+    }
+
     /// Renders a bar surface at every size in [`SIZES`]; panics if drawing does.
     pub fn assert_any_size(&mut self) -> &mut Self {
         for max in SIZES {

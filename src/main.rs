@@ -5,6 +5,7 @@ mod bus;
 mod compositor;
 mod config;
 mod daemon;
+mod desktop;
 mod doctor;
 mod ipc;
 mod launcher;
@@ -28,7 +29,7 @@ usage: rashell [command]
 
 commands:
   start                  the daemon: bars, wallpapers and notifications (default)
-  bar | notifyd          a daemon running only that component
+  bar | notifyd | desktop  a daemon running only that component
   wallpaper              a daemon running only the wallpapers
   wallpaper <name>       select a wallpaper, then as above
   wallpaper list         list the wallpapers
@@ -59,6 +60,7 @@ fn main() {
         "start" => daemon::run(Component::ALL.to_vec()),
         "bar" => daemon::run(vec![Component::Bar]),
         "notifyd" => daemon::run(vec![Component::Notifyd]),
+        "desktop" => daemon::run(vec![Component::Desktop]),
         "wallpaper" => wallpaper_command(&args[1..]),
         "launcher" => match ipc::forward(&["launcher", "toggle"]) {
             Some(result) => result.map(drop),

@@ -83,6 +83,7 @@ command table is `Daemon::handle` plus `COMMANDS` in `src/daemon.rs`.
 | `compositor/niri.rs` | The niri backend (IPC socket, event stream) |
 | `ui.rs` | Window helpers: `open` (raclettui `WgpuWindow` + ratatui `Terminal`), `builder`, cached `cell_metrics`, `Pointer::wait`, which turns crossterm-style events into `Input`s and is the frame pacing, `Hitboxes`, text helpers |
 | `bar.rs` | The bar of one output: widget slots laid out left/center/right |
+| `desktop.rs` | `desktop@<output>`: the `[[desktop]]` panels of an output, layer surfaces hosting widget `Desktop` surfaces |
 | `popup/` | The popup window of a widget's popup surface: placement under its slot (or centered for key bindings), border and title, Esc, autoclose, key and pointer input |
 | `widgets/` | The widget host: `mod.rs` finds widgets by name (config `script`, `~/.config/rashell/widgets`, bundled), `script.rs` compiles scripts rust-script style into `~/.cache/rashell`, `host.rs` runs and supervises the processes (socket pair on fd 3, writer/reader threads, restart backoff, hot reload, live params), `state.rs` maps the API's topics and actions onto the services, `preview.rs` is `rashell widget run` |
 | `crates/rashell-widget` | The widget SDK: `RashellWidget`, `Ctx`, `Ui`, the API types (`api/`), the wire protocol (`proto.rs`, postcard frames) and cell diffs (`cells.rs`). The only crate scripts depend on |

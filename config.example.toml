@@ -46,6 +46,18 @@ title_width = 40                   # cells of the focused window's title
 # color = "cyan"
 # max_width = 30
 
+# Widgets on the desktop, below the windows. Any widget works; sysmon and
+# clock draw something sensible there.
+# [[desktop]]
+# widget = "sysmon"
+# output = "DP-1"                  # every output when unset
+# anchor = "bottom-right"          # top-left, top, top-right, left, center, right, bottom-left, bottom, bottom-right
+# margin = [32, 32]                # pixels from the anchored edges, [x, y]
+# size = [44, 12]                  # cells
+# layer = "bottom"                 # or "background"
+# bg_alpha = 0.6
+# font_size = 14.0
+
 [notifications]
 timeout_ms = 6000
 max_visible = 4

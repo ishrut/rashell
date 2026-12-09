@@ -251,6 +251,20 @@ Changed params reach a running widget without restarting it. A changed
 script is rebuilt and restarted. Widgets run as you, with no sandbox: only
 use scripts you trust.
 
+### Desktop widgets
+
+Any widget can also sit on the desktop, below the windows:
+
+```toml
+[[desktop]]
+widget = "sysmon"          # CPU, memory, temperature, GPU and network graphs
+anchor = "bottom-right"
+size = [44, 12]            # cells
+```
+
+See `config.example.toml` for every key. `rashell desktop` runs only the
+desktop widgets.
+
 ### Wallpapers
 
 Animations pause while the compositor hides the wallpaper (covered by

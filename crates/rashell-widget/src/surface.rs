@@ -18,6 +18,10 @@ pub enum SurfaceKind {
     /// under the surface `parent` when it was opened from one. Its size is
     /// fixed when it opens (`max`), it gets keyboard input.
     Popup { parent: Option<SurfaceId>, output: Option<String> },
+    /// A panel on the desktop, below the windows (`[[desktop]]` in the
+    /// shell's configuration). `name` tells several panels of the same
+    /// widget apart. Its size is fixed by the configuration (`max`).
+    Desktop { output: Option<String>, name: String },
 }
 
 /// A popup to open, see [`Ctx::open_popup`](crate::Ctx::open_popup).
@@ -55,7 +59,7 @@ impl SurfaceInfo {
     /// The output of the surface, if it is on a known one.
     pub fn output(&self) -> Option<&str> {
         match &self.kind {
-            SurfaceKind::Bar { output } | SurfaceKind::Popup { output, .. } => output.as_deref(),
+            SurfaceKind::Bar { output } | SurfaceKind::Popup { output, .. } | SurfaceKind::Desktop { output, .. } => output.as_deref(),
         }
     }
 
@@ -65,5 +69,9 @@ impl SurfaceInfo {
 
     pub fn is_popup(&self) -> bool {
         matches!(self.kind, SurfaceKind::Popup { .. })
+    }
+
+    pub fn is_desktop(&self) -> bool {
+        matches!(self.kind, SurfaceKind::Desktop { .. })
     }
 }
