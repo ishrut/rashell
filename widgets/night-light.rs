@@ -17,8 +17,8 @@
 //! temperature = 4000   # kelvin
 //! from = ""            # e.g. "20:00"
 //! to = ""              # e.g. "07:00"
-//! schedule = "time"    # or "sun": from sunset to sunrise at latitude, longitude
-//! latitude = 0.0
+//! schedule = "time"    # or "sun": from sunset to sunrise
+//! latitude = 0.0       # where; the shell's `[location]` when unset
 //! longitude = 0.0
 //! ```
 
@@ -89,7 +89,12 @@ impl NightLight {
 
     fn schedule(&mut self, ctx: &mut Ctx<Self>) {
         let want = if self.params.schedule == "sun" {
-            sun_night(&self.params, chrono::Utc::now())
+            let mut params = self.params.clone();
+            if params.latitude == 0.0 && params.longitude == 0.0 {
+                let Some(place) = ctx.state::<Shell>().and_then(|s| s.location.clone()) else { return };
+                (params.latitude, params.longitude) = (place.latitude, place.longitude);
+            }
+            sun_night(&params, chrono::Utc::now())
         } else {
             let (Some(from), Some(to)) = (minutes(&self.params.from), minutes(&self.params.to)) else { return };
             in_period(now_minutes(), from, to)
@@ -122,7 +127,12 @@ impl RashellWidget for NightLight {
 
     fn update(&mut self, ctx: &mut Ctx<Self>, event: Event<()>) -> Redraw {
         match event {
-            Event::State(_) | Event::Theme => Redraw::Yes,
+            Event::State(_) => {
+                // the place may just have arrived
+                self.schedule(ctx);
+                Redraw::Yes
+            }
+            Event::Theme => Redraw::Yes,
             Event::Timer(_) => {
                 self.schedule(ctx);
                 Redraw::No

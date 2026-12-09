@@ -317,7 +317,7 @@ and `docs/decisions/0001`–`0003`.
 ## 17. Services to implement or replace
 
 - [x] Weather (open-meteo, no API key): the `weather` widget.
-- [ ] Location (manual, or geoclue).
+- [x] Location (manual, or geoclue): manual `[location]`, shared by weather, the sun schedule and night light. No geoclue, by choice.
 - [ ] Calendar events (ics / CalDAV / khal).
 - [x] UPower, power profiles and NetworkManager follow their D-Bus signals instead of polling.
 - [x] Brightness: backlight through logind (followed through uevents), DDC/CI through `ddcutil` (cached, on its own thread) or `ddcutil-service`.

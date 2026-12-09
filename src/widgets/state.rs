@@ -95,7 +95,7 @@ impl Topics {
             && *cached == key
         {
             let status = self.services.shared.lock();
-            return api::Shell { caffeine: status.caffeine, caffeine_until: status.caffeine_until, night_light: status.night_light, dark: status.dark, ..value.clone() };
+            return api::Shell { caffeine: status.caffeine, caffeine_until: status.caffeine_until, night_light: status.night_light, dark: status.dark, location: crate::location::current(), ..value.clone() };
         }
         let value = api::Shell {
             version: env!("CARGO_PKG_VERSION").into(),
@@ -107,7 +107,7 @@ impl Topics {
         };
         *cache = Some((key, value.clone()));
         let status = self.services.shared.lock();
-        api::Shell { caffeine: status.caffeine, caffeine_until: status.caffeine_until, night_light: status.night_light, dark: status.dark, ..value }
+        api::Shell { caffeine: status.caffeine, caffeine_until: status.caffeine_until, night_light: status.night_light, dark: status.dark, location: crate::location::current(), ..value }
     }
 }
 

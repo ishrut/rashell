@@ -66,18 +66,25 @@ fn encode(text: &str) -> String {
         .collect()
 }
 
+/// The coordinates and proper name of a place, with open-meteo's
+/// geocoding (blocking).
+pub fn geocode(city: &str) -> Result<(f64, f64, String), String> {
+    if city.trim().is_empty() {
+        return Err("no place set: `[location]` in the configuration".into());
+    }
+    let found = curl(&format!("https://geocoding-api.open-meteo.com/v1/search?count=1&name={}", encode(city)))?;
+    let first = &found["results"][0];
+    let (Some(lat), Some(lon)) = (first["latitude"].as_f64(), first["longitude"].as_f64()) else {
+        return Err(format!("no place named {city}"));
+    };
+    Ok((lat, lon, first["name"].as_str().unwrap_or(city).to_string()))
+}
+
 /// Fetches the weather (blocking: call it from a thread).
 pub fn fetch(location: &Location) -> Result<Report, String> {
     let (lat, lon, place) = match location.coordinates {
         Some((lat, lon)) => (lat, lon, location.city.clone()),
-        None => {
-            let found = curl(&format!("https://geocoding-api.open-meteo.com/v1/search?count=1&name={}", encode(&location.city)))?;
-            let first = &found["results"][0];
-            let (Some(lat), Some(lon)) = (first["latitude"].as_f64(), first["longitude"].as_f64()) else {
-                return Err(format!("no place named {}", location.city));
-            };
-            (lat, lon, first["name"].as_str().unwrap_or(&location.city).to_string())
-        }
+        None => geocode(&location.city)?,
     };
     let unit = if location.fahrenheit { "&temperature_unit=fahrenheit" } else { "" };
     let data = curl(&format!(

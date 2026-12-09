@@ -21,7 +21,7 @@
 //! width = 62
 //! height = 30
 //! tabs = ["home", "media", "audio", "system", "network", "bluetooth", "weather", "calendar", "notifications", "power"]
-//! city = "Paris"          # weather, as in the weather widget
+//! city = ""              # weather: empty for the shell's `[location]`
 //! latitude = 0.0
 //! longitude = 0.0
 //! units = "celsius"
@@ -71,7 +71,7 @@ impl Default for Params {
             width: 62,
             height: 30,
             tabs: TABS.iter().map(|t| t.name().to_string()).collect(),
-            city: "Paris".into(),
+            city: String::new(),
             latitude: 0.0,
             longitude: 0.0,
             units: "celsius".into(),
@@ -490,8 +490,19 @@ impl ControlCenter {
         let stale = |t: Option<Instant>, secs| t.is_none_or(|t: Instant| t.elapsed() > Duration::from_secs(secs));
         if stale(self.weather_at, 900) {
             self.weather_at = Some(Instant::now());
-            let coordinates = (self.params.latitude != 0.0 || self.params.longitude != 0.0).then_some((self.params.latitude, self.params.longitude));
-            let location = Location { city: self.params.city.clone(), coordinates, fahrenheit: self.params.units == "fahrenheit" };
+            let fahrenheit = self.params.units == "fahrenheit";
+            let own = (self.params.latitude != 0.0 || self.params.longitude != 0.0).then_some((self.params.latitude, self.params.longitude));
+            let shared = ctx.state::<Shell>().and_then(|s| s.location.clone());
+            let location = match (own, self.params.city.trim().is_empty(), shared) {
+                (Some(coordinates), _, _) => Location { city: self.params.city.clone(), coordinates: Some(coordinates), fahrenheit },
+                (None, false, _) => Location { city: self.params.city.clone(), coordinates: None, fahrenheit },
+                (None, true, Some(p)) => Location { city: p.name, coordinates: Some((p.latitude, p.longitude)), fahrenheit },
+                (None, true, None) => {
+                    self.weather = Some(Err("set `[location]` (or the widget's `city`)".into()));
+                    self.weather_at = None;
+                    return;
+                }
+            };
             let sender = ctx.sender();
             std::thread::spawn(move || sender.send(Message::Weather(rashell_widget::weather::fetch(&location))));
         }

@@ -8,6 +8,11 @@ icons = "unicode"                  # "ascii", "unicode" or "nerd" (needs a Nerd 
 screen_corners = 0                 # rounded screen corners, radius in pixels (bar color)
 # look = "pills"                   # a preset beneath these settings: `rashell look list`, or a file
 
+[location]                         # where you are: weather, the sun schedule, night light
+city = ""                          # looked up once (open-meteo's geocoding), e.g. "Lyon"
+latitude = 0.0                     # or exact coordinates, which win
+longitude = 0.0
+
 [theme]
 palette = "gruvbox"                # `rashell theme list`, a family like "catppuccin", or "wallpaper"
 # mode = "dark"                    # "dark", "light" or "auto"; the palette's own when unset

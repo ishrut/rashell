@@ -8,7 +8,7 @@
 //! api = 1
 //! surfaces = ["bar", "popup", "desktop"]
 //! [params]
-//! city = "Paris"           # looked up with open-meteo's geocoding
+//! city = ""               # empty: the shell's `[location]`; else looked up
 //! latitude = 0.0           # or exact coordinates (both non-zero)
 //! longitude = 0.0
 //! units = "celsius"        # or "fahrenheit"
@@ -17,6 +17,8 @@
 
 use std::time::Duration;
 
+use rashell_widget::api::Shell;
+use rashell_widget::api::shell::Place;
 use rashell_widget::prelude::*;
 use rashell_widget::weather::{Location, Report, describe};
 
@@ -31,29 +33,42 @@ struct Params {
 }
 
 impl Params {
-    fn location(&self) -> Location {
-        let coordinates = (self.latitude != 0.0 || self.longitude != 0.0).then_some((self.latitude, self.longitude));
-        Location { city: self.city.clone(), coordinates, fahrenheit: self.units == "fahrenheit" }
+    /// Its own place, else the shell's `[location]`.
+    fn location(&self, shared: Option<&Place>) -> Option<Location> {
+        let fahrenheit = self.units == "fahrenheit";
+        if self.latitude != 0.0 || self.longitude != 0.0 {
+            return Some(Location { city: self.city.clone(), coordinates: Some((self.latitude, self.longitude)), fahrenheit });
+        }
+        if !self.city.trim().is_empty() {
+            return Some(Location { city: self.city.clone(), coordinates: None, fahrenheit });
+        }
+        shared.map(|p| Location { city: p.name.clone(), coordinates: Some((p.latitude, p.longitude)), fahrenheit })
     }
 }
 
 impl Default for Params {
     fn default() -> Self {
-        Self { city: "Paris".into(), latitude: 0.0, longitude: 0.0, units: "celsius".into(), interval: 900 }
+        Self { city: String::new(), latitude: 0.0, longitude: 0.0, units: "celsius".into(), interval: 900 }
     }
 }
 
 struct Weather {
     params: Params,
+    /// The shell's place last used.
+    place: Option<Place>,
     report: Option<Report>,
     error: Option<String>,
 }
 
 impl Weather {
     fn refresh(&self, ctx: &Ctx<Self>) {
-        let (sender, params) = (ctx.sender(), self.params.clone());
+        let sender = ctx.sender();
+        let Some(location) = self.params.location(self.place.as_ref()) else {
+            sender.send(Err("set `[location]` (or the widget's `city`)".into()));
+            return;
+        };
         std::thread::spawn(move || {
-            sender.send(rashell_widget::weather::fetch(&params.location()));
+            sender.send(rashell_widget::weather::fetch(&location));
         });
     }
 
@@ -108,7 +123,8 @@ impl RashellWidget for Weather {
     fn new(ctx: &mut Ctx<Self>) -> Self {
         let params: Params = ctx.params().unwrap_or_default();
         ctx.every(Duration::from_secs(params.interval.max(60)));
-        let weather = Weather { params, report: None, error: None };
+        ctx.subscribe::<Shell>();
+        let weather = Weather { params, place: None, report: None, error: None };
         weather.refresh(ctx);
         weather
     }
@@ -133,6 +149,15 @@ impl RashellWidget for Weather {
             Event::Params => {
                 self.params = ctx.params().unwrap_or_default();
                 self.refresh(ctx);
+                Redraw::No
+            }
+            Event::State(_) => {
+                // the shell's place arrived or moved
+                let place = ctx.state::<Shell>().and_then(|s| s.location.clone());
+                if place != self.place {
+                    self.place = place;
+                    self.refresh(ctx);
+                }
                 Redraw::No
             }
             Event::Theme => Redraw::Yes,
@@ -172,6 +197,17 @@ mod tests {
 
     const ANSWER: &str = r#"{"current":{"temperature_2m":14.3,"weather_code":2,"wind_speed_10m":11.0},
         "daily":{"time":["2026-12-09","2026-12-10"],"weather_code":[2,61],"temperature_2m_max":[15.1,12.0],"temperature_2m_min":[6.0,5.5]}}"#;
+
+    #[test]
+    fn picks_a_place() {
+        let shared = Place { name: "Lyon".into(), latitude: 45.76, longitude: 4.83 };
+        let none = Params::default();
+        assert_eq!(none.location(None), None);
+        assert_eq!(none.location(Some(&shared)).unwrap().coordinates, Some((45.76, 4.83)));
+        let own = Params { city: "Oslo".into(), ..Params::default() };
+        let picked = own.location(Some(&shared)).unwrap();
+        assert_eq!((picked.city.as_str(), picked.coordinates), ("Oslo", None));
+    }
 
     #[test]
     fn draws_at_any_size() {

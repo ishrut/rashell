@@ -13,6 +13,7 @@ mod doctor;
 mod ipc;
 mod launcher;
 mod lock;
+mod location;
 mod log;
 mod notifyd;
 mod osd;

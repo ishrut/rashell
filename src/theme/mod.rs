@@ -73,7 +73,12 @@ pub fn scheduled_dark(settings: &ThemeSettings, now: chrono::DateTime<Local>) ->
             Schedule::Sun => {
                 let utc = now.with_timezone(&chrono::Utc);
                 let minute = f64::from(utc.hour() * 60 + utc.minute());
-                !sun::is_day(utc.ordinal(), minute, settings.latitude, settings.longitude)
+                // the theme's own coordinates, else `[location]`
+                let (lat, lon) = match (settings.latitude, settings.longitude) {
+                    (0.0, 0.0) => crate::location::current().map_or((0.0, 0.0), |p| (p.latitude, p.longitude)),
+                    own => own,
+                };
+                !sun::is_day(utc.ordinal(), minute, lat, lon)
             }
         },
     }

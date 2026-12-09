@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 /// State of the shell.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Shell {
     /// Version of rashell.
     pub version: String,
@@ -22,6 +22,16 @@ pub struct Shell {
     pub night_light: Option<u32>,
     /// Applications are asked to use dark themes.
     pub dark: bool,
+    /// Where the user is (`[location]`), for weather and the sun.
+    pub location: Option<Place>,
+}
+
+/// A place: its name and coordinates.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Place {
+    pub name: String,
+    pub latitude: f64,
+    pub longitude: f64,
 }
 
 /// Ends or pauses the session.

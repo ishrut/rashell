@@ -436,6 +436,14 @@ extra static wallpapers, and so do pictures there (PNG, JPEG, SVG).
 `rashell wallpaper set ~/Pictures/beach.jpg` shows any picture, cropped to
 fill the screen.
 
+### Location
+
+`[location]` says where you are, once, for the weather widget, the
+control center's forecast, the theme's sun schedule and night light (each
+can still be given its own place). A `city` is looked up once with
+open-meteo's geocoding and remembered; `latitude` and `longitude` need no
+lookup. There is no automatic location.
+
 ### Theme
 
 `[theme] palette` picks one of the built-in palettes (`rashell theme list`:

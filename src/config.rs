@@ -34,6 +34,7 @@ pub struct Config {
     pub osd: OsdConfig,
     pub idle: IdleConfig,
     pub display: DisplayConfig,
+    pub location: LocationConfig,
     pub battery: BatteryConfig,
     pub launcher: LauncherConfig,
     pub wallpaper: WallpaperConfig,
@@ -73,6 +74,7 @@ impl Default for Config {
             osd: OsdConfig::default(),
             idle: IdleConfig::default(),
             display: DisplayConfig::default(),
+            location: LocationConfig::default(),
             battery: BatteryConfig::default(),
             launcher: LauncherConfig::default(),
             wallpaper: WallpaperConfig::default(),
@@ -268,6 +270,16 @@ impl Default for NotificationConfig {
             rules: Vec::new(),
         }
     }
+}
+
+/// `[location]`: where you are, for the weather and the sun. A city is
+/// looked up once; coordinates win when both are set.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct LocationConfig {
+    pub city: String,
+    pub latitude: f64,
+    pub longitude: f64,
 }
 
 /// `[display]`: output profiles.
