@@ -1,0 +1,134 @@
+#!/usr/bin/env -S rashell widget run
+//! The focused window of the bar's monitor: its application icon and title.
+//!
+//! ```rashell
+//! name = "window"
+//! api = 1
+//! surfaces = ["bar"]
+//! [params]
+//! max_chars = 50
+//! icon = true
+//! ```
+
+use rashell_widget::api::Compositor;
+use rashell_widget::desktop::icon_for_app_id;
+use rashell_widget::prelude::*;
+use rashell_widget::ui::ellipsize;
+
+#[derive(Deserialize)]
+#[serde(default)]
+struct Params {
+    max_chars: usize,
+    icon: bool,
+}
+
+impl Default for Params {
+    fn default() -> Self {
+        Self { max_chars: 50, icon: true }
+    }
+}
+
+struct Window {
+    params: Params,
+}
+
+impl Window {
+    /// The focused window on the surface's output: (app id, title).
+    fn focused(ctx: &Ctx<Self>, surface: &SurfaceInfo) -> Option<(String, String)> {
+        let state = ctx.state::<Compositor>()?;
+        let window = state.workspace_windows(surface.output()).into_iter().find(|w| w.is_focused)?;
+        Some((window.app_id.clone().unwrap_or_default(), window.title.clone().unwrap_or_default()))
+    }
+
+    fn icon(&self, ctx: &mut Ctx<Self>, app_id: &str) -> Option<ImageId> {
+        if !self.params.icon || app_id.is_empty() {
+            return None;
+        }
+        let id = ctx.load_image(ImageSource::Icon(icon_for_app_id(app_id)));
+        Some(id)
+    }
+}
+
+impl RashellWidget for Window {
+    type Message = ();
+
+    fn new(ctx: &mut Ctx<Self>) -> Self {
+        ctx.subscribe::<Compositor>();
+        Window { params: ctx.params().unwrap_or_default() }
+    }
+
+    fn update(&mut self, ctx: &mut Ctx<Self>, event: Event<()>) -> Redraw {
+        match event {
+            Event::State(_) => {
+                // load the icons of what will be drawn
+                let apps: Vec<String> = ctx.surfaces().filter_map(|s| Self::focused(ctx, s)).map(|(app, _)| app).collect();
+                for app in apps {
+                    self.icon(ctx, &app);
+                }
+                Redraw::Yes
+            }
+            Event::Params => {
+                self.params = ctx.params().unwrap_or_default();
+                Redraw::Yes
+            }
+            Event::Theme | Event::ImageLoaded { .. } => Redraw::Yes,
+            _ => Redraw::No,
+        }
+    }
+
+    fn size(&self, ctx: &Ctx<Self>, surface: &SurfaceInfo) -> (u16, u16) {
+        let Some((_, title)) = Self::focused(ctx, surface) else { return (0, 0) };
+        let width = ellipsize(&title, self.params.max_chars).chars().count() as u16 + 2 + if self.params.icon { 3 } else { 0 };
+        (width.min(surface.max.0), 1)
+    }
+
+    fn render(&mut self, ctx: &Ctx<Self>, surface: &SurfaceInfo, buf: &mut Buffer, ui: &mut Ui) {
+        let Some((app, title)) = Self::focused(ctx, surface) else { return };
+        let mut x = 0;
+        if self.params.icon {
+            let icon = ctx.images_for(&app);
+            match icon.filter(|id| ctx.image_ready(*id) == Some(true)) {
+                Some(id) => ui.image(buf, Rect::new(1, 0, 2, 1), id),
+                None => {
+                    let letter = app.rsplit('.').next().and_then(|a| a.chars().next()).unwrap_or('?').to_uppercase().to_string();
+                    buf.set_stringn(1, 0, format!("{letter} "), 2, Style::new().fg(ui.theme().accent));
+                }
+            }
+            x = 3;
+        }
+        let text = format!(" {} ", ellipsize(&title, self.params.max_chars));
+        ui.segment(buf, x, 0, &[ui.text(text)], None);
+    }
+}
+
+fn main() {
+    rashell_widget::run::<Window>();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rashell_widget::api::{StateUpdate, Window as W, Workspace};
+    use rashell_widget::testing::{Harness, text};
+
+    fn state() -> StateUpdate {
+        StateUpdate::Compositor(Compositor {
+            name: "niri".into(),
+            workspaces: vec![Workspace { id: 1, idx: 1, name: None, output: None, is_active: true, is_focused: true, is_urgent: false }],
+            windows: vec![W { id: 1, title: Some("hello world".into()), app_id: Some("foot".into()), workspace_id: Some(1), is_focused: true, is_urgent: false, order: (0, 0) }],
+        })
+    }
+
+    #[test]
+    fn draws_at_any_size() {
+        Harness::<Window>::new("{}").assert_any_size();
+        Harness::<Window>::new("{}").state(state()).assert_any_size();
+    }
+
+    #[test]
+    fn title_with_a_fallback_icon() {
+        let mut h = Harness::<Window>::new("{}");
+        h.state(state());
+        assert_eq!(text(&h.render_bar((40, 1))), [" F  hello world "]);
+    }
+}

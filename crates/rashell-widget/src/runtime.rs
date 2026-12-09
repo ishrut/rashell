@@ -195,6 +195,12 @@ impl<W: RashellWidget> Runtime<W> {
             }
             HostMsg::External(text) => self.update(ctx, Event::External(text), dirty),
             HostMsg::Activate { output } => self.update(ctx, Event::Activate { output }, dirty),
+            HostMsg::ImageLoaded { id, ok } => {
+                ctx.image_loaded(id, ok);
+                // a loaded image usually changes what is drawn
+                dirty.extend(ctx.surfaces.keys().copied());
+                self.update(ctx, Event::ImageLoaded { id, ok }, dirty);
+            }
             HostMsg::Query(query) => {
                 let items = self.widget.query(ctx, &query);
                 ctx.send(&WidgetMsg::Results { query: query.id, items });

@@ -145,6 +145,8 @@ struct WidgetInner {
     restart: bool,
     /// The API version the process answered with, when it was wrong.
     api_mismatch: Option<u32>,
+    /// Decoded images by the widget's id.
+    images: HashMap<u32, Arc<image::DynamicImage>>,
     /// `Activate` waiting for the process to be ready, with its output.
     pending_activate: Option<Option<String>>,
     /// The latest launcher query, waiting for the process to be ready.
@@ -176,7 +178,16 @@ impl Widget {
 /// One surface of a widget: what it shows, and where.
 struct Surface {
     info: Mutex<SurfaceInfo>,
+    /// The cells as the widget sent them.
+    raw: Mutex<Buffer>,
+    /// The cells to show: `raw` with image placeholders pointing at the
+    /// shell's images.
     frame: Mutex<Buffer>,
+    /// Physical size of a cell where the surface is shown, for images.
+    cell_size: Mutex<(u32, u32)>,
+    /// Images sized for this surface: (widget image id, columns, rows) →
+    /// the protocol and its placeholder color.
+    protocols: Mutex<HashMap<(u32, u16, u16), (raclettui::widgets::image::Protocol, ratatui::style::Color)>>,
     /// Where the surface is on screen, for popups opened from it.
     place: Mutex<Option<Place>>,
 }
@@ -213,6 +224,19 @@ impl SurfaceHandle {
             info.clone()
         };
         self.send(HostMsg::SurfaceChanged(info));
+    }
+
+    /// The physical cell size of the window showing the surface, so images
+    /// are scaled to its pixels.
+    pub fn set_cell_size(&self, size: (u32, u32)) {
+        let changed = {
+            let mut current = self.surface.cell_size.lock().unwrap_or_else(|e| e.into_inner());
+            std::mem::replace(&mut *current, size) != size
+        };
+        if changed {
+            self.surface.protocols.lock().unwrap_or_else(|e| e.into_inner()).clear();
+            resolve_images(&self.widget, &self.surface);
+        }
     }
 
     /// Where the surface is on screen, for popups opened from it.
@@ -373,7 +397,10 @@ impl Host {
         let info = SurfaceInfo { id, kind, max };
         let surface = Arc::new(Surface {
             info: Mutex::new(info.clone()),
+            raw: Mutex::new(cells::empty(0, 0)),
             frame: Mutex::new(cells::empty(0, 0)),
+            cell_size: Mutex::new((8, 16)),
+            protocols: Mutex::new(HashMap::new()),
             place: Mutex::new(None),
         });
         // under the map's lock, so an idle widget can't be removed in between
@@ -793,11 +820,14 @@ fn handle(widget: &Arc<Widget>, conn: &Arc<Conn>, bus: &Bus, msg: WidgetMsg) {
         WidgetMsg::Frame { surface, width, height, runs } => {
             let target = widget.lock().surfaces.get(&surface).cloned();
             if let Some(target) = target {
-                let mut frame = target.frame.lock().unwrap_or_else(|e| e.into_inner());
-                if (frame.area.width, frame.area.height) != (width, height) {
-                    *frame = cells::empty(width, height);
+                {
+                    let mut raw = target.raw.lock().unwrap_or_else(|e| e.into_inner());
+                    if (raw.area.width, raw.area.height) != (width, height) {
+                        *raw = cells::empty(width, height);
+                    }
+                    cells::apply(&mut raw, &runs);
                 }
-                cells::apply(&mut frame, &runs);
+                resolve_images(widget, &target);
             }
         }
         WidgetMsg::Request { id, surface: _, action } => {
@@ -825,6 +855,32 @@ fn handle(widget: &Arc<Widget>, conn: &Arc<Conn>, bus: &Bus, msg: WidgetMsg) {
                 let _ = tx.send((widget.name.clone(), query, items));
             }
         }
+        WidgetMsg::LoadImage { id, source } => {
+            let (widget, conn) = (widget.clone(), conn.clone());
+            let theme = crate::images::theme_name(&bus.config().get());
+            std::thread::spawn(move || {
+                let result = crate::images::load(&source, &theme);
+                if let Err(e) = &result {
+                    crate::log::debug!("widget {}: image: {e}", widget.name);
+                }
+                let ok = result.is_ok();
+                let surfaces: Vec<Arc<Surface>> = {
+                    let mut inner = widget.lock();
+                    if let Ok(image) = result {
+                        inner.images.insert(id.0, Arc::new(image));
+                    }
+                    inner.surfaces.values().cloned().collect()
+                };
+                // frames already received may show it now
+                for surface in surfaces {
+                    resolve_images(&widget, &surface);
+                }
+                conn.send(HostMsg::ImageLoaded { id, ok });
+            });
+        }
+        WidgetMsg::DropImage(id) => {
+            widget.lock().images.remove(&id.0);
+        }
         WidgetMsg::ClosePopup(surface) => {
             if let Some(host) = widget.host.upgrade() {
                 host.close_popup(&widget.name, surface);
@@ -841,6 +897,64 @@ fn handle(widget: &Arc<Widget>, conn: &Arc<Conn>, bus: &Bus, msg: WidgetMsg) {
             widget.log_line(&text);
         }
     }
+}
+
+/// Builds what a surface shows from the cells the widget sent: image
+/// placeholders get the id of an image the shell made for exactly the
+/// cells they cover.
+fn resolve_images(widget: &Widget, surface: &Surface) {
+    use rashell_widget::image::{decode_placeholder, placeholder_id};
+    let raw = surface.raw.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    // the cells each image covers: (columns, rows)
+    let mut sizes: HashMap<u32, (u16, u16)> = HashMap::new();
+    for cell in raw.content() {
+        if let (Some((row, col)), Some(id)) = (decode_placeholder(cell.symbol()), placeholder_id(cell.fg)) {
+            let size = sizes.entry(id).or_default();
+            *size = (size.0.max(col as u16 + 1), size.1.max(row as u16 + 1));
+        }
+    }
+    if sizes.is_empty() {
+        *surface.frame.lock().unwrap_or_else(|e| e.into_inner()) = raw;
+        return;
+    }
+    let images = widget.lock().images.clone();
+    let cell = *surface.cell_size.lock().unwrap_or_else(|e| e.into_inner());
+    let mut protocols = surface.protocols.lock().unwrap_or_else(|e| e.into_inner());
+    protocols.retain(|(id, w, h), _| sizes.get(id) == Some(&(*w, *h)));
+    let mut colors: HashMap<u32, ratatui::style::Color> = HashMap::new();
+    for (&id, &(w, h)) in &sizes {
+        if let Some((_, color)) = protocols.get(&(id, w, h)) {
+            colors.insert(id, *color);
+            continue;
+        }
+        let Some(image) = images.get(&id) else { continue };
+        use raclettui::widgets::image::{FontSize, Image, Picker, Resize};
+        use ratatui::widgets::Widget as _;
+        let picker = Picker::from_fontsize(FontSize::from(cell));
+        let Ok(protocol) = picker.new_protocol((**image).clone(), ratatui::layout::Size::new(w, h), Resize::Scale(None)) else { continue };
+        // the shell's placeholder color, read from a rendering of it
+        let mut probe = cells::empty(w, h);
+        Image::new(&protocol).allow_clipping(true).render(probe.area, &mut probe);
+        let color = probe.cell((0, 0)).map(|c| c.fg).unwrap_or_default();
+        colors.insert(id, color);
+        protocols.insert((id, w, h), (protocol, color));
+    }
+    drop(protocols);
+    let mut frame = raw;
+    for cell in frame.content.iter_mut() {
+        if decode_placeholder(cell.symbol()).is_some()
+            && let Some(id) = placeholder_id(cell.fg)
+        {
+            match colors.get(&id) {
+                Some(color) => cell.fg = *color,
+                // not loaded (yet): an empty cell
+                None => {
+                    cell.reset();
+                }
+            }
+        }
+    }
+    *surface.frame.lock().unwrap_or_else(|e| e.into_inner()) = frame;
 }
 
 /// Serves a running widget process until it ends or must be restarted.

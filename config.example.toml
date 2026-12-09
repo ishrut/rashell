@@ -4,6 +4,7 @@
 # font = "/path/to/SomeMono.ttf"   # defaults to the system monospace font
 font_size = 16.0
 icons = "unicode"                  # "ascii", "unicode" or "nerd" (needs a Nerd Font)
+# icon_theme = "Papirus"           # application icons, GTK's theme when unset
 
 [theme]                            # gruvbox dark
 bg = "#1d2021"

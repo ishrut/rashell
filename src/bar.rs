@@ -102,6 +102,10 @@ impl Bar<'_> {
         while !self.instance.life.over() {
             hitboxes.clear();
             let bar_px = term.backend().width();
+            let cell = term.backend().cell_size();
+            for handle in self.groups.iter().flatten() {
+                handle.set_cell_size(cell);
+            }
             term.draw(|f| {
                 let area = f.area();
                 let buf = f.buffer_mut();

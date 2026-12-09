@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::api::{Action, Reply, StateUpdate, TopicKind};
 use crate::cells::CellRun;
+use crate::image::{ImageId, ImageSource};
 use crate::launcher::{Item, Query};
 use crate::surface::{PopupSpec, SurfaceId, SurfaceInfo};
 use crate::theme::Theme;
@@ -131,6 +132,8 @@ pub enum HostMsg {
     Activate { output: Option<String> },
     /// A launcher query, for providers.
     Query(Query),
+    /// An image from [`WidgetMsg::LoadImage`] is ready (`ok`) or failed.
+    ImageLoaded { id: ImageId, ok: bool },
     /// The user chose an item of this provider: run `action` (`"default"`
     /// for Enter or a click).
     Choose { item: String, action: String },
@@ -155,6 +158,10 @@ pub enum WidgetMsg {
     OpenPopup { parent: Option<SurfaceId>, spec: PopupSpec },
     /// Closes a popup surface.
     ClosePopup(SurfaceId),
+    /// Decodes an image for [`Ui::image`](crate::Ui::image).
+    LoadImage { id: ImageId, source: ImageSource },
+    /// The image is no longer needed.
+    DropImage(ImageId),
     /// Results of a launcher query. Several answers to one query replace
     /// each other (a provider can answer quickly, then completely).
     Results { query: u64, items: Vec<Item> },

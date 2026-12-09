@@ -16,6 +16,8 @@ pub struct Config {
     pub font: Option<PathBuf>,
     pub font_size: f32,
     pub icons: IconSet,
+    /// Icon theme for application icons, GTK's when unset.
+    pub icon_theme: Option<String>,
     pub theme: Theme,
     pub bar: BarConfig,
     pub notifications: NotificationConfig,
@@ -47,6 +49,7 @@ impl Default for Config {
             font: None,
             font_size: 16.0,
             icons: IconSet::Unicode,
+            icon_theme: None,
             theme: Theme::default(),
             bar: BarConfig::default(),
             notifications: NotificationConfig::default(),

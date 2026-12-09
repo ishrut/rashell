@@ -33,6 +33,9 @@ serde.workspace = true
 serde_json.workspace = true
 toml = "0.9"
 pipewire = "0.10"
+# decoding icons and pictures for widgets
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+resvg = { version = "0.51", default-features = false }
 zbus = { version = "5", default-features = false, features = ["blocking-api", "async-io"] }
 wayland-client = "0.31"
 wayland-protocols = { version = "0.32", features = ["client", "staging"] }

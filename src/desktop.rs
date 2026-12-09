@@ -101,6 +101,7 @@ pub fn run(instance: &Instance, host: Host) -> Result<(), String> {
     while !instance.life.over() {
         for panel in &mut panels {
             let handle = &panel.handle;
+            handle.set_cell_size(panel.term.backend().cell_size());
             panel
                 .term
                 .draw(|f| {

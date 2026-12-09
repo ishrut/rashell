@@ -75,6 +75,12 @@ impl Ui {
         rect.width
     }
 
+    /// Shows a loaded image (see [`Ctx::load_image`](crate::Ctx::load_image))
+    /// in `rect`, scaled to fit its cells and keeping its aspect ratio.
+    pub fn image(&mut self, buf: &mut Buffer, rect: Rect, id: crate::image::ImageId) {
+        crate::image::draw(buf, rect, id);
+    }
+
     /// Draws a clickable `[label]` button at `(x, y)`, returns its width.
     pub fn button(&mut self, buf: &mut Buffer, x: u16, y: u16, label: &str, id: u64, active: bool) -> u16 {
         let text = format!("[{label}]");

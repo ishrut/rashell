@@ -110,6 +110,7 @@ pub fn show(handle: &SurfaceHandle, spec: &PopupSpec, place: Option<Place>, conf
         if matches!(handle.status(), Status::Failed(_)) {
             return Ok(());
         }
+        handle.set_cell_size(term.backend().cell_size());
         let mut inner = Rect::default();
         term.draw(|f| {
             let area = f.area();

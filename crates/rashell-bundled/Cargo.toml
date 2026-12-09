@@ -81,3 +81,7 @@ path = "../../widgets/calc.rs"
 [[bin]]
 name = "rashell-widget-run"
 path = "../../widgets/run.rs"
+
+[[bin]]
+name = "rashell-widget-window"
+path = "../../widgets/window.rs"

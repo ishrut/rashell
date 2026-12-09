@@ -5,6 +5,7 @@ mod bus;
 mod compositor;
 mod config;
 mod daemon;
+mod images;
 mod desktop;
 mod doctor;
 mod ipc;

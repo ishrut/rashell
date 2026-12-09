@@ -89,6 +89,7 @@ pub fn run(arg: &str) -> Result<(), String> {
     let slot = Rect::new(1, 2, COLUMNS - 2, 1);
 
     loop {
+        handle.set_cell_size(term.backend().cell_size());
         let status = handle.status();
         let last_log = host.log(&name).ok().and_then(|lines| lines.last().cloned()).unwrap_or_default();
         term.draw(|f| {

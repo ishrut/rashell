@@ -81,6 +81,9 @@ pub struct Ctx<W: RashellWidget> {
     pub(crate) pending: std::collections::HashSet<u64>,
     /// Runs without a shell (tests): sent messages are recorded.
     pub(crate) offline: bool,
+    /// Loaded images by source, with whether they are ready.
+    pub(crate) images: HashMap<crate::image::ImageSource, (crate::image::ImageId, Option<bool>)>,
+    next_image: u32,
 }
 
 impl<W: RashellWidget> Ctx<W> {
@@ -110,6 +113,8 @@ impl<W: RashellWidget> Ctx<W> {
             recorded: Vec::new(),
             pending: std::collections::HashSet::new(),
             offline: false,
+            images: HashMap::new(),
+            next_image: 1,
         }
     }
 
@@ -268,6 +273,46 @@ impl<W: RashellWidget> Ctx<W> {
         let surface = self.current_surface;
         self.send(&WidgetMsg::Request { id, surface, action: action.into() });
         RequestId(id)
+    }
+
+    /// Loads an image, once per source: the same source gives the same id.
+    /// [`Event::ImageLoaded`](crate::Event::ImageLoaded) tells when it can be
+    /// shown with [`Ui::image`](crate::Ui::image); until then (and when it
+    /// fails) draw something else, see [`image_ready`](Self::image_ready).
+    pub fn load_image(&mut self, source: crate::image::ImageSource) -> crate::image::ImageId {
+        if let Some((id, _)) = self.images.get(&source) {
+            return *id;
+        }
+        let id = crate::image::ImageId(self.next_image);
+        self.next_image = (self.next_image + 1) % 0xFF_FFFF;
+        self.images.insert(source.clone(), (id, None));
+        self.send(&WidgetMsg::LoadImage { id, source });
+        id
+    }
+
+    /// `Some(true)` once an image can be shown, `Some(false)` if it failed,
+    /// `None` while loading.
+    pub fn image_ready(&self, id: crate::image::ImageId) -> Option<bool> {
+        self.images.values().find(|(i, _)| *i == id).and_then(|(_, ready)| *ready)
+    }
+
+    /// The id of an icon loaded with `ImageSource::Icon` for an app id's
+    /// icon, see [`crate::desktop::icon_for_app_id`].
+    pub fn images_for(&self, app_id: &str) -> Option<crate::image::ImageId> {
+        let source = crate::image::ImageSource::Icon(crate::desktop::icon_for_app_id(app_id));
+        self.images.get(&source).map(|(id, _)| *id)
+    }
+
+    /// Frees an image.
+    pub fn drop_image(&mut self, id: crate::image::ImageId) {
+        self.images.retain(|_, (i, _)| *i != id);
+        self.send(&WidgetMsg::DropImage(id));
+    }
+
+    pub(crate) fn image_loaded(&mut self, id: crate::image::ImageId, ok: bool) {
+        if let Some((_, ready)) = self.images.values_mut().find(|(i, _)| *i == id) {
+            *ready = Some(ok);
+        }
     }
 
     /// Launcher providers: sends (more) results for a query after

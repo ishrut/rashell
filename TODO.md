@@ -84,7 +84,7 @@ and `docs/decisions/0001`–`0003`.
 - [x] volume
 - [x] notifications (+ DND)
 - [x] power
-- [ ] active window title + icon (N)
+- [x] active window title + icon (N): `window`.
 - [ ] taskbar: running and pinned apps, grouped by workspace (N D)
 - [ ] system tray (StatusNotifierItem) (N D)
 - [ ] battery (UPower), plus peripheral batteries (N D)

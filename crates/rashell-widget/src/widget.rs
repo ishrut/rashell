@@ -124,6 +124,8 @@ pub enum Event<M> {
     /// The room of a surface changed.
     SurfaceChanged(SurfaceId),
     SurfaceClosed(SurfaceId),
+    /// An image from [`Ctx::load_image`] can be shown (`ok`), or failed to load.
+    ImageLoaded { id: crate::image::ImageId, ok: bool },
     /// The answer to [`Ctx::request`].
     Reply { request: RequestId, result: Result<Reply, String> },
     /// A timer from [`Ctx::every`] or [`Ctx::after`] fired.
