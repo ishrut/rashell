@@ -1,6 +1,7 @@
 #!/usr/bin/env -S rashell widget run
 //! The date and time. A click opens a calendar: arrows, `hjkl` or the
 //! wheel change the month, `t` or a click on the date goes back to today.
+//! Days with events (`[calendar]`) are marked, and the next ones listed.
 //!
 //! ```cargo
 //! [dependencies]
@@ -17,7 +18,8 @@
 
 use std::time::Duration;
 
-use chrono::{Datelike, Local, NaiveDate};
+use chrono::{Datelike, Local, NaiveDate, TimeZone};
+use rashell_widget::api::Calendar;
 use rashell_widget::prelude::*;
 
 #[derive(Deserialize)]
@@ -67,7 +69,15 @@ impl Clock {
         self.month = index.rem_euclid(12) as u32 + 1;
     }
 
-    fn calendar(&self, buf: &mut Buffer, ui: &mut Ui) {
+    /// Days and times of the events, in local time.
+    fn events(ctx: &Ctx<Self>) -> Vec<(chrono::NaiveDateTime, bool, String)> {
+        ctx.state::<Calendar>()
+            .map(|c| c.events.iter().filter_map(|e| Some((Local.timestamp_opt(e.start, 0).single()?.naive_local(), e.all_day, e.summary.clone()))).collect())
+            .unwrap_or_default()
+    }
+
+    fn calendar(&self, ctx: &Ctx<Self>, buf: &mut Buffer, ui: &mut Ui) {
+        let events = Self::events(ctx);
         let theme = *ui.theme();
         let area = buf.area;
         let Some(first) = NaiveDate::from_ymd_opt(self.year, self.month, 1) else { return };
@@ -94,14 +104,29 @@ impl Clock {
             if y >= area.height || x >= area.width {
                 continue;
             }
-            let style = if NaiveDate::from_ymd_opt(self.year, self.month, day) == Some(today) {
+            let date = NaiveDate::from_ymd_opt(self.year, self.month, day);
+            let busy = events.iter().any(|(start, ..)| Some(start.date()) == date);
+            let style = if date == Some(today) {
                 theme.highlight()
+            } else if busy {
+                Style::new().fg(theme.yellow).add_modifier(Modifier::BOLD)
             } else if col >= 5 {
                 theme.dimmed()
             } else {
                 theme.text()
             };
             buf.set_stringn(x, y, format!("{day:>2}"), (area.width - x) as usize, style);
+        }
+
+        // the next events of the month shown (from today in this month)
+        let from = NaiveDate::from_ymd_opt(self.year, self.month, 1).map(|first| first.max(today)).unwrap_or(today);
+        let list_top = 10u16;
+        let list_end = area.height.saturating_sub(1);
+        let upcoming = events.iter().filter(|(start, ..)| start.date() >= from && start.date().month() == from.month() && start.date().year() == from.year());
+        for (row, (start, all_day, summary)) in upcoming.take(list_end.saturating_sub(list_top) as usize).enumerate() {
+            let when = if *all_day { start.format("%d").to_string() } else { start.format("%d %H:%M").to_string() };
+            let line = Line::from(vec![Span::styled(format!("{when:<9}"), theme.dimmed()), Span::styled(summary.clone(), theme.text())]);
+            buf.set_line(1, list_top + row as u16, &line, area.width.saturating_sub(1));
         }
 
         if area.height > 0 {
@@ -125,6 +150,7 @@ impl RashellWidget for Clock {
     fn new(ctx: &mut Ctx<Self>) -> Self {
         let format = ctx.params::<Params>().map(|p| p.format).unwrap_or_else(|_| default_format());
         ctx.every(Duration::from_secs(1));
+        ctx.subscribe::<Calendar>();
         let mut clock = Clock { format, now: String::new(), year: 0, month: 1 };
         clock.today();
         clock.tick();
@@ -166,7 +192,9 @@ impl RashellWidget for Clock {
             }
             Event::Click { .. } | Event::Activate { .. } => {
                 self.today();
-                ctx.toggle_popup(PopupSpec::new("calendar", (24, 11)));
+                // room for the next events when there are calendars
+                let rows = if ctx.state::<Calendar>().is_some_and(|c| c.configured) { 16 } else { 11 };
+                ctx.toggle_popup(PopupSpec::new("calendar", (26, rows)));
                 Redraw::Yes
             }
             _ => Redraw::No,
@@ -180,9 +208,9 @@ impl RashellWidget for Clock {
         surface.extent(&[Span::raw(format!(" {} ", self.now))])
     }
 
-    fn render(&mut self, _ctx: &Ctx<Self>, surface: &SurfaceInfo, buf: &mut Buffer, ui: &mut Ui) {
+    fn render(&mut self, ctx: &Ctx<Self>, surface: &SurfaceInfo, buf: &mut Buffer, ui: &mut Ui) {
         if surface.is_popup() {
-            self.calendar(buf, ui);
+            self.calendar(ctx, buf, ui);
             return;
         }
         let span = ui.text(format!(" {} ", self.now));
@@ -221,6 +249,21 @@ mod tests {
         let next = text(&h.render(popup))[0].clone();
         assert_ne!(first, next);
         assert!(text(&h.render(popup))[2].contains("Mo Tu We"));
+    }
+
+    #[test]
+    fn shows_events() {
+        use rashell_widget::api::StateUpdate;
+        use rashell_widget::api::calendar::Event;
+        let mut h = Harness::<Clock>::new("{}");
+        let soon = Local::now().date_naive().and_hms_opt(23, 30, 0).unwrap();
+        let start = Local.from_local_datetime(&soon).single().unwrap().timestamp();
+        let event = Event { start, end: None, all_day: false, summary: "Late call".into(), location: String::new(), calendar: "work".into() };
+        h.state(StateUpdate::Calendar(Calendar { configured: true, events: vec![event] }));
+        let popup = h.open(SurfaceKind::Popup { parent: None, output: None }, (26, 16));
+        let shown = text(&h.render(popup)).join("\n");
+        assert!(shown.contains("23:30") && shown.contains("Late call"), "{shown}");
+        h.assert_popup_any_size();
     }
 
     #[test]

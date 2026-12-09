@@ -292,6 +292,8 @@ pub fn run(components: Vec<Component>) -> Result<(), String> {
         services::spawn("idle", move || crate::idle::run(&idle_bus, shared));
         let sleep_bus = bus.clone();
         services::spawn("sleep", move || crate::idle::watch_sleep(&sleep_bus));
+        let (calendar_bus, shared) = (bus.clone(), services.shared.clone());
+        services::spawn("calendar", move || crate::services::calendar::run(&calendar_bus, shared, crate::services::Kick::default()));
         let (battery_bus, shared) = (bus.clone(), services.shared.clone());
         services::spawn("battery", move || crate::idle::watch_battery(&battery_bus, shared));
     }

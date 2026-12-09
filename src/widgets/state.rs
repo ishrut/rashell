@@ -63,6 +63,7 @@ impl Topics {
             TopicKind::Clipboard => StateUpdate::Clipboard(api::Clipboard { history: self.services.shared.lock().clipboard.clone() }),
             TopicKind::Notifications => StateUpdate::Notifications(notifications_state(&self.services.shared.lock().notifications)),
             TopicKind::Tray => StateUpdate::Tray(self.services.shared.lock().tray.clone()),
+            TopicKind::Calendar => StateUpdate::Calendar(self.services.shared.lock().calendar.clone()),
             TopicKind::Spectrum => {
                 let mut status = self.services.shared.lock();
                 status.spectrum_asked = Some(Instant::now());

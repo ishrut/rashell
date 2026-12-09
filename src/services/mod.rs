@@ -7,6 +7,7 @@
 pub mod audio;
 pub mod bluetooth;
 pub mod brightness;
+pub mod calendar;
 pub mod display;
 pub mod clipboard;
 pub mod mpris;
@@ -35,6 +36,7 @@ pub struct Status {
     pub tray: rashell_widget::api::Tray,
     pub power: rashell_widget::api::Power,
     pub brightness: rashell_widget::api::Brightness,
+    pub calendar: rashell_widget::api::Calendar,
     /// Spectrum levels while a visualizer asks, see `spectrum_wanted`.
     pub spectrum: Vec<f32>,
     pub spectrum_asked: Option<Instant>,

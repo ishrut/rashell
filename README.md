@@ -436,6 +436,17 @@ extra static wallpapers, and so do pictures there (PNG, JPEG, SVG).
 `rashell wallpaper set ~/Pictures/beach.jpg` shows any picture, cropped to
 fill the screen.
 
+### Calendar
+
+`[calendar] calendars` lists `.ics` files or folders of them, such as
+what vdirsyncer keeps in sync with Nextcloud, Fastmail or Google, and
+`khal = true` adds khal's events. Repeating events (`BYDAY` rules like
+"the second Tuesday", minus cancelled occurrences) are expanded. The
+clock's calendar marks days with events and lists the next ones; the
+control center has a calendar tab; widgets read the `Calendar` topic.
+rashell only reads calendars; sync and editing stay with vdirsyncer and
+khal.
+
 ### Location
 
 `[location]` says where you are, once, for the weather widget, the

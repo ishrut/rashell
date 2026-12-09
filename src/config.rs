@@ -35,6 +35,7 @@ pub struct Config {
     pub idle: IdleConfig,
     pub display: DisplayConfig,
     pub location: LocationConfig,
+    pub calendar: CalendarConfig,
     pub battery: BatteryConfig,
     pub launcher: LauncherConfig,
     pub wallpaper: WallpaperConfig,
@@ -75,6 +76,7 @@ impl Default for Config {
             idle: IdleConfig::default(),
             display: DisplayConfig::default(),
             location: LocationConfig::default(),
+            calendar: CalendarConfig::default(),
             battery: BatteryConfig::default(),
             launcher: LauncherConfig::default(),
             wallpaper: WallpaperConfig::default(),
@@ -270,6 +272,16 @@ impl Default for NotificationConfig {
             rules: Vec::new(),
         }
     }
+}
+
+/// `[calendar]`: where events come from (read-only).
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct CalendarConfig {
+    /// `.ics` files, or directories of them (vdirsyncer's).
+    pub calendars: Vec<String>,
+    /// Also read `khal list`.
+    pub khal: bool,
 }
 
 /// `[location]`: where you are, for the weather and the sun. A city is

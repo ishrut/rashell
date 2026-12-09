@@ -25,23 +25,20 @@
 //! latitude = 0.0
 //! longitude = 0.0
 //! units = "celsius"
-//! calendars = []          # .ics files or directories of them
-//! khal = false            # also read events with `khal list`
 //! hotspot_ssid = "rashell"
 //! hotspot_password = ""   # 8 characters or more to offer the hotspot
 //! ```
 
 use std::collections::VecDeque;
-use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use chrono::{Datelike, Local, NaiveDate, NaiveDateTime, NaiveTime};
+use chrono::{Datelike, Local, NaiveDate, NaiveDateTime};
 use rashell_widget::api::audio::{Audio, AudioAction, Direction, Target};
 use rashell_widget::api::bluetooth::{Bluetooth, BluetoothAction};
 use rashell_widget::api::media::{Control as MediaControl, Media, MediaAction};
 use rashell_widget::api::network::{Enterprise, HotspotConfig, Network, NetworkAction};
 use rashell_widget::api::notifications::{NotificationAction, Notifications};
-use rashell_widget::api::{Brightness, BrightnessAction, BluetoothScan, NetworkScan, Power, PowerAction, Session, Shell, ShellAction};
+use rashell_widget::api::{Brightness, BrightnessAction, BluetoothScan, Calendar, NetworkScan, Power, PowerAction, Session, Shell, ShellAction};
 use rashell_widget::prelude::*;
 use rashell_widget::ui::ellipsize;
 use rashell_widget::weather::{Location, Report, describe};
@@ -58,8 +55,6 @@ struct Params {
     latitude: f64,
     longitude: f64,
     units: String,
-    calendars: Vec<String>,
-    khal: bool,
     hotspot_ssid: String,
     hotspot_password: String,
 }
@@ -75,8 +70,6 @@ impl Default for Params {
             latitude: 0.0,
             longitude: 0.0,
             units: "celsius".into(),
-            calendars: Vec::new(),
-            khal: false,
             hotspot_ssid: "rashell".into(),
             hotspot_password: String::new(),
         }
@@ -200,143 +193,6 @@ struct CalEvent {
     summary: String,
 }
 
-/// Unfolded `KEY;params:value` lines of an iCalendar file.
-fn ics_lines(text: &str) -> Vec<String> {
-    let mut lines: Vec<String> = Vec::new();
-    for raw in text.lines() {
-        let raw = raw.trim_end_matches('\r');
-        match (raw.strip_prefix(' ').or_else(|| raw.strip_prefix('\t')), lines.last_mut()) {
-            (Some(rest), Some(last)) => last.push_str(rest),
-            _ => lines.push(raw.to_string()),
-        }
-    }
-    lines
-}
-
-/// An iCalendar date or date-time: (start, all day).
-fn ics_date(value: &str) -> Option<(NaiveDateTime, bool)> {
-    let value = value.trim();
-    if value.len() == 8 {
-        let date = NaiveDate::parse_from_str(value, "%Y%m%d").ok()?;
-        return Some((date.and_time(NaiveTime::MIN), true));
-    }
-    let utc = value.ends_with('Z');
-    let time = NaiveDateTime::parse_from_str(value.trim_end_matches('Z'), "%Y%m%dT%H%M%S").ok()?;
-    let time = if utc { chrono::DateTime::<chrono::Utc>::from_naive_utc_and_offset(time, chrono::Utc).with_timezone(&Local).naive_local() } else { time };
-    Some((time, false))
-}
-
-/// An event while it is read: (start and whether all day, summary, RRULE).
-type Draft = (Option<(NaiveDateTime, bool)>, String, String);
-
-/// Events of an iCalendar file between `from` and `to`, yearly, monthly,
-/// weekly and daily repetitions expanded.
-fn parse_ics(text: &str, from: NaiveDate, to: NaiveDate) -> Vec<CalEvent> {
-    let mut events = Vec::new();
-    // the event being read: start, summary, repetition rule
-    let mut current: Option<Draft> = None;
-    for line in ics_lines(text) {
-        let (head, value) = line.split_once(':').unwrap_or((&line, ""));
-        let key = head.split(';').next().unwrap_or(head);
-        match (key, &mut current) {
-            ("BEGIN", _) if value == "VEVENT" => current = Some((None, String::new(), String::new())),
-            ("DTSTART", Some(event)) => event.0 = ics_date(value),
-            ("SUMMARY", Some(event)) => event.1 = value.replace("\\,", ",").replace("\\;", ";").replace("\\n", " "),
-            ("RRULE", Some(event)) => event.2 = value.to_string(),
-            ("END", Some(_)) if value == "VEVENT" => {
-                let Some((Some((start, all_day)), summary, rule)) = current.take() else { continue };
-                for start in occurrences(start, &rule, from, to) {
-                    events.push(CalEvent { start, all_day, summary: summary.clone() });
-                }
-            }
-            _ => {}
-        }
-    }
-    events
-}
-
-/// The starts of an event within `from..=to`.
-fn occurrences(start: NaiveDateTime, rule: &str, from: NaiveDate, to: NaiveDate) -> Vec<NaiveDateTime> {
-    let part = |name: &str| rule.split(';').find_map(|p| p.strip_prefix(name)?.strip_prefix('='));
-    let interval: i64 = part("INTERVAL").and_then(|i| i.parse().ok()).unwrap_or(1).max(1);
-    let until = part("UNTIL").and_then(ics_date).map(|(d, _)| d.date());
-    let count: Option<usize> = part("COUNT").and_then(|c| c.parse().ok());
-    let in_range = |d: NaiveDateTime| d.date() >= from && d.date() <= to;
-    let Some(freq) = part("FREQ") else { return if in_range(start) { vec![start] } else { Vec::new() } };
-    let mut out = Vec::new();
-    for n in 0..2000i64 {
-        if count.is_some_and(|c| n as usize >= c) {
-            break;
-        }
-        let step = n * interval;
-        let next = match freq {
-            "DAILY" => Some(start + chrono::Duration::days(step)),
-            "WEEKLY" => Some(start + chrono::Duration::weeks(step)),
-            "MONTHLY" => start.checked_add_months(chrono::Months::new(step as u32)),
-            "YEARLY" => start.checked_add_months(chrono::Months::new(12 * step as u32)),
-            _ => None,
-        };
-        let Some(next) = next else { break };
-        if next.date() > to || until.is_some_and(|u| next.date() > u) {
-            break;
-        }
-        if in_range(next) {
-            out.push(next);
-        }
-    }
-    out
-}
-
-/// Events from `khal list`, one `date|time|title` per line.
-fn parse_khal(text: &str) -> Vec<CalEvent> {
-    text.lines()
-        .filter_map(|line| {
-            let mut parts = line.splitn(3, '|');
-            let (date, time, title) = (parts.next()?.trim(), parts.next()?.trim(), parts.next()?.trim());
-            let date = ["%Y-%m-%d", "%d.%m.%Y", "%m/%d/%Y", "%d/%m/%Y"].iter().find_map(|f| NaiveDate::parse_from_str(date, f).ok())?;
-            let parsed = ["%H:%M", "%I:%M %p"].iter().find_map(|f| NaiveTime::parse_from_str(time, f).ok());
-            Some(CalEvent { start: date.and_time(parsed.unwrap_or(NaiveTime::MIN)), all_day: parsed.is_none(), summary: title.to_string() })
-        })
-        .collect()
-}
-
-/// Events of the configured calendars in the coming weeks (blocking).
-fn load_events(params: &Params) -> Vec<CalEvent> {
-    let today = Local::now().date_naive();
-    let (from, to) = (today - chrono::Duration::days(40), today + chrono::Duration::days(90));
-    let home = PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
-    let mut files = Vec::new();
-    for entry in &params.calendars {
-        let path = entry.strip_prefix("~/").map_or_else(|| PathBuf::from(entry), |rest| home.join(rest));
-        if path.is_dir() {
-            // vdirsyncer style: a directory of .ics files, one level of calendars below
-            let mut stack = vec![(path, 0)];
-            while let Some((dir, depth)) = stack.pop() {
-                for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
-                    let p = e.path();
-                    if p.is_dir() && depth < 2 {
-                        stack.push((p, depth + 1));
-                    } else if p.extension().is_some_and(|x| x == "ics") {
-                        files.push(p);
-                    }
-                }
-            }
-        } else {
-            files.push(path);
-        }
-    }
-    let mut events: Vec<CalEvent> = files.iter().filter_map(|f| std::fs::read_to_string(f).ok()).flat_map(|t| parse_ics(&t, from, to)).collect();
-    if params.khal {
-        let out = std::process::Command::new("khal").args(["list", "--format", "{start-date}|{start-time}|{title}", "--day-format", "", "today", "60d"]).output();
-        if let Ok(out) = out {
-            events.extend(parse_khal(&String::from_utf8_lossy(&out.stdout)));
-        }
-    }
-    events.sort();
-    events.dedup();
-    events
-}
-
 fn days_in_month(year: i32, month: u32) -> u32 {
     let (ny, nm) = if month == 12 { (year + 1, 1) } else { (year, month + 1) };
     NaiveDate::from_ymd_opt(ny, nm, 1).and_then(|d| d.pred_opt()).map(|d| d.day()).unwrap_or(30)
@@ -437,7 +293,6 @@ struct Prompt {
 
 enum Message {
     Weather(Result<Report, String>),
-    Events(Vec<CalEvent>),
 }
 
 struct ControlCenter {
@@ -449,8 +304,9 @@ struct ControlCenter {
     bars: Vec<(u64, Rect)>,
     weather: Option<Result<Report, String>>,
     weather_at: Option<Instant>,
+    /// Events of the `Calendar` topic, in local time.
     events: Vec<CalEvent>,
-    events_at: Option<Instant>,
+    calendar_configured: bool,
     month: (i32, u32),
     system: System,
     prompt: Option<Prompt>,
@@ -505,11 +361,6 @@ impl ControlCenter {
             };
             let sender = ctx.sender();
             std::thread::spawn(move || sender.send(Message::Weather(rashell_widget::weather::fetch(&location))));
-        }
-        if stale(self.events_at, 300) && (!self.params.calendars.is_empty() || self.params.khal) {
-            self.events_at = Some(Instant::now());
-            let (params, sender) = (self.params.clone(), ctx.sender());
-            std::thread::spawn(move || sender.send(Message::Events(load_events(&params))));
         }
     }
 
@@ -594,6 +445,17 @@ impl ControlCenter {
             Slider::Mic => ctx.act_or_log(AudioAction::ChangeVolume(Target::DefaultSource, steps as f32 * 0.05)),
             Slider::Brightness => ctx.act_or_log(BrightnessAction::Change(None, (steps * 5).clamp(-100, 100) as i8)),
         }
+    }
+
+    /// The events of the `Calendar` topic, in local time.
+    fn take_events(&mut self, ctx: &Ctx<Self>) {
+        let Some(calendar) = ctx.state::<Calendar>() else { return };
+        self.calendar_configured = calendar.configured;
+        self.events = calendar
+            .events
+            .iter()
+            .filter_map(|e| Some(CalEvent { start: chrono::DateTime::from_timestamp(e.start, 0)?.with_timezone(&Local).naive_local(), all_day: e.all_day, summary: e.summary.clone() }))
+            .collect();
     }
 
     /// The upcoming events, from today.
@@ -1220,7 +1082,7 @@ impl ControlCenter {
         let (ex, mut ey) = if area.width >= 50 { (24u16, 4u16) } else { (1, 12) };
         let list: Vec<&CalEvent> = if in_month.is_empty() { self.upcoming().take(10).collect() } else { in_month };
         if list.is_empty() && ey < area.height {
-            let hint = if self.params.calendars.is_empty() && !self.params.khal { "no calendars: set `calendars` or `khal`" } else { "no events" };
+            let hint = if self.calendar_configured { "no events" } else { "no calendars: set `[calendar]`" };
             buf.set_stringn(ex, ey, hint, area.width.saturating_sub(ex) as usize, theme.dimmed());
         }
         for event in list {
@@ -1325,6 +1187,7 @@ impl RashellWidget for ControlCenter {
         ctx.subscribe::<Power>();
         ctx.subscribe::<Brightness>();
         ctx.subscribe::<Shell>();
+        ctx.subscribe::<Calendar>();
         ctx.every(Duration::from_secs(1));
         let mut widget = ControlCenter {
             params: ctx.params().unwrap_or_default(),
@@ -1334,7 +1197,7 @@ impl RashellWidget for ControlCenter {
             weather: None,
             weather_at: None,
             events: Vec::new(),
-            events_at: None,
+            calendar_configured: false,
             month: (2000, 1),
             system: System::default(),
             prompt: None,
@@ -1352,10 +1215,6 @@ impl RashellWidget for ControlCenter {
                 self.weather = Some(report);
                 Redraw::Yes
             }
-            Event::Message(Message::Events(events)) => {
-                self.events = events;
-                Redraw::Yes
-            }
             Event::Timer(_) => {
                 if !self.open(ctx) {
                     return Redraw::No;
@@ -1363,11 +1222,14 @@ impl RashellWidget for ControlCenter {
                 self.system.sample();
                 Redraw::Yes
             }
-            Event::State(_) | Event::Theme => Redraw::Yes,
+            Event::State(_) => {
+                self.take_events(ctx);
+                Redraw::Yes
+            }
+            Event::Theme => Redraw::Yes,
             Event::Params => {
                 self.params = ctx.params().unwrap_or_default();
                 self.weather_at = None;
-                self.events_at = None;
                 Redraw::Yes
             }
             Event::SurfaceOpened(s) if popup(ctx, s) => {
@@ -1507,29 +1369,9 @@ mod tests {
     use rashell_widget::api::StateUpdate;
     use rashell_widget::testing::Harness;
 
-    const ICS: &str = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nDTSTART;VALUE=DATE:20261224\r\nSUMMARY:Christmas\r\n eve\r\nRRULE:FREQ=YEARLY\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nDTSTART:20261210T143000\r\nSUMMARY:Dentist\\, again\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nDTSTART:20261201T090000\r\nRRULE:FREQ=WEEKLY;COUNT=3\r\nSUMMARY:Standup\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
-
-    #[test]
-    fn reads_calendars() {
-        let (from, to) = (NaiveDate::from_ymd_opt(2026, 12, 1).unwrap(), NaiveDate::from_ymd_opt(2027, 12, 31).unwrap());
-        let mut events = parse_ics(ICS, from, to);
-        events.sort();
-        let names: Vec<(String, &str)> = events.iter().map(|e| (e.start.format("%Y-%m-%d %H:%M").to_string(), e.summary.as_str())).collect();
-        assert_eq!(
-            names,
-            [
-                ("2026-12-01 09:00".to_string(), "Standup"),
-                ("2026-12-08 09:00".into(), "Standup"),
-                ("2026-12-10 14:30".into(), "Dentist, again"),
-                ("2026-12-15 09:00".into(), "Standup"),
-                ("2026-12-24 00:00".into(), "Christmaseve"),
-                ("2027-12-24 00:00".into(), "Christmaseve"),
-            ]
-        );
-        assert!(events[4].all_day && !events[2].all_day);
-        let khal = parse_khal("2026-12-11|10:00|Lunch\n12.12.2026||Party\nnot an event\n");
-        assert_eq!(khal.len(), 2);
-        assert!(khal[1].all_day);
+    fn events() -> Vec<CalEvent> {
+        let at = |y, m, d, h| NaiveDate::from_ymd_opt(y, m, d).unwrap().and_hms_opt(h, 0, 0).unwrap();
+        vec![CalEvent { start: at(2026, 12, 10, 14), all_day: false, summary: "Dentist".into() }, CalEvent { start: at(2026, 12, 24, 0), all_day: true, summary: "Christmas".into() }]
     }
 
     #[test]
@@ -1582,7 +1424,7 @@ mod tests {
                 h.state(state);
             }
             h.widget_mut().tab = tab;
-            h.widget_mut().events = parse_ics(ICS, NaiveDate::from_ymd_opt(2026, 1, 1).unwrap(), NaiveDate::from_ymd_opt(2030, 1, 1).unwrap());
+            h.widget_mut().events = events();
             h.widget_mut().weather = Some(Err("offline".into()));
             h.assert_any_size().assert_popup_any_size();
         }

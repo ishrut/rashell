@@ -318,7 +318,7 @@ and `docs/decisions/0001`–`0003`.
 
 - [x] Weather (open-meteo, no API key): the `weather` widget.
 - [x] Location (manual, or geoclue): manual `[location]`, shared by weather, the sun schedule and night light. No geoclue, by choice.
-- [ ] Calendar events (ics / CalDAV / khal).
+- [x] Calendar events (ics / CalDAV / khal): `[calendar]`, the `Calendar` topic; CalDAV through vdirsyncer, by choice.
 - [x] UPower, power profiles and NetworkManager follow their D-Bus signals instead of polling.
 - [x] Brightness: backlight through logind (followed through uevents), DDC/CI through `ddcutil` (cached, on its own thread) or `ddcutil-service`.
 - [x] Idle: ext-idle-notify (`[idle]`).

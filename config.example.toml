@@ -8,6 +8,10 @@ icons = "unicode"                  # "ascii", "unicode" or "nerd" (needs a Nerd 
 screen_corners = 0                 # rounded screen corners, radius in pixels (bar color)
 # look = "pills"                   # a preset beneath these settings: `rashell look list`, or a file
 
+[calendar]                         # events, read-only
+calendars = []                     # .ics files or directories of them (vdirsyncer), e.g. ["~/.calendars"]
+khal = false                       # also read `khal list`
+
 [location]                         # where you are: weather, the sun schedule, night light
 city = ""                          # looked up once (open-meteo's geocoding), e.g. "Lyon"
 latitude = 0.0                     # or exact coordinates, which win
@@ -79,8 +83,6 @@ sidebar = ""                       # "left" or "right": a full-height side panel
 width = 62
 height = 30
 city = "Paris"                     # weather, as in [widgets.weather]
-calendars = []                     # .ics files or directories of them (vdirsyncer)
-khal = false                       # also read events with `khal list`
 hotspot_ssid = "rashell"
 hotspot_password = ""              # 8 characters or more to offer a hotspot
 

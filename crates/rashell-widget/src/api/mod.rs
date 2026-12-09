@@ -11,6 +11,7 @@
 
 pub mod audio;
 pub mod bluetooth;
+pub mod calendar;
 pub mod clipboard;
 pub mod compositor;
 pub mod hardware;
@@ -25,6 +26,7 @@ use serde::{Deserialize, Serialize};
 
 pub use audio::{Audio, AudioAction, Spectrum};
 pub use bluetooth::{Bluetooth, BluetoothAction};
+pub use calendar::Calendar;
 pub use clipboard::{Clipboard, ClipboardAction};
 pub use compositor::{Compositor, CompositorAction, Window, Workspace};
 pub use hardware::{Brightness, BrightnessAction, Keyboard, Power, PowerAction};
@@ -59,6 +61,7 @@ pub enum TopicKind {
     Power,
     Brightness,
     Spectrum,
+    Calendar,
 }
 
 /// A new value of a topic.
@@ -78,6 +81,7 @@ pub enum StateUpdate {
     Power(Power),
     Brightness(Brightness),
     Spectrum(Spectrum),
+    Calendar(Calendar),
 }
 
 impl StateUpdate {
@@ -97,6 +101,7 @@ impl StateUpdate {
             Self::Power(_) => TopicKind::Power,
             Self::Brightness(_) => TopicKind::Brightness,
             Self::Spectrum(_) => TopicKind::Spectrum,
+            Self::Calendar(_) => TopicKind::Calendar,
         }
     }
 }
@@ -135,6 +140,7 @@ topic!(Keyboard, Keyboard);
 topic!(Power, Power);
 topic!(Brightness, Brightness);
 topic!(Spectrum, Spectrum);
+topic!(Calendar, Calendar);
 
 /// Subscribing to this gives the [`Network`] topic with wifi scanning on.
 pub struct NetworkScan;
