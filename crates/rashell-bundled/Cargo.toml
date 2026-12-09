@@ -93,3 +93,7 @@ path = "../../widgets/text.rs"
 [[bin]]
 name = "rashell-widget-spacer"
 path = "../../widgets/spacer.rs"
+
+[[bin]]
+name = "rashell-widget-tray"
+path = "../../widgets/tray.rs"

@@ -179,6 +179,10 @@ The names in `left`, `center` and `right` are widgets (see
 | volume | mixer: output, mic, devices, applications | mute | volume |
 | notifications | notification center, timed do not disturb | do not disturb | |
 | power | lock, monitors off, suspend, log out, reboot, shut down | | |
+| tray | activate an item | its menu | scroll it |
+| window | | | |
+| sysmon | graphs | | |
+| text, spacer | `on_click` | | |
 
 Bars can sit on any edge (`position = "left"` makes a vertical bar), and
 `[[bars]]` adds more of them, each limited to some `outputs`. `style`

@@ -303,6 +303,11 @@ impl<W: RashellWidget> Ctx<W> {
         self.images.get(&source).map(|(id, _)| *id)
     }
 
+    /// The id of an image loaded from `source`, if it was.
+    pub fn images_for_source(&self, source: &crate::image::ImageSource) -> Option<crate::image::ImageId> {
+        self.images.get(source).map(|(id, _)| *id)
+    }
+
     /// Frees an image.
     pub fn drop_image(&mut self, id: crate::image::ImageId) {
         self.images.retain(|_, (i, _)| *i != id);

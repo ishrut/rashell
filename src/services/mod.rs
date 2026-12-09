@@ -10,6 +10,7 @@ pub mod clipboard;
 pub mod mpris;
 pub mod network;
 pub mod notifications;
+pub mod tray;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -26,6 +27,7 @@ pub struct Status {
     pub player: mpris::Players,
     pub clipboard: Vec<String>,
     pub notifications: notifications::Center,
+    pub tray: rashell_widget::api::Tray,
     /// When a widget subscribed to `NetworkScan` last asked: wifi is
     /// scanned while that is recent.
     pub network_scan_wanted: Option<Instant>,
@@ -85,6 +87,7 @@ pub struct Services {
     pub bluetooth: Kick,
     pub player: Kick,
     pub notifications: Kick,
+    pub tray: Kick,
     pub clipboard: clipboard::Clipboard,
 }
 
@@ -97,6 +100,7 @@ impl Services {
             bluetooth: Kick::default(),
             player: Kick::default(),
             notifications: Kick::default(),
+            tray: Kick::default(),
             clipboard: clipboard::Clipboard::start(shared.clone(), history_size.min(50)),
             shared,
         };
@@ -111,6 +115,8 @@ impl Services {
         spawn("mpris", move || mpris::run(shared, kick));
         let (shared, kick) = (services.shared.clone(), services.notifications.clone());
         spawn("notifications", move || notifications::run(shared, kick));
+        let (shared, kick) = (services.shared.clone(), services.tray.clone());
+        spawn("tray", move || tray::run(shared, kick));
         services
     }
 }

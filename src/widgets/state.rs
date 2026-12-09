@@ -6,12 +6,12 @@ use std::time::Instant;
 
 use rashell_widget::api::{
     self, Action, BluetoothAction, ClipboardAction, CompositorAction, MediaAction, NetworkAction, NotificationAction, Reply,
-    Session, ShellAction, StateUpdate, TopicKind,
+    Session, ShellAction, StateUpdate, TopicKind, TrayAction,
 };
 
 use crate::bus::{Bus, Command};
 use crate::compositor;
-use crate::services::{Services, Status, bluetooth, mpris, network, notifications};
+use crate::services::{Services, Status, bluetooth, mpris, network, notifications, tray};
 
 /// Builds the current value of topics.
 pub struct Topics {
@@ -62,6 +62,7 @@ impl Topics {
             TopicKind::Media => StateUpdate::Media(media_state(&self.services.shared.lock().player)),
             TopicKind::Clipboard => StateUpdate::Clipboard(api::Clipboard { history: self.services.shared.lock().clipboard.clone() }),
             TopicKind::Notifications => StateUpdate::Notifications(notifications_state(&self.services.shared.lock().notifications)),
+            TopicKind::Tray => StateUpdate::Tray(self.services.shared.lock().tray.clone()),
         }
     }
 
@@ -324,6 +325,17 @@ pub fn act(ctx: &ActCtx, action: Action) -> Result<Reply, String> {
                 ClipboardAction::Clear => s.shared.lock().clipboard.clear(),
             }
             Ok(Reply::Done)
+        }
+        Action::Tray(action) => {
+            let result = match action {
+                TrayAction::Activate(id) => tray::activate(&id, "Activate").map(|()| Reply::Done),
+                TrayAction::SecondaryActivate(id) => tray::activate(&id, "SecondaryActivate").map(|()| Reply::Done),
+                TrayAction::Scroll(id, delta) => tray::scroll(&id, delta).map(|()| Reply::Done),
+                TrayAction::Menu(id) => tray::menu(&id).map(Reply::Menu),
+                TrayAction::MenuClick(id, entry) => tray::menu_click(&id, entry).map(|()| Reply::Done),
+            };
+            s.tray.kick();
+            result
         }
         Action::Notifications(action) => {
             match action {

@@ -18,6 +18,7 @@ pub mod network;
 pub mod notifications;
 pub mod outputs;
 pub mod shell;
+pub mod tray;
 
 use serde::{Deserialize, Serialize};
 
@@ -30,6 +31,7 @@ pub use network::{Network, NetworkAction};
 pub use notifications::{NotificationAction, Notifications};
 pub use outputs::{Output, Outputs};
 pub use shell::{Session, Shell, ShellAction};
+pub use tray::{Tray, TrayAction};
 
 /// Major version of the API. The shell refuses widgets built for another one.
 pub const API_VERSION: u32 = 1;
@@ -50,6 +52,7 @@ pub enum TopicKind {
     Media,
     Clipboard,
     Notifications,
+    Tray,
 }
 
 /// A new value of a topic.
@@ -64,6 +67,7 @@ pub enum StateUpdate {
     Media(Media),
     Clipboard(Clipboard),
     Notifications(Notifications),
+    Tray(Tray),
 }
 
 impl StateUpdate {
@@ -78,6 +82,7 @@ impl StateUpdate {
             Self::Media(_) => TopicKind::Media,
             Self::Clipboard(_) => TopicKind::Clipboard,
             Self::Notifications(_) => TopicKind::Notifications,
+            Self::Tray(_) => TopicKind::Tray,
         }
     }
 }
@@ -111,6 +116,7 @@ topic!(Bluetooth, Bluetooth);
 topic!(Media, Media);
 topic!(Clipboard, Clipboard);
 topic!(Notifications, Notifications);
+topic!(Tray, Tray);
 
 /// Subscribing to this gives the [`Network`] topic with wifi scanning on.
 pub struct NetworkScan;
@@ -143,6 +149,7 @@ pub enum Action {
     Media(MediaAction),
     Clipboard(ClipboardAction),
     Notifications(NotificationAction),
+    Tray(TrayAction),
 }
 
 macro_rules! action {
@@ -162,6 +169,7 @@ action!(BluetoothAction, Bluetooth);
 action!(MediaAction, Media);
 action!(ClipboardAction, Clipboard);
 action!(NotificationAction, Notifications);
+action!(TrayAction, Tray);
 
 /// The shell's answer to an [`Action`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -169,4 +177,6 @@ pub enum Reply {
     Done,
     /// A message to show, e.g. the result of connecting to a network.
     Message(String),
+    /// A tray item's menu.
+    Menu(Vec<tray::MenuEntry>),
 }

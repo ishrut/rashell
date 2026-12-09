@@ -86,7 +86,7 @@ and `docs/decisions/0001`–`0003`.
 - [x] power
 - [x] active window title + icon (N): `window`.
 - [ ] taskbar: running and pinned apps, grouped by workspace (N D)
-- [ ] system tray (StatusNotifierItem) (N D)
+- [x] system tray (StatusNotifierItem) (N D): `tray`, with dbusmenu menus.
 - [ ] battery (UPower), plus peripheral batteries (N D)
 - [ ] brightness: backlight, DDC/I2C (N D)
 - [ ] keyboard layout (N M)
