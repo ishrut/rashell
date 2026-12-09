@@ -86,8 +86,17 @@ pub fn show(handle: &SurfaceHandle, spec: &PopupSpec, place: Option<Place>, conf
     let (cell_w, cell_h) = ui::cell_metrics(&builder);
     let (cols, rows) = (spec.size.0 + 2, spec.size.1 + 2);
     let (width, height) = (u32::from(cols) * cell_w, u32::from(rows) * cell_h);
-    let builder = builder.set_width(width).set_height(height).set_anchor(edge);
+    let builder = builder.set_width(width);
+    let builder = match spec.side {
+        // a full-height panel at the side, the keyboard on demand
+        Some(side) => {
+            let side = if side == rashell_widget::Side::Left { Anchor::Left } else { Anchor::Right };
+            builder.set_anchor(Anchor::Top).set_anchor(Anchor::Bottom).set_anchor(side).set_margin(4, 4, 4, 4).set_keyboard_interactivity(KeyboardInteractivity::OnDemand)
+        }
+        None => builder.set_height(height).set_anchor(edge),
+    };
     let builder = match &place {
+        _ if spec.side.is_some() => builder,
         // under its slot, kept on screen
         Some(place) if place.x != u32::MAX => {
             let left = place.x.min(place.bar_width.saturating_sub(width + 8)).max(8) as i32;
@@ -122,6 +131,10 @@ pub fn show(handle: &SurfaceHandle, spec: &PopupSpec, place: Option<Place>, conf
                 .style(Style::new().bg(theme.bg).fg(theme.fg));
             inner = block.inner(area);
             block.render(area, buf);
+            // a side panel is as tall as the screen lets it be
+            if spec.side.is_some() {
+                handle.set_max((inner.width, inner.height));
+            }
             handle.frame(|frame| {
                 for y in 0..frame.area.height.min(inner.height) {
                     for x in 0..frame.area.width.min(inner.width) {

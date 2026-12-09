@@ -131,28 +131,28 @@ and `docs/decisions/0001`–`0003`.
 
 ## 3. Control center / dashboard / sidebar
 
-- [ ] Quick-settings panel (N D M). Toggles:
-  - [ ] wifi
-  - [ ] bluetooth
-  - [ ] DND
-  - [ ] night light
-  - [ ] caffeine
-  - [ ] dark mode
-  - [ ] power profile
-- [ ] Sliders: volume, mic, brightness.
-- [ ] Tabs (N D):
-  - [ ] Home: user, date, weather, shortcuts
-  - [ ] Media
-  - [ ] Audio: per-app streams, device selection
-  - [ ] System info + graphs
-  - [ ] Network: wifi list, 802.1X, VPN, hotspot
-  - [ ] Bluetooth: pairing and trust
-  - [ ] Weather forecast
-  - [ ] Calendar with events
-  - [ ] Notifications
-  - [ ] Power and battery health
-- [ ] Screen time / digital wellbeing: per-app usage and limits (N D).
-- [ ] Sidebar variant (M).
+- [x] Quick-settings panel (N D M), the `control` widget. Toggles:
+  - [x] wifi
+  - [x] bluetooth
+  - [x] DND
+  - [x] night light
+  - [x] caffeine
+  - [x] dark mode
+  - [x] power profile
+- [x] Sliders: volume, mic, brightness.
+- [x] Tabs (N D):
+  - [x] Home: user, date, weather, shortcuts
+  - [x] Media
+  - [x] Audio: per-app streams, device selection
+  - [x] System info + graphs
+  - [x] Network: wifi list, 802.1X, VPN, hotspot
+  - [x] Bluetooth: pairing and trust
+  - [x] Weather forecast
+  - [x] Calendar with events
+  - [x] Notifications
+  - [x] Power and battery health
+- [ ] Screen time / digital wellbeing: per-app usage and limits (N D). (Out of scope for now.)
+- [x] Sidebar variant (M): `sidebar = "right"`.
 
 ## 4. Notifications
 

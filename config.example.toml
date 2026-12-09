@@ -29,7 +29,7 @@ bg_alpha = 0.92
 # widgets, see `rashell widget list`: left/center/right, top/center/bottom when vertical
 left = ["launcher", "workspaces", "windows"]
 center = ["clock"]
-right = ["player", "clipboard", "bluetooth", "network", "volume", "notifications", "power"]
+right = ["player", "clipboard", "bluetooth", "network", "volume", "notifications", "control", "power"]
 style = "flat"                     # "flat", "segmented", "pills" (powerline glyphs) or "frame"
 floating = false                   # a gap to the screen edges
 margin = 6                         # the gap, in pixels
@@ -60,6 +60,16 @@ title_width = 40                   # cells of the focused window's title
 terminal = ""                      # for Terminal=true apps: $TERMINAL, then alacritty
 pinned = []                        # app ids first in the launcher, e.g. ["firefox"]
 badges = true                      # flatpak, snap, appimage or nix when unusual
+
+[widgets.control]                  # the control center
+sidebar = ""                       # "left" or "right": a full-height side panel
+width = 62
+height = 30
+city = "Paris"                     # weather, as in [widgets.weather]
+calendars = []                     # .ics files or directories of them (vdirsyncer)
+khal = false                       # also read events with `khal list`
+hotspot_ssid = "rashell"
+hotspot_password = ""              # 8 characters or more to offer a hotspot
 
 [widgets.web]
 engine = "https://duckduckgo.com/?q={}"

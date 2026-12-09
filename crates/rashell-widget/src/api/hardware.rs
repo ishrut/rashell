@@ -47,6 +47,8 @@ pub struct Battery {
     pub time_to_full: Option<u64>,
     /// Powers the machine (not a peripheral).
     pub system: bool,
+    /// Health: what it holds when full, in percent of what it held new.
+    pub capacity: Option<f32>,
 }
 
 /// Batteries and the power profile.

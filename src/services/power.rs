@@ -83,6 +83,7 @@ fn read(conn: &Connection) -> Power {
                 time_to_empty: seconds("TimeToEmpty"),
                 time_to_full: seconds("TimeToFull"),
                 system: get::<bool>(&props, "PowerSupply").unwrap_or(false) && code == 2,
+                capacity: get::<f64>(&props, "Capacity").filter(|c| *c > 0.0).map(|c| c as f32),
             });
         }
     }

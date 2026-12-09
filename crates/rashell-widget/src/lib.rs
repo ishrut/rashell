@@ -64,6 +64,7 @@ pub mod surface;
 pub mod testing;
 pub mod theme;
 pub mod ui;
+pub mod weather;
 mod widget;
 
 pub use ratatui;
@@ -73,7 +74,7 @@ pub use serde_json;
 pub use ctx::{Ctx, MessageSender, RequestId, TimerId};
 pub use proto::{Button, Key, KeyCode, Level};
 pub use runtime::run;
-pub use surface::{PopupSpec, SurfaceId, SurfaceInfo, SurfaceKind};
+pub use surface::{PopupSpec, Side, SurfaceId, SurfaceInfo, SurfaceKind};
 pub use theme::Theme;
 pub use ui::Ui;
 pub use widget::{Event, RashellWidget, Redraw};

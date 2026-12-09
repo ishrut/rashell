@@ -141,7 +141,7 @@ impl Default for BarConfig {
             bg_alpha: 0.92,
             left: strings(&["launcher", "workspaces", "windows"]),
             center: strings(&["clock"]),
-            right: strings(&["player", "clipboard", "bluetooth", "network", "volume", "notifications", "power"]),
+            right: strings(&["player", "clipboard", "bluetooth", "network", "volume", "notifications", "control", "power"]),
             style: BarStyle::Flat,
             floating: false,
             margin: 6,

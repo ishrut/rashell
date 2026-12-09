@@ -180,6 +180,7 @@ The names in `left`, `center` and `right` are widgets (see
 | volume | mixer: output, mic, devices, applications | mute | volume |
 | notifications | notification center, timed do not disturb | do not disturb | |
 | power | lock, monitors off, suspend, log out, reboot, shut down | | |
+| control | the control center: quick settings, sliders and tabs | | |
 | tray | activate an item | its menu | scroll it |
 | battery | batteries (peripherals too) and power profile | | |
 | brightness | a slider per display | | brightness |
@@ -279,6 +280,18 @@ on_click = "foot -e htop"
 Changed params reach a running widget without restarting it. A changed
 script is rebuilt and restarted. Widgets run as you, with no sandbox: only
 use scripts you trust.
+
+### Control center
+
+The `control` widget is a button that opens the control center: quick
+toggles (wifi, bluetooth, silence, night light, keep awake, dark mode,
+power profile), volume, microphone and brightness sliders, and tabs for
+media, audio devices and per-app streams, system graphs, networks (with
+802.1X passwords, VPNs and a hotspot), bluetooth pairing, the weather
+forecast, a calendar with events from `.ics` files or khal,
+notifications, and batteries with their health. `sidebar = "right"`
+makes it a full-height side panel; `rashell popup control` opens it
+from a key binding.
 
 ### Launcher
 

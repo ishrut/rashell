@@ -149,7 +149,7 @@ mod tests {
     use rashell_widget::testing::{Harness, text};
 
     fn state() -> StateUpdate {
-        let b = |name: &str, kind: &str, percent, system| Battery { name: name.into(), kind: kind.into(), percent, state: "discharging".into(), time_to_empty: Some(3900), time_to_full: None, system };
+        let b = |name: &str, kind: &str, percent, system| Battery { name: name.into(), kind: kind.into(), percent, state: "discharging".into(), time_to_empty: Some(3900), time_to_full: None, system, capacity: None };
         StateUpdate::Power(Power { batteries: vec![b("BAT0", "battery", 8.0, true), b("MX Master", "mouse", 70.0, false)], on_battery: true, profile: Some("balanced".into()), profiles: vec!["power-saver".into(), "balanced".into()] })
     }
 

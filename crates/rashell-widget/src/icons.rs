@@ -53,6 +53,11 @@ pub struct Icons {
     pub timer: &'static str,
     pub vpn: &'static str,
     pub picker: &'static str,
+    pub settings: &'static str,
+    pub wifi: &'static str,
+    pub calendar: &'static str,
+    pub chart: &'static str,
+    pub home: &'static str,
 }
 
 const ASCII: Icons = Icons {
@@ -92,6 +97,11 @@ const ASCII: Icons = Icons {
     timer: "T",
     vpn: "VPN",
     picker: "PICK",
+    settings: "=",
+    wifi: "WIFI",
+    calendar: "CAL",
+    chart: "SYS",
+    home: "HOME",
 };
 
 const UNICODE: Icons = Icons {
@@ -131,6 +141,11 @@ const UNICODE: Icons = Icons {
     timer: "◷",
     vpn: "⚿",
     picker: "✎",
+    settings: "≡",
+    wifi: "◠",
+    calendar: "▦",
+    chart: "▁▃▅",
+    home: "⌂",
 };
 
 const NERD: Icons = Icons {
@@ -170,6 +185,11 @@ const NERD: Icons = Icons {
     timer: "\u{f017}",
     vpn: "\u{f023}",
     picker: "\u{f1fb}",
+    settings: "\u{f013}",
+    wifi: "\u{f05a9}",
+    calendar: "\u{f073}",
+    chart: "\u{f080}",
+    home: "\u{f015}",
 };
 
 /// The glyphs of `set`.

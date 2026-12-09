@@ -48,12 +48,28 @@ pub struct PopupSpec {
     /// Close on Esc. When `false` the widget gets Esc and closes the popup
     /// itself, e.g. to cancel a text field first.
     pub esc_closes: bool,
+    /// A full-height panel on this side of the screen instead of a popup
+    /// under the widget; `size.1` is then only a minimum.
+    pub side: Option<Side>,
+}
+
+/// A side of the screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Side {
+    Left,
+    Right,
 }
 
 impl PopupSpec {
     /// A popup of `size` cells closing on Esc and when the pointer leaves.
     pub fn new(title: impl Into<String>, size: (u16, u16)) -> Self {
-        Self { title: title.into(), size, autoclose: true, esc_closes: true }
+        Self { title: title.into(), size, autoclose: true, esc_closes: true, side: None }
+    }
+
+    /// Makes it a full-height side panel of `width` columns.
+    pub fn sidebar(mut self, side: Side) -> Self {
+        self.side = Some(side);
+        self
     }
 }
 

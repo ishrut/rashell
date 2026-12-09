@@ -51,6 +51,11 @@ impl<W: RashellWidget> Harness<W> {
         &self.runtime.widget
     }
 
+    /// The widget, to set up a test.
+    pub fn widget_mut(&mut self) -> &mut W {
+        &mut self.runtime.widget
+    }
+
     pub fn ctx(&mut self) -> &mut Ctx<W> {
         &mut self.ctx
     }

@@ -15,11 +15,10 @@
 //! interval = 900           # seconds between updates
 //! ```
 
-use std::process::Command;
 use std::time::Duration;
 
 use rashell_widget::prelude::*;
-use rashell_widget::serde_json::Value;
+use rashell_widget::weather::{Location, Report, describe};
 
 #[derive(Deserialize, Clone)]
 #[serde(default)]
@@ -31,98 +30,17 @@ struct Params {
     interval: u64,
 }
 
+impl Params {
+    fn location(&self) -> Location {
+        let coordinates = (self.latitude != 0.0 || self.longitude != 0.0).then_some((self.latitude, self.longitude));
+        Location { city: self.city.clone(), coordinates, fahrenheit: self.units == "fahrenheit" }
+    }
+}
+
 impl Default for Params {
     fn default() -> Self {
         Self { city: "Paris".into(), latitude: 0.0, longitude: 0.0, units: "celsius".into(), interval: 900 }
     }
-}
-
-#[derive(Debug, Clone, PartialEq)]
-struct Day {
-    date: String,
-    code: u32,
-    max: f64,
-    min: f64,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-struct Report {
-    place: String,
-    temperature: f64,
-    code: u32,
-    wind: f64,
-    days: Vec<Day>,
-}
-
-/// A glyph and a description for a WMO weather code.
-fn describe(code: u32) -> (&'static str, &'static str) {
-    match code {
-        0 => ("☀", "clear"),
-        1 => ("🌤", "mostly clear"),
-        2 => ("⛅", "partly cloudy"),
-        3 => ("☁", "overcast"),
-        45 | 48 => ("🌫", "fog"),
-        51..=57 => ("🌦", "drizzle"),
-        61..=67 | 80..=82 => ("🌧", "rain"),
-        71..=77 | 85 | 86 => ("❄", "snow"),
-        95..=99 => ("⛈", "thunderstorm"),
-        _ => ("?", "unknown"),
-    }
-}
-
-fn curl(url: &str) -> Result<Value, String> {
-    let out = Command::new("curl").args(["-fsSL", "--max-time", "15", url]).output().map_err(|e| format!("curl: {e}"))?;
-    if !out.status.success() {
-        return Err(format!("curl failed: {}", String::from_utf8_lossy(&out.stderr).trim()));
-    }
-    rashell_widget::serde_json::from_slice(&out.stdout).map_err(|e| e.to_string())
-}
-
-/// Spaces and such in a query parameter.
-fn encode(text: &str) -> String {
-    text.bytes()
-        .map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") })
-        .collect()
-}
-
-fn fetch(params: &Params) -> Result<Report, String> {
-    let (lat, lon, place) = if params.latitude != 0.0 || params.longitude != 0.0 {
-        (params.latitude, params.longitude, params.city.clone())
-    } else {
-        let found = curl(&format!("https://geocoding-api.open-meteo.com/v1/search?count=1&name={}", encode(&params.city)))?;
-        let first = &found["results"][0];
-        let (Some(lat), Some(lon)) = (first["latitude"].as_f64(), first["longitude"].as_f64()) else {
-            return Err(format!("no place named {}", params.city));
-        };
-        (lat, lon, first["name"].as_str().unwrap_or(&params.city).to_string())
-    };
-    let unit = if params.units == "fahrenheit" { "&temperature_unit=fahrenheit" } else { "" };
-    let data = curl(&format!(
-        "https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}&current=temperature_2m,weather_code,wind_speed_10m&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto{unit}"
-    ))?;
-    parse(&data, place)
-}
-
-fn parse(data: &Value, place: String) -> Result<Report, String> {
-    let current = &data["current"];
-    let daily = &data["daily"];
-    let column = |key: &str| daily[key].as_array().cloned().unwrap_or_default();
-    let (dates, codes, maxs, mins) = (column("time"), column("weather_code"), column("temperature_2m_max"), column("temperature_2m_min"));
-    let days = (0..dates.len())
-        .map(|i| Day {
-            date: dates[i].as_str().unwrap_or_default().to_string(),
-            code: codes.get(i).and_then(Value::as_u64).unwrap_or(0) as u32,
-            max: maxs.get(i).and_then(Value::as_f64).unwrap_or(0.0),
-            min: mins.get(i).and_then(Value::as_f64).unwrap_or(0.0),
-        })
-        .collect();
-    Ok(Report {
-        place,
-        temperature: current["temperature_2m"].as_f64().ok_or("no temperature in the answer")?,
-        code: current["weather_code"].as_u64().unwrap_or(0) as u32,
-        wind: current["wind_speed_10m"].as_f64().unwrap_or(0.0),
-        days,
-    })
 }
 
 struct Weather {
@@ -135,7 +53,7 @@ impl Weather {
     fn refresh(&self, ctx: &Ctx<Self>) {
         let (sender, params) = (ctx.sender(), self.params.clone());
         std::thread::spawn(move || {
-            sender.send(fetch(&params));
+            sender.send(rashell_widget::weather::fetch(&params.location()));
         });
     }
 
@@ -256,17 +174,8 @@ mod tests {
         "daily":{"time":["2026-12-09","2026-12-10"],"weather_code":[2,61],"temperature_2m_max":[15.1,12.0],"temperature_2m_min":[6.0,5.5]}}"#;
 
     #[test]
-    fn parses_forecasts() {
-        let report = parse(&rashell_widget::serde_json::from_str(ANSWER).unwrap(), "Paris".into()).unwrap();
-        assert_eq!((report.temperature, report.code, report.days.len()), (14.3, 2, 2));
-        assert_eq!(report.days[1].code, 61);
-        assert!(parse(&rashell_widget::serde_json::from_str("{}").unwrap(), "x".into()).is_err());
-        assert_eq!(encode("New York"), "New%20York");
-    }
-
-    #[test]
     fn draws_at_any_size() {
-        let report = parse(&rashell_widget::serde_json::from_str(ANSWER).unwrap(), "Paris".into()).unwrap();
+        let report = rashell_widget::weather::parse(&rashell_widget::serde_json::from_str(ANSWER).unwrap(), "Paris".into()).unwrap();
         let mut h = Harness::<Weather>::new(r#"{"interval":3600}"#);
         h.assert_any_size().assert_popup_any_size().assert_desktop_any_size();
         h.event(Event::Message(Ok(report)));
