@@ -186,7 +186,7 @@ and `docs/decisions/0001`–`0003`.
   - [ ] audio spectrum
   - [ ] workspace parallax
   - [ ] time of day
-  - [x] weather
+  - [ ] weather
   - [ ] notifications
   - [ ] idle
 - [ ] Interactive scenes that use pointer input on the exposed desktop (R).
@@ -287,7 +287,7 @@ and `docs/decisions/0001`–`0003`.
 - [~] Widgets on the desktop (`[[desktop]]`, any widget, placed by anchor and margin). No edit mode to move them yet (N D M):
   - [x] clocks
   - [ ] calendar / agenda
-  - [ ] weather
+  - [x] weather
   - [ ] media
   - [x] sysmon
   - [ ] notes / todo
