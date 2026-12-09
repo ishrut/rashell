@@ -1,14 +1,18 @@
 #!/usr/bin/env -S rashell widget run
 //! The clipboard history. Click for the list: type to filter, Enter or a
 //! click copies an entry again, Delete or a right click removes it.
+//! In the launcher, `#` searches the history.
 //!
 //! ```rashell
 //! name = "clipboard"
 //! api = 1
 //! surfaces = ["bar", "popup"]
+//! [launcher]
+//! prefix = "#"
 //! ```
 
 use rashell_widget::api::clipboard::{Clipboard, ClipboardAction};
+use rashell_widget::launcher::{Item, Query, fuzzy};
 use rashell_widget::prelude::*;
 use rashell_widget::ui::{ellipsize, scroll_offset};
 
@@ -136,6 +140,32 @@ impl RashellWidget for ClipboardWidget {
         }
         let label = format!(" {} ", ctx.theme().icons().clipboard);
         surface.extent(&[Span::raw(label)])
+    }
+
+    fn query(&mut self, ctx: &mut Ctx<Self>, query: &Query) -> Vec<Item> {
+        let Some(clipboard) = ctx.state::<Clipboard>() else { return Vec::new() };
+        let count = clipboard.history.len() as i32;
+        clipboard
+            .history
+            .iter()
+            .enumerate()
+            .filter_map(|(i, text)| {
+                let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
+                // newest first among equal matches
+                let score = fuzzy(&query.text, &flat)? * 4 + count - i as i32;
+                let lines = text.lines().count();
+                let subtitle = if lines > 1 { format!("{lines} lines") } else { String::new() };
+                Some(Item::new(i.to_string(), ellipsize(&flat, 80)).subtitle(subtitle).icon("📋").score(score).action("remove", "Remove from the history"))
+            })
+            .collect()
+    }
+
+    fn activate(&mut self, ctx: &mut Ctx<Self>, item: &str, action: &str) {
+        let Some(text) = item.parse::<usize>().ok().and_then(|i| ctx.state::<Clipboard>()?.history.get(i).cloned()) else { return };
+        match action {
+            "remove" => ctx.act_or_log(ClipboardAction::Remove(text)),
+            _ => ctx.act_or_log(ClipboardAction::Copy(text)),
+        }
     }
 
     fn render(&mut self, ctx: &Ctx<Self>, surface: &SurfaceInfo, buf: &mut Buffer, ui: &mut Ui) {

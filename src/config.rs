@@ -235,14 +235,37 @@ pub struct LauncherConfig {
     pub width: u32,
     pub height: u32,
     pub bg_alpha: f32,
+    pub layout: LauncherLayout,
+    /// Application icons from the icon theme, instead of letters.
+    pub icons: bool,
     /// Widgets providing results, in order (see `rashell widget list`).
     pub providers: Vec<String>,
 }
 
 impl Default for LauncherConfig {
     fn default() -> Self {
-        Self { width: 640, height: 420, bg_alpha: 0.95, providers: vec!["apps".into(), "calc".into(), "run".into()] }
+        Self {
+            width: 640,
+            height: 420,
+            bg_alpha: 0.95,
+            layout: LauncherLayout::List,
+            icons: true,
+            providers: ["apps", "calc", "power", "windows", "clipboard", "emoji", "files", "web", "wallpapers", "ssh", "run"].map(String::from).to_vec(),
+        }
     }
+}
+
+/// How the launcher shows results.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LauncherLayout {
+    /// One per row, with details.
+    #[default]
+    List,
+    /// Tiles with large icons.
+    Grid,
+    /// A small search box, results as you type.
+    Spotlight,
 }
 
 #[derive(Debug, Clone, Deserialize)]

@@ -104,6 +104,7 @@ rashell wallpaper list        list the wallpapers
 rashell wallpaper set <name>  switch the wallpaper
 rashell wallpaper next|prev   cycle through them
 rashell launcher              open the launcher, or close it when open
+rashell dmenu [-p prompt]     pick a line of stdin, print it (a dmenu/fuzzel stand-in)
 rashell popup <widget>        toggle a widget's popup (clock, player, clipboard,
                               bluetooth, network, volume, notifications, power)
 rashell lock                  lock the session
@@ -286,13 +287,44 @@ The launcher searches what its providers return, in the order of
 
 | Provider | Prefix | What |
 |---|---|---|
-| apps | | applications, ranked by use |
+| apps | | applications, ranked by use; Tab for desktop actions and pinning |
 | calc | `=` (or just type arithmetic) | a calculator, Enter copies the result |
+| power | | session actions: type `reboot`, `lock`, … |
+| windows | `@` | open windows, Enter focuses one |
+| clipboard | `#` | the clipboard history |
+| emoji | `:` | emoji by name or shortcode, Enter copies |
+| files | `/` | files under your home |
+| web | `?` | a web search; `?w rust` uses the `w` engine |
+| wallpapers | `wp ` | switch the wallpaper |
+| ssh | `ssh ` | hosts from `~/.ssh`, in a terminal |
 | run | `>` | a shell command, with the history of commands run |
+
+The input line takes readline keys (Ctrl+A/E/B/F/W/U/K/Y/T, Alt+B/F/D).
+Tab, or a right click, shows what else an item can do. `layout` is
+`list`, `grid` (large icons) or `spotlight` (a small search box).
+`[widgets.<name>] prefix = "…"` changes a provider's prefix.
+
+Your own lists need no script: an instance of the `list` widget runs a
+command and offers its lines.
+
+```toml
+[widgets.projects]
+widget = "list"
+prefix = "p "
+command = "ls ~/code"
+exec = "foot -D ~/code/{}"     # {} is the chosen line
+
+[launcher]
+providers = ["apps", "projects", "calc"]
+```
 
 Providers are widgets too: a script with a `[launcher]` table in its
 `rashell` block that implements `query` and `activate` (see
 `rashell_widget::launcher`).
+
+`rashell dmenu` shows the same window over lines from stdin and prints
+the chosen one (or what was typed), exiting with 1 when dismissed:
+`printf 'a\nb' | rashell dmenu -p pick`.
 
 ### Desktop widgets
 

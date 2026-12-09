@@ -248,7 +248,16 @@ mod tests {
         let path = dir.path().join("test.sock");
         // a stale socket file from a dead daemon
         drop(UnixListener::bind(&path).unwrap());
-        let server = Server::bind_at(path.clone()).unwrap();
+        // a process forked by another test may hold the listener for a moment
+        let server = (0..50)
+            .find_map(|_| match Server::bind_at(path.clone()) {
+                Err(BindError::AlreadyRunning) => {
+                    std::thread::sleep(Duration::from_millis(20));
+                    None
+                }
+                other => Some(other.unwrap()),
+            })
+            .expect("the stale socket stayed alive");
         assert!(matches!(Server::bind_at(path.clone()), Err(BindError::AlreadyRunning)));
         std::thread::spawn(move || {
             server.serve(|args| match args {

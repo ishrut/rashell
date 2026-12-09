@@ -298,8 +298,14 @@ impl Host {
             .filter_map(|name| {
                 let source = self.0.source(name, config)?;
                 let meta: LauncherMeta = Script::load(&source.script).ok()?.meta.launcher?;
-                let global = meta.global.unwrap_or(meta.prefix.is_none());
-                Some(Provider { name: name.clone(), prefix: meta.prefix, global })
+                // `prefix` and `global` in `[widgets.<name>]` override the script's
+                let params = config.widgets.get(name).map(|w| &w.params);
+                let prefix = match params.and_then(|p| p.get("prefix")) {
+                    Some(toml::Value::String(p)) => Some(p.clone()).filter(|p| !p.is_empty()),
+                    _ => meta.prefix,
+                };
+                let global = params.and_then(|p| p.get("global")).and_then(toml::Value::as_bool).or(meta.global).unwrap_or(prefix.is_none());
+                Some(Provider { name: name.clone(), prefix, global })
             })
             .collect()
     }

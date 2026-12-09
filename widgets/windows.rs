@@ -1,16 +1,21 @@
 #!/usr/bin/env -S rashell widget run
 //! The windows of the workspace shown on the bar's monitor: the focused one
 //! with its title, the others by application. Click one to focus it.
+//! In the launcher, `@` searches the windows of every workspace.
 //!
 //! ```rashell
 //! name = "windows"
 //! api = 1
 //! surfaces = ["bar"]
+//! [launcher]
+//! prefix = "@"
 //! [params]
 //! title_width = 40   # cells of the focused window's title
 //! ```
 
 use rashell_widget::api::Compositor;
+use rashell_widget::desktop::icon_for_app_id;
+use rashell_widget::launcher::{Item, Query, fuzzy};
 use rashell_widget::prelude::*;
 use rashell_widget::ui::ellipsize;
 
@@ -26,9 +31,29 @@ fn default_title_width() -> usize {
 
 struct Windows {
     title_width: usize,
+    /// The launcher's query, answered again when the windows change.
+    query: Option<Query>,
 }
 
 impl Windows {
+    fn search(ctx: &Ctx<Self>, text: &str) -> Vec<Item> {
+        let Some(state) = ctx.state::<Compositor>() else { return Vec::new() };
+        state
+            .windows
+            .iter()
+            .filter_map(|w| {
+                let title = w.title.clone().unwrap_or_default();
+                let app = w.app_id.clone().unwrap_or_default();
+                let score = fuzzy(text, &title).map(|s| s * 2).max(fuzzy(text, &app))?;
+                let workspace = w.workspace_id.and_then(|id| state.workspaces.iter().find(|ws| ws.id == id));
+                let place = workspace.map(|ws| format!(" · workspace {}", ws.name.clone().unwrap_or_else(|| ws.idx.to_string()))).unwrap_or_default();
+                // the focused window last: one usually wants another
+                let score = score - if w.is_focused { 1000 } else { 0 };
+                Some(Item::new(w.id.to_string(), if title.is_empty() { app.clone() } else { title }).subtitle(format!("{app}{place}")).icon(icon_for_app_id(&app)).score(score))
+            })
+            .collect()
+    }
+
     fn segments(&self, ctx: &Ctx<Self>, surface: &SurfaceInfo, theme: &Theme) -> Vec<(u64, Vec<Span<'static>>)> {
         let Some(state) = ctx.state::<Compositor>() else { return Vec::new() };
         state
@@ -62,12 +87,19 @@ impl RashellWidget for Windows {
 
     fn new(ctx: &mut Ctx<Self>) -> Self {
         ctx.subscribe::<Compositor>();
-        Windows { title_width: Self::read_params(ctx) }
+        Windows { title_width: Self::read_params(ctx), query: None }
     }
 
     fn update(&mut self, ctx: &mut Ctx<Self>, event: Event<()>) -> Redraw {
         match event {
-            Event::State(_) | Event::Theme => Redraw::Yes,
+            Event::State(_) => {
+                if let Some(query) = &self.query {
+                    let items = Self::search(ctx, &query.text);
+                    ctx.results(query.id, items);
+                }
+                Redraw::Yes
+            }
+            Event::Theme => Redraw::Yes,
             Event::Params => {
                 self.title_width = Self::read_params(ctx);
                 Redraw::Yes
@@ -90,6 +122,18 @@ impl RashellWidget for Windows {
         for (id, spans) in self.segments(ctx, surface, &theme) {
             x += ui.segment(buf, x, 0, &spans, Some(id));
         }
+    }
+
+    fn query(&mut self, ctx: &mut Ctx<Self>, query: &Query) -> Vec<Item> {
+        self.query = Some(query.clone());
+        Self::search(ctx, &query.text)
+    }
+
+    fn activate(&mut self, ctx: &mut Ctx<Self>, item: &str, _action: &str) {
+        if let Ok(id) = item.parse() {
+            ctx.act_or_log(CompositorAction::FocusWindow(id));
+        }
+        self.query = None;
     }
 }
 

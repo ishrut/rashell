@@ -58,6 +58,18 @@ title_width = 40                   # cells of the focused window's title
 
 [widgets.apps]
 terminal = ""                      # for Terminal=true apps: $TERMINAL, then alacritty
+pinned = []                        # app ids first in the launcher, e.g. ["firefox"]
+badges = true                      # flatpak, snap, appimage or nix when unusual
+
+[widgets.web]
+engine = "https://duckduckgo.com/?q={}"
+# engines = { g = "https://www.google.com/search?q={}" }   # `?g query`
+
+# [widgets.projects]               # a launcher list of your own
+# widget = "list"
+# prefix = "p "                    # any provider's prefix can be changed this way
+# command = "ls ~/code"
+# exec = "foot -D ~/code/{}"
 
 # [widgets.uptime]                 # a `command` widget, add "uptime" to the bar
 # widget = "command"
@@ -90,8 +102,10 @@ history_size = 100
 width = 640
 height = 420
 bg_alpha = 0.95
-# widgets answering queries, in order: apps, calc (= or arithmetic), run (>)
-providers = ["apps", "calc", "run"]
+layout = "list"                    # "list", "grid" (large icons) or "spotlight" (small)
+icons = true                       # application icons from the icon theme
+# widgets answering queries, in order; see the README for their prefixes
+providers = ["apps", "calc", "power", "windows", "clipboard", "emoji", "files", "web", "wallpapers", "ssh", "run"]
 
 [wallpaper]
 name = "matrix"                    # see `rashell wallpaper list`

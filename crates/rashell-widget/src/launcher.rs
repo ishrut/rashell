@@ -102,9 +102,29 @@ pub fn fuzzy(query: &str, text: &str) -> Option<i32> {
     Some(score)
 }
 
+/// Quotes `text` for a POSIX shell, e.g. a path for
+/// [`CompositorAction::SpawnShell`](crate::api::CompositorAction::SpawnShell).
+pub fn shell_quote(text: &str) -> String {
+    format!("'{}'", text.replace('\'', "'\\''"))
+}
+
+/// The terminal to run commands in: `configured`, else `$TERMINAL`, else alacritty.
+pub fn terminal(configured: &str) -> String {
+    if !configured.is_empty() {
+        return configured.to_string();
+    }
+    std::env::var("TERMINAL").ok().filter(|t| !t.is_empty()).unwrap_or_else(|| "alacritty".into())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn quoting() {
+        assert_eq!(shell_quote("a b"), "'a b'");
+        assert_eq!(shell_quote("it's"), "'it'\\''s'");
+    }
 
     #[test]
     fn fuzzy_prefers_prefixes_and_runs() {

@@ -13,6 +13,7 @@ rashell-widget = { path = "../rashell-widget" }
 # injected into every widget script too, for #[derive(Deserialize)]
 serde = { version = "1", features = ["derive"] }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+emojis = "0.6"
 
 [[bin]]
 name = "rashell-widget-template"
@@ -161,3 +162,27 @@ path = "../../widgets/taskbar.rs"
 [[bin]]
 name = "rashell-widget-visualizer"
 path = "../../widgets/visualizer.rs"
+
+[[bin]]
+name = "rashell-widget-emoji"
+path = "../../widgets/emoji.rs"
+
+[[bin]]
+name = "rashell-widget-web"
+path = "../../widgets/web.rs"
+
+[[bin]]
+name = "rashell-widget-wallpapers"
+path = "../../widgets/wallpapers.rs"
+
+[[bin]]
+name = "rashell-widget-ssh"
+path = "../../widgets/ssh.rs"
+
+[[bin]]
+name = "rashell-widget-files"
+path = "../../widgets/files.rs"
+
+[[bin]]
+name = "rashell-widget-list"
+path = "../../widgets/list.rs"

@@ -37,6 +37,7 @@ commands:
   wallpaper set <name>   select the wallpaper
   wallpaper next|prev    cycle through the wallpapers
   launcher               open the launcher, or close it if it is open
+  dmenu [-p prompt]      pick one of the lines of stdin, print it
   popup <widget>         toggle a widget's popup: clock, player, clipboard,
                          bluetooth, network, volume, notifications, power, …
   lock                   lock the session
@@ -66,6 +67,10 @@ fn main() {
         "launcher" => match ipc::forward(&["launcher", "toggle"]) {
             Some(result) => result.map(drop),
             None => launcher::standalone(&Config::load()),
+        },
+        "dmenu" => match launcher::dmenu(&Config::load(), &args[1..]) {
+            Ok(code) => std::process::exit(code),
+            Err(e) => Err(e),
         },
         "popup" => match args.get(1) {
             Some(name) => match ipc::forward(&["popup", name]) {

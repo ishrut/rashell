@@ -1,16 +1,20 @@
 #!/usr/bin/env -S rashell widget run
 //! Session actions: lock, monitors off, suspend, log out, reboot, shut
 //! down. Logging out, rebooting and shutting down ask for a second click.
+//! In the launcher, typing one of them offers it.
 //!
 //! ```rashell
 //! name = "power"
 //! api = 1
 //! surfaces = ["bar", "popup"]
+//! [launcher]
+//! global = true
 //! [params]
 //! hibernate = false   # also offer hibernation
 //! ```
 
 use rashell_widget::api::{Session, ShellAction};
+use rashell_widget::launcher::{Item, Query, fuzzy};
 use rashell_widget::prelude::*;
 
 #[derive(Deserialize, Default)]
@@ -138,6 +142,31 @@ impl RashellWidget for Power {
             return surface.max;
         }
         surface.extent(&[Span::raw(format!(" {} ", ctx.theme().icons().power))])
+    }
+
+    fn query(&mut self, _ctx: &mut Ctx<Self>, query: &Query) -> Vec<Item> {
+        // only when asked for: no session actions in the empty list
+        if query.text.chars().count() < 2 {
+            return Vec::new();
+        }
+        self.entries
+            .iter()
+            .enumerate()
+            .filter_map(|(i, entry)| {
+                let label = entry.label();
+                let mut title: Vec<char> = label.chars().collect();
+                title[0] = title[0].to_ascii_uppercase();
+                let score = fuzzy(&query.text, label)?;
+                Some(Item::new(i.to_string(), title.into_iter().collect::<String>()).subtitle("session").icon("⏻").score(score))
+            })
+            .collect()
+    }
+
+    fn activate(&mut self, ctx: &mut Ctx<Self>, item: &str, _action: &str) {
+        // choosing it in the launcher is confirmation enough
+        if let Some(entry) = item.parse::<usize>().ok().and_then(|i| self.entries.get(i)) {
+            ctx.act_or_log(entry.action());
+        }
     }
 
     fn render(&mut self, _ctx: &Ctx<Self>, surface: &SurfaceInfo, buf: &mut Buffer, ui: &mut Ui) {

@@ -110,24 +110,24 @@ and `docs/decisions/0001`–`0003`.
 ## 2. Launcher
 
 - [x] Desktop apps, fuzzy search, usage ranking.
-- [ ] Desktop actions, plus a per-app context menu (N).
-- [ ] Pinned / favorite apps (N).
-- [ ] Grid or list layout, and compact/spotlight variants (N M).
-- [ ] Prefix providers:
+- [x] Desktop actions, plus a per-app context menu (N): Tab or right click.
+- [x] Pinned / favorite apps (N).
+- [x] Grid or list layout, and compact/spotlight variants (N M).
+- [x] Prefix providers:
   - [x] calculator `=` (N D M)
-  - [ ] emoji `:` (N D M)
-  - [ ] windows `@` (N D M)
-  - [ ] clipboard `#` (M)
-  - [ ] files (D)
-  - [ ] web search (D)
+  - [x] emoji `:` (N D M)
+  - [x] windows `@` (N D M)
+  - [x] clipboard `#` (M)
+  - [x] files `/` (D)
+  - [x] web search `?` (D)
   - [x] commands / run `>`
-  - [ ] wallpapers (N)
-  - [ ] session actions (N)
-  - [ ] ssh hosts (N)
-- [ ] `rashell dmenu`: a stdin/stdout picker, a drop-in for dmenu/fuzzel (N D).
-- [ ] User-defined providers in config (N). (Providers written as widget scripts work.)
-- [ ] Package-origin badges (flatpak/nix/appimage) (N).
-- [ ] Readline shortcuts (N).
+  - [x] wallpapers `wp ` (N)
+  - [x] session actions (N): the `power` widget
+  - [x] ssh hosts `ssh ` (N)
+- [x] `rashell dmenu`: a stdin/stdout picker, a drop-in for dmenu/fuzzel (N D).
+- [x] User-defined providers in config (N): the `list` widget, and `prefix`/`global` overrides.
+- [x] Package-origin badges (flatpak/nix/appimage) (N).
+- [x] Readline shortcuts (N).
 
 ## 3. Control center / dashboard / sidebar
 

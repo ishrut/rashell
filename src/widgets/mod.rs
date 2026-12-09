@@ -25,10 +25,10 @@ use serde_json::Value;
 
 use crate::config::{self, Config};
 
-pub use host::{Host, Provider, Status, SurfaceHandle};
+pub use host::{Host, Provider, Results, Status, SurfaceHandle};
 
 /// Keys of `[widgets.<name>]` that are not params.
-pub const RESERVED_KEYS: [&str; 8] = ["script", "widget", "max_width", "on_click", "on_right_click", "on_middle_click", "on_scroll_up", "on_scroll_down"];
+pub const RESERVED_KEYS: [&str; 10] = ["script", "widget", "max_width", "on_click", "on_right_click", "on_middle_click", "on_scroll_up", "on_scroll_down", "prefix", "global"];
 
 /// Where a widget comes from.
 #[derive(Debug, Clone, PartialEq, Eq)]
