@@ -21,18 +21,34 @@ magenta = "#d3869b"
 cyan = "#8ec07c"
 
 [bar]
-position = "top"                   # "top" or "bottom"
+position = "top"                   # "top", "bottom", "left" or "right"
+# outputs = ["DP-1"]               # every output when empty
 # font_size = 16.0
 bg_alpha = 0.92
-# widgets (see `rashell widget list`) or built-in modules
+# widgets, see `rashell widget list`: left/center/right, top/center/bottom when vertical
 left = ["launcher", "workspaces", "windows"]
 center = ["clock"]
 right = ["player", "clipboard", "bluetooth", "network", "volume", "notifications", "power"]
+style = "flat"                     # "flat", "segmented", "pills" (powerline glyphs) or "frame"
+floating = false                   # a gap to the screen edges
+margin = 6                         # the gap, in pixels
+size = 4                           # width of a vertical bar, in cells
+auto_hide = false                  # hidden until the pointer reaches it
+peek = []                          # widgets showing only their icon until hovered
 popup_autoclose_ms = 1500          # 0 keeps popups open until Esc
+
+# More bars, with the same keys as [bar]:
+# [[bars]]
+# position = "left"
+# outputs = ["HDMI-A-1"]
+# left = ["workspaces"]
 
 # Widget params: [widgets.<name>] overrides the defaults in the widget's
 # script. `script = "path.rs"` uses a script from elsewhere, `widget =
 # "other"` makes an instance of another widget, `max_width` caps its slot.
+# `on_click`, `on_right_click`, `on_middle_click`, `on_scroll_up` and
+# `on_scroll_down` replace the widget's own handling: "popup",
+# "popup:<widget>", "launcher", "default" or a shell command.
 [widgets.clock]
 format = "%a %d %b  %H:%M"         # strftime
 

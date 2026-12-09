@@ -85,3 +85,11 @@ path = "../../widgets/run.rs"
 [[bin]]
 name = "rashell-widget-window"
 path = "../../widgets/window.rs"
+
+[[bin]]
+name = "rashell-widget-text"
+path = "../../widgets/text.rs"
+
+[[bin]]
+name = "rashell-widget-spacer"
+path = "../../widgets/spacer.rs"

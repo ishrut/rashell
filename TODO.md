@@ -65,11 +65,11 @@ and `docs/decisions/0001`–`0003`.
 - [x] Multiple bars, and per-monitor bars (N D): `[[bars]]` with `outputs`.
 - [~] Bar styles/presets: floating, pills/capsules, segmented, frame (N D M). Rounded screen corners still to do.
 - [x] Auto-hide / reveal on hover (D).
-- [ ] Multiple instances of one widget with different settings (N).
+- [x] Multiple instances of one widget with different settings (N): `widget = "<name>"`.
 - [x] "Peek" mode: show only the icon, and reveal the value on hover (N).
 - [x] Configurable click/scroll/middle-click actions per widget (N): `on_click` etc. in `[widgets.<name>]`.
 - [ ] Middle-click a widget to open its settings (N).
-- [ ] Scripts can push progress or text into the bar via IPC (M).
+- [x] Scripts can push progress or text into the bar via IPC (M): `rashell msg widget send`.
 
 ### Widgets
 
@@ -102,7 +102,7 @@ and `docs/decisions/0001`–`0003`.
 - [ ] screenshot button (N)
 - [ ] color picker (N D)
 - [x] custom button / custom script module (polling and streaming output) (N): the `command` widget.
-- [ ] text and spacer (N)
+- [x] text and spacer (N)
 - [ ] VPN (D)
 - [ ] screen recorder indicator (M)
 - [ ] pomodoro / timer (D)

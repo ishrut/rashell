@@ -180,6 +180,13 @@ The names in `left`, `center` and `right` are widgets (see
 | notifications | notification center, timed do not disturb | do not disturb | |
 | power | lock, monitors off, suspend, log out, reboot, shut down | | |
 
+Bars can sit on any edge (`position = "left"` makes a vertical bar), and
+`[[bars]]` adds more of them, each limited to some `outputs`. `style`
+sets them off as `flat`, `segmented`, `pills` or `frame`; `floating`,
+`auto_hide` and `peek` (widgets showing only their icon until hovered)
+are switches. Any widget's clicks and scrolls can be replaced in
+`[widgets.<name>]` with `on_click = "foot -e htop"` and the like.
+
 Popups close with Esc, another click on their widget, or when the pointer
 leaves them for `popup_autoclose_ms`. `rashell popup <widget>` opens a
 widget's popup from a key binding.
