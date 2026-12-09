@@ -58,7 +58,7 @@ impl Players {
 
 pub fn run(shared: Shared, kick: Kick) {
     let Ok(conn) = Connection::session() else {
-        eprintln!("rashell: no session bus, the player widget is disabled");
+        crate::log::warn!("no session bus, the player widget is disabled");
         return;
     };
     loop {
@@ -121,7 +121,7 @@ pub fn control(bus: &str, method: &str) {
         Ok(())
     });
     if let Err(e) = result {
-        eprintln!("rashell: player {method} failed: {e}");
+        crate::log::warn!("player {method} failed: {e}");
     }
 }
 
@@ -132,6 +132,6 @@ pub fn seek(bus: &str, offset: i64) {
         Ok(())
     });
     if let Err(e) = result {
-        eprintln!("rashell: player seek failed: {e}");
+        crate::log::warn!("player seek failed: {e}");
     }
 }

@@ -1,4 +1,4 @@
-use raclettui::events::{KeyCode, KeyEvent};
+use raclettui::event::{KeyCode, KeyEvent};
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
@@ -78,7 +78,7 @@ impl Content for Network {
         let theme = *d.theme;
         let net = &d.status.network;
         if !net.available {
-            f.render_widget(Paragraph::new("NetworkManager (nmcli) is unavailable").style(Style::new().fg(theme.dim)), area);
+            f.render_widget(Paragraph::new("NetworkManager is unavailable").style(Style::new().fg(theme.dim)), area);
             return;
         }
 

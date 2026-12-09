@@ -97,7 +97,7 @@ fn call(path: &str, interface: &str, method: &str) {
         Ok(())
     });
     if let Err(e) = result {
-        eprintln!("rashell: bluetooth {method} failed: {e}");
+        crate::log::warn!("bluetooth {method} failed: {e}");
     }
 }
 
@@ -108,7 +108,7 @@ pub fn set_powered(adapter: &str, powered: bool) {
         Ok(())
     });
     if let Err(e) = result {
-        eprintln!("rashell: bluetooth power failed: {e}");
+        crate::log::warn!("bluetooth power failed: {e}");
     }
 }
 

@@ -1,8 +1,13 @@
 //! ASCII art wallpapers on the background layer.
 //!
-//! The wallpaper shown is stored in `$XDG_STATE_HOME/rashell/wallpaper`, so
-//! `rashell wallpaper set <name>` switches a running wallpaper. Text files in
+//! The wallpaper shown is stored in `$XDG_STATE_HOME/rashell/wallpaper`.
+//! `rashell wallpaper set <name>` changes it through the daemon, or writes
+//! the file directly when no daemon runs; running wallpapers follow the file.
+//! `[output.<name>] wallpaper = ...` overrides it per output. Text files in
 //! `~/.config/rashell/wallpapers/` are available as static wallpapers too.
+//!
+//! Animations run at `wallpaper.fps` and pause while the compositor reports
+//! the surface hidden (covered by fullscreen windows, outputs off).
 
 mod art;
 mod scenes;
@@ -16,6 +21,7 @@ use ratatui::layout::Rect;
 use ratatui::style::{Color, Style};
 
 use crate::config::{self, Config, Theme};
+use crate::daemon::Instance;
 use crate::ui;
 
 pub trait Scene {
@@ -82,7 +88,8 @@ fn state_file() -> PathBuf {
     config::state_dir().join("wallpaper")
 }
 
-fn selected(config: &Config) -> String {
+/// The wallpaper picked with `rashell wallpaper set`, or the configured one.
+pub fn selected(config: &Config) -> String {
     std::fs::read_to_string(state_file())
         .map(|s| s.trim().to_string())
         .ok()
@@ -96,7 +103,6 @@ fn modified() -> Option<SystemTime> {
 
 /// `rashell wallpaper list|set|next|prev`.
 pub fn command(config: &Config, args: &[String]) -> Result<(), String> {
-    let names = all_names();
     match args.first().map(String::as_str) {
         Some("list") => {
             let current = selected(config);
@@ -110,64 +116,101 @@ pub fn command(config: &Config, args: &[String]) -> Result<(), String> {
             }
             Ok(())
         }
-        Some("set") => {
-            let name = args.get(1).ok_or("usage: rashell wallpaper set <name>")?;
-            if !names.contains(name) {
-                return Err(format!("unknown wallpaper `{name}`, see `rashell wallpaper list`"));
-            }
-            std::fs::write(state_file(), name).map_err(|e| e.to_string())
+        Some(action @ ("set" | "next" | "prev")) => {
+            let name = select(config, action, args.get(1).map(String::as_str))?;
+            println!("{name}");
+            Ok(())
         }
-        Some(dir @ ("next" | "prev")) => {
-            let current = names.iter().position(|n| *n == selected(config)).unwrap_or(0);
-            let len = names.len();
-            let next = if dir == "next" { (current + 1) % len } else { (current + len - 1) % len };
-            println!("{}", names[next]);
-            std::fs::write(state_file(), &names[next]).map_err(|e| e.to_string())
-        }
-        Some(name) if names.iter().any(|n| n == name) => run(config, Some(name)),
-        None => run(config, None),
-        Some(other) => Err(format!("unknown wallpaper command `{other}`")),
+        Some(other) => Err(format!("unknown wallpaper command `{other}`, see `rashell help`")),
+        None => Err("usage: rashell wallpaper list|set <name>|next|prev".into()),
     }
 }
 
-/// Shows the wallpaper, following changes of the selection.
-pub fn run(config: &Config, name: Option<&str>) -> Result<(), String> {
-    if let Some(name) = name {
-        let _ = std::fs::write(state_file(), name);
+/// Changes the selected wallpaper: `set` to `name`, or the `next` / `prev`
+/// one. Returns the new selection. Running wallpapers pick it up from the
+/// state file.
+pub fn select(config: &Config, action: &str, name: Option<&str>) -> Result<String, String> {
+    let names = all_names();
+    let new = match action {
+        "set" => {
+            let name = name.ok_or("usage: wallpaper set <name>")?;
+            if !names.iter().any(|n| n == name) {
+                return Err(format!("unknown wallpaper `{name}`, see `rashell wallpaper list`"));
+            }
+            name.to_string()
+        }
+        "next" | "prev" => {
+            let current = names.iter().position(|n| *n == selected(config)).unwrap_or(0);
+            let len = names.len();
+            let next = if action == "next" { (current + 1) % len } else { (current + len - 1) % len };
+            names[next].clone()
+        }
+        other => return Err(format!("unknown wallpaper command `{other}`")),
+    };
+    std::fs::write(state_file(), &new).map_err(|e| e.to_string())?;
+    Ok(new)
+}
+
+/// The wallpaper an output shows: its override, or the selection.
+/// `None` when the output has no wallpaper (`wallpaper = "none"`).
+pub fn for_output(config: &Config, output: Option<&str>) -> Option<String> {
+    match config.output(output).wallpaper {
+        Some(name) if name == "none" => None,
+        Some(name) => Some(name),
+        None => Some(selected(config)),
     }
+}
+
+/// Shows the wallpaper on the instance's output, following changes of the
+/// selection, until the instance's lifetime is over.
+pub fn run(instance: &Instance) -> Result<(), String> {
+    let config = &*instance.config;
     let font_size = config.wallpaper.font_size.unwrap_or(config.font_size);
-    let builder = ui::builder(config, "rashell-wallpaper", font_size)
+    let builder = instance
+        .builder("rashell-wallpaper", font_size)
         .set_layer(Layer::Background)
-        .set_anchors(vec![Anchor::Top, Anchor::Bottom, Anchor::Left, Anchor::Right])
+        .set_anchor(Anchor::Top)
+        .set_anchor(Anchor::Bottom)
+        .set_anchor(Anchor::Left)
+        .set_anchor(Anchor::Right)
         .set_exclusive_zone(-1)
-        .set_bg_alpha(1.0);
-    let (mut term, events) = ui::open(builder, config.renderer).map_err(|e| e.to_string())?;
+        .set_bg_alpha(1.0)
+        // most cells of a scene stay the same between frames
+        .set_incremental_rendering(true);
+    let (mut term, events) = ui::open(builder).map_err(|e| e.to_string())?;
+    let mut pointer = ui::Pointer::default();
 
     let theme = config.theme;
+    let output = instance.output.as_deref();
     let period = Duration::from_secs_f32(1.0 / config.wallpaper.fps.clamp(1, 60) as f32);
-    let mut current = selected(config);
+    let mut current = for_output(config, output).unwrap_or_default();
     let mut scene = make(&current).unwrap_or_else(|| make("matrix").expect("builtin wallpaper"));
     let mut stamp = modified();
+    let mut bus_version = instance.life.bus.wallpaper_version();
     let mut start = Instant::now();
     let mut last_draw: Option<Instant> = None;
     let mut last_check = Instant::now();
 
-    loop {
+    while !instance.life.over() {
         let frame_start = Instant::now();
-        if last_check.elapsed() >= Duration::from_millis(500) {
+        let bus_changed = instance.life.bus.wallpaper_version() != bus_version;
+        if bus_changed || last_check.elapsed() >= Duration::from_millis(500) {
             last_check = Instant::now();
+            bus_version = instance.life.bus.wallpaper_version();
             let new_stamp = modified();
-            if new_stamp != stamp {
+            if bus_changed || new_stamp != stamp {
                 stamp = new_stamp;
-                let name = selected(config);
+                let name = for_output(config, output).unwrap_or_default();
                 if name != current
-                    && let Some(new) = make(&name) {
-                        scene = new;
-                        current = name;
-                        start = Instant::now();
-                        last_draw = None;
-                        let _ = term.clear();
-                    }
+                    && let Some(new) = make(&name)
+                {
+                    crate::log::info!("showing {name}");
+                    scene = new;
+                    current = name;
+                    start = Instant::now();
+                    last_draw = None;
+                    term.clear().map_err(|e| e.to_string())?;
+                }
             }
         }
 
@@ -183,17 +226,21 @@ pub fn run(config: &Config, name: Option<&str>) -> Result<(), String> {
             })
             .map_err(|e| e.to_string())?;
             last_draw = Some(Instant::now());
-            for event in events.drain() {
-                if event == raclettui::events::WindowEvent::Closed {
-                    return Err("the compositor closed the wallpaper".into());
-                }
-                if let raclettui::events::WindowEvent::Resize { .. } = event {
-                    last_draw = None;
-                }
+        }
+
+        // the next frame, later when nothing is animated or nobody sees it
+        let hidden = term.backend().is_hidden();
+        let period = if !scene.animated() || hidden { Duration::from_millis(500) } else { period };
+        let wait = period.saturating_sub(frame_start.elapsed());
+        for input in pointer.wait(&events, wait)? {
+            match input {
+                ui::Input::Closed => return Err("the compositor closed the wallpaper".into()),
+                ui::Input::Resize => last_draw = None,
+                _ => {}
             }
         }
-        ui::pace(frame_start, if scene.animated() { period } else { Duration::from_millis(250) });
     }
+    Ok(())
 }
 
 /// Draws a scene, skipping empty areas that no scene has to handle.
@@ -277,39 +324,21 @@ pub fn put_bg(buf: &mut Buffer, area: Rect, x: i32, y: i32, ch: char, fg: Color,
 pub mod tests {
     use super::*;
 
-    /// Rasterizes a buffer with raclettui's software renderer into a PPM
-    /// image, for looking at scenes without a compositor.
-    pub fn write_ppm(buf: &Buffer, path: &std::path::Path) {
-        use raclettui::colors::RaclettuiColor;
+    /// Renders a buffer with raclettui's offscreen renderer into a PNG,
+    /// for looking at scenes without a compositor. Does nothing without a GPU.
+    pub fn write_png(buf: &Buffer, path: &std::path::Path) {
         let builder = raclettui::WindowBuilder::new().set_font_size(14.0);
-        let Ok(font) = builder.get_font() else { return };
-        let probe = raclettui::TerminalBuffer::new(1, 1, font.clone(), 14.0);
-        let (cw, ch) = (probe.cell_width, probe.cell_height);
-        let (w, h) = (buf.area.width as u32 * cw, buf.area.height as u32 * ch);
-        let mut pixels = raclettui::TerminalBuffer::new(w, h, font, 14.0);
-        let color = |c: Color, fallback: (u8, u8, u8)| match c {
-            Color::Rgb(r, g, b) => RaclettuiColor::from_rgb(r, g, b),
-            Color::Reset => RaclettuiColor::from_rgb(fallback.0, fallback.1, fallback.2),
-            c => RaclettuiColor::from(c),
-        };
-        for y in 0..buf.area.height {
-            for x in 0..buf.area.width {
-                let cell = &buf[(x, y)];
-                pixels.set_bg_at_cell(x as u32, y as u32, &color(cell.bg, (0, 0, 0)));
-                let c = cell.symbol().chars().next().unwrap_or(' ');
-                pixels.set_char_at_cell(c, x as u32, y as u32, &color(cell.fg, (255, 255, 255)));
+        match raclettui::offscreen::Offscreen::new(&builder).and_then(|mut o| o.render(buf)) {
+            Ok(image) => {
+                let _ = image.save_png(path);
             }
+            Err(e) => eprintln!("no preview of {}: {e}", path.display()),
         }
-        let mut out = format!("P6\n{w} {h}\n255\n").into_bytes();
-        for px in pixels.inner.chunks_exact(4) {
-            out.extend_from_slice(&[px[2], px[1], px[0]]);
-        }
-        let _ = std::fs::write(path, out);
     }
 
     /// Runs every scene for a few simulated seconds at several sizes,
     /// including degenerate ones. Set `RASHELL_PREVIEW_DIR` to also get
-    /// an image of the last frame of each scene.
+    /// an image of the last frame of each scene (needs a GPU).
     #[test]
     fn scenes_render_at_any_size() {
         let theme = Theme::default();
@@ -326,7 +355,7 @@ pub mod tests {
                     render(scene.as_mut(), &mut buf, area, frame as f32 / 15.0, &theme);
                 }
                 if let (Some(dir), (160, 48)) = (&preview, (w, h)) {
-                    write_ppm(&buf, &dir.join(format!("{name}.ppm")));
+                    write_png(&buf, &dir.join(format!("{name}.png")));
                 }
             }
         }

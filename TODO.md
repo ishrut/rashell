@@ -1,0 +1,339 @@
+# rashell TODO
+
+The feature inventory comes from research on Noctalia (v5), DankMaterialShell
+(DMS, now "Dux"), and Mandara (0.35, Rust/GPUI), done in December 2026.
+
+Tags show where a feature came from:
+
+- `N`: Noctalia
+- `D`: DMS
+- `M`: Mandara
+- `R`: rashell-only idea
+
+Status:
+
+- `[x]`: exists
+- `[~]`: partial
+- `[ ]`: todo
+
+Design notes live in `docs/design/`. Write one there before starting a large
+item.
+
+---
+
+## 0. Foundations (do these first, most features depend on them)
+
+Done on the `foundations` branch, December 2026. See `docs/ARCHITECTURE.md`
+and `docs/decisions/0001`–`0003`.
+
+- [x] **Migrate to raclettui 0.5.5**:
+  - [x] `event` API with `poll`/`read`/`event_reader`, now `ui::Pointer::wait`.
+  - [x] Mouse positions in cells.
+  - [x] `build()`. The CPU backend and the `renderer` option are gone.
+  - [x] Font metrics via `WindowBuilder::cell_size`, the lock via `SessionLock`, previews via `Offscreen` (PNG).
+- [x] raclettui: choose the output for a surface (`WindowBuilder::set_output`, `outputs()`).
+- [x] raclettui: session-lock surface type (`lock::SessionLock`, one window per output, hotplug while locked).
+- [x] raclettui: offscreen render of a ratatui `Buffer` to an image (`offscreen::Offscreen`).
+- [ ] Release raclettui with the above and switch rashell back from the path dependency (until then `nix build` fails).
+- [~] Multi-monitor: a bar and a wallpaper per output, following hotplug, with `[output.<name>]` overrides (`bar`, `wallpaper`) (N D M). Only tested with one monitor so far.
+- [x] HiDPI / fractional scaling: done in raclettui 0.5.5, comes with the migration.
+- [x] Frame-callback pacing: raclettui renders only changed cells on frame callbacks, and loops wait on events instead of sleeping. The wallpaper pauses while hidden (no frame callbacks: covered, output off).
+- [x] IPC control socket: `rashell msg <command>` with JSON replies, plus `rashell msg help` (N D M).
+- [x] A single long-lived daemon that owns all components. The launcher and popups are IPC requests, with standalone fallbacks.
+- [x] A shared `Bus` between the daemon, its components and IPC (`Watch<T>` versioned values, lock-free checks per frame). Live wallpaper signals still to come.
+- [x] Config hot reload, which keeps the old config when the new one is invalid; also `rashell msg reload` and systemd `ExecReload` (N).
+- [~] Compositor abstraction layer (`compositor::Backend`), with a generic fallback. Backends:
+  - [x] niri
+  - [ ] Hyprland (untested here, wait until it can be tested)
+  - [ ] Sway
+  - [ ] ext-workspace-v1 (labwc, COSMIC, …)
+  - [ ] MangoWC
+  - [ ] River
+- [x] Graceful degradation on unsupported compositors (generic backend: no workspaces or windows, logout via `loginctl`).
+- [x] Crash supervisor: restarts with backoff, gives up after 5 failures within 60 s, visible in `rashell msg status` (M).
+- [x] Logging (`RASHELL_LOG`, journal priorities when stderr is the journal) and a `rashell doctor` diagnostics command (D).
+- [~] Remove the dependency on `wpctl`/`nmcli` shell-outs:
+  - [x] NetworkManager over D-Bus.
+  - [ ] Audio still uses `wpctl`: a native PipeWire client needs `libpipewire` (C bindings), decide first.
+
+## 1. Bar
+
+- [x] Top/bottom position, and left/center/right module lists.
+- [ ] Left/right (vertical) bars (N D M).
+- [ ] Multiple bars, and per-monitor bars (N D).
+- [ ] Bar styles/presets: floating, pills/capsules, segmented, frame mode with rounded screen corners (N D M).
+- [ ] Auto-hide / reveal on hover (D).
+- [ ] Multiple instances of one widget with different settings (N).
+- [ ] "Peek" mode: show only the icon, and reveal the value on hover (N).
+- [ ] Configurable click/scroll/middle-click actions per widget (N).
+- [ ] Middle-click a widget to open its settings (N).
+- [ ] Scripts can push progress or text into the bar via IPC (M).
+
+### Widgets
+
+- [x] launcher
+- [x] workspaces
+- [x] windows
+- [x] clock + calendar
+- [x] player
+- [x] clipboard
+- [x] bluetooth
+- [x] network
+- [x] volume
+- [x] notifications (+ DND)
+- [x] power
+- [ ] active window title + icon (N)
+- [ ] taskbar: running and pinned apps, grouped by workspace (N D)
+- [ ] system tray (StatusNotifierItem) (N D)
+- [ ] battery (UPower), plus peripheral batteries (N D)
+- [ ] brightness: backlight, DDC/I2C (N D)
+- [ ] keyboard layout (N M)
+- [ ] lock keys: caps/num/scroll (N)
+- [ ] power profile (power-profiles-daemon / tuned / tlp) (N D)
+- [ ] privacy indicator: mic, camera, or screen capture in use (N)
+- [ ] system monitor: CPU, RAM, GPU, temperature, network speed (N D)
+- [ ] weather (N D M)
+- [ ] audio visualizer (PipeWire spectrum) (N D M)
+- [ ] caffeine / idle inhibitor (N D)
+- [ ] night light toggle (N D)
+- [ ] dark/light theme toggle (N D)
+- [ ] screenshot button (N)
+- [ ] color picker (N D)
+- [ ] custom button / custom script module (polling and streaming output) (N)
+- [ ] text and spacer (N)
+- [ ] VPN (D)
+- [ ] screen recorder indicator (M)
+- [ ] pomodoro / timer (D)
+
+## 2. Launcher
+
+- [x] Desktop apps, fuzzy search, usage ranking.
+- [ ] Desktop actions, plus a per-app context menu (N).
+- [ ] Pinned / favorite apps (N).
+- [ ] Grid or list layout, and compact/spotlight variants (N M).
+- [ ] Prefix providers:
+  - [ ] calculator `=` (N D M)
+  - [ ] emoji `:` (N D M)
+  - [ ] windows `@` (N D M)
+  - [ ] clipboard `#` (M)
+  - [ ] files (D)
+  - [ ] web search (D)
+  - [ ] commands / run `>`
+  - [ ] wallpapers (N)
+  - [ ] session actions (N)
+  - [ ] ssh hosts (N)
+- [ ] `rashell dmenu`: a stdin/stdout picker, a drop-in for dmenu/fuzzel (N D).
+- [ ] User-defined providers in config (N).
+- [ ] Package-origin badges (flatpak/nix/appimage) (N).
+- [ ] Readline shortcuts (N).
+
+## 3. Control center / dashboard / sidebar
+
+- [ ] Quick-settings panel (N D M). Toggles:
+  - [ ] wifi
+  - [ ] bluetooth
+  - [ ] DND
+  - [ ] night light
+  - [ ] caffeine
+  - [ ] dark mode
+  - [ ] power profile
+- [ ] Sliders: volume, mic, brightness.
+- [ ] Tabs (N D):
+  - [ ] Home: user, date, weather, shortcuts
+  - [ ] Media
+  - [ ] Audio: per-app streams, device selection
+  - [ ] System info + graphs
+  - [ ] Network: wifi list, 802.1X, VPN, hotspot
+  - [ ] Bluetooth: pairing and trust
+  - [ ] Weather forecast
+  - [ ] Calendar with events
+  - [ ] Notifications
+  - [ ] Power and battery health
+- [ ] Screen time / digital wellbeing: per-app usage and limits (N D).
+- [ ] Sidebar variant (M).
+
+## 4. Notifications
+
+- [x] Daemon, action buttons, urgency, DND, history.
+- [ ] Grouping by app (D M).
+- [ ] Rich text / markup and images (D).
+- [ ] Keyboard navigation in the center (D).
+- [ ] Timed DND: for 1 hour, until morning, scheduled (D).
+- [ ] Invoke the default action of the last notification via IPC (D).
+- [ ] Notification sounds / sound theme (D M).
+- [ ] Per-app rules: mute, urgency override (R).
+- [ ] Inline reply (`inline-reply` capability).
+- [ ] Persistence across restarts.
+
+## 5. OSDs
+
+- [ ] Volume and mic OSD (N D M).
+- [ ] Brightness OSD.
+- [ ] Caps lock / keyboard layout OSD.
+- [ ] Power profile OSD and touchpad OSD (D).
+- [ ] Toast API for scripts (`rashell msg toast …`) (D).
+
+## 6. Wallpaper (see docs/design/wallpaper-api.md)
+
+- [x] 14 built-in ASCII scenes, custom `.txt` art, set/next/prev/list.
+- [ ] `Scene` v2 trait with `Ctx` (signals, events, input, params) (R).
+- [ ] Layer stack and blend modes (R).
+- [ ] Images rendered as half-block/quadrant/sextant/braille with dithering (R).
+- [ ] Declarative scene files with expressions, hot reloaded (R).
+- [ ] Reactive signals (R):
+  - [ ] audio spectrum
+  - [ ] workspace parallax
+  - [ ] time of day
+  - [ ] weather
+  - [ ] notifications
+  - [ ] idle
+- [ ] Interactive scenes that use pointer input on the exposed desktop (R).
+- [ ] Cell-space transitions: scramble, melt, dissolve, wipe, crt (N D, done the rashell way).
+- [ ] Cell shaders, on CPU first, then GPU via the raclettui wgpu path (R).
+- [ ] `exec` source: any TUI program as a wallpaper via a PTY (cbonsai, asciiquarium, cava) (R).
+- [ ] Socket source for external scene clients (R).
+- [ ] Video → ASCII via ffmpeg (D has video wallpapers) (R).
+- [ ] Rotation / slideshow on an interval, random or ordered, paused on fullscreen and lock (N D).
+- [ ] Per-monitor wallpaper and span mode (N D).
+- [ ] Separate light/dark wallpaper sets (N).
+- [ ] Wallpaper picker popup with live previews (N D M).
+- [ ] Favorites (N).
+- [ ] Backdrop layer for the niri overview: blurred or tinted (N).
+
+## 7. Lock screen
+
+- [x] ext-session-lock-v1, unix_chkpwd auth, all outputs, SIGUSR1 escape hatch.
+- [ ] Run wallpaper scenes on the lock (shared `Scene` path, lock-safe only) (R).
+- [ ] Lock-reactive effects: keystrokes, wrong password, caps lock (R).
+- [ ] Lock/unlock transitions (fade from the desktop scene) (R D).
+- [ ] Multiple lock layouts/designs (M has 6).
+- [ ] Widgets on the lock: media controls, battery, notifications count, weather (N D M).
+- [ ] Proper PAM support: a service file, fingerprint (fprintd), U2F keys (D).
+- [ ] `loginctl lock-session` integration, plus lock before suspend (D).
+- [ ] lockAndOutputsOff, and a grace period with fade-to-lock (D).
+- [ ] Keyboard layout indicator on the lock (M).
+- [ ] Share the renderer with raclettui instead of the duplicated wl_shm path in `lock.rs`.
+
+## 8. Idle and power
+
+- [ ] ext-idle-notify: dim → lock → screen off → suspend, with separate AC and battery timeouts (D).
+- [ ] Idle inhibitor (caffeine), optionally timed, and persistent (N D).
+- [ ] Auto-inhibit while media is playing or an app is fullscreen.
+- [x] Power menu: lock, suspend, logout, reboot, shutdown.
+- [ ] Hibernate, and a confirmation countdown.
+- [ ] Battery alerts and low-battery actions (D).
+- [ ] Power profile switching (N D).
+
+## 9. Display and color
+
+- [ ] Night light / gamma (wlr-gamma-control): schedule, location, sunrise/sunset (N D M).
+- [ ] Software dimming below the hardware minimum (M).
+- [ ] Brightness via backlight and DDC/CI (N D).
+- [ ] Output profiles, with a keep-or-revert countdown (D M).
+
+## 10. Theming
+
+- [x] A theme color table in config (gruvbox default).
+- [ ] Built-in palettes (N): catppuccin, nord, tokyo-night, rosé pine, dracula, kanagawa, everforest, …
+- [ ] Dark/light/auto mode, scheduled by sun or by time (N D M).
+- [ ] Palette generated from a wallpaper image (matugen-style) (N D M).
+- [ ] Palette generated from a *scene* (sample its output) (R).
+- [ ] App theming via templates (N D M):
+  - [ ] terminals
+  - [ ] GTK/Qt
+  - [ ] editors
+  - [ ] btop
+  - [ ] cava
+  - [ ] tmux
+- [ ] Sync the GNOME `color-scheme` setting (N).
+- [ ] "Looks": one-click presets of layout, theme, fonts and motion, exportable (M).
+- [ ] Glyph/border style sets: rounded, double, ascii, heavy (R).
+
+## 11. Media
+
+- [x] MPRIS player popup.
+- [ ] Album art rendered as half-blocks (R).
+- [ ] Audio visualizer (N D M).
+- [ ] Synced lyrics (D M).
+- [ ] Per-player selection.
+
+## 12. System tools
+
+- [x] Clipboard history (in memory).
+- [ ] Persistent clipboard history, image previews, search, pinning (D M).
+- [ ] Screenshots: region, window, or output, with annotation (N D M).
+- [ ] Screen recording (M).
+- [ ] OCR on a capture (M).
+- [ ] Color picker / eyedropper (N D).
+- [ ] Polkit authentication agent (M).
+- [ ] Process list / system monitor popup with kill (D).
+- [ ] Window switcher (alt-tab) (N).
+- [ ] Hot corners (N).
+- [ ] Keybind cheatsheet popup, read from the niri config (D).
+- [ ] Emoji picker (N D M).
+- [ ] QR code generator (from wifi or text) (D).
+- [ ] Notes / scratchpad (D).
+- [ ] Browser picker for URLs (D).
+- [ ] Session switching (D).
+
+## 13. Dock
+
+- [ ] Pinned and running apps, auto-hide, any edge, multiple docks (N D M).
+
+## 14. Desktop widgets
+
+- [ ] Movable widgets on the background layer, with an edit mode (N D M):
+  - [ ] clocks
+  - [ ] calendar / agenda
+  - [ ] weather
+  - [ ] media
+  - [ ] sysmon
+  - [ ] notes / todo
+  - [ ] countdown
+- [ ] Shared with the lock screen (passive widgets only) (M).
+- [ ] Rendered as wallpaper layers, so they composite with scenes (R).
+
+## 15. Settings and UX
+
+- [ ] Settings app/popup with live preview (N D M). Rashell-style: a TUI settings window.
+- [ ] First-run setup wizard (N).
+- [ ] Keybind editor for niri, with conflict checks (M).
+- [ ] Localization / i18n, including RTL (D M).
+- [ ] Motion settings: animation speed, reduced motion (M).
+
+## 16. Extensibility
+
+- [ ] Plugin system. The runtime is TBD: WASM (M), Lua/Luau (N), or a separate process over IPC (R). Plugins could provide:
+  - [ ] bar widgets
+  - [ ] launcher providers
+  - [ ] control center tiles
+  - [ ] daemons
+  - [ ] wallpaper scenes
+- [ ] Hooks: run commands on events such as theme change, wallpaper change, lock, notification (N D).
+- [ ] Plugin registry / browser with permission prompts (D M).
+
+## 17. Services to implement or replace
+
+- [ ] Weather (open-meteo, no API key).
+- [ ] Location (manual, or geoclue).
+- [ ] Calendar events (ics / CalDAV / khal).
+- [ ] UPower.
+- [ ] Brightness.
+- [ ] Idle.
+- [ ] PipeWire native.
+- [ ] NetworkManager over D-Bus.
+- [ ] Polkit.
+
+## 18. Packaging and docs
+
+- [x] Nix flake, NixOS module, Home Manager module.
+- [ ] AUR, Fedora COPR, crates.io.
+- [ ] Docs site / man page.
+- [ ] Screenshots / preview generation from the `write_ppm` test helper.
+- [ ] Greeter (greetd) using the lock renderer (N D M).
+
+## Out of scope (for now)
+
+- File manager, calendar app, compositor. Other shells ship these as separate projects.
+- Boot-screen theming, backups, package updaters (M).
+- AI agents (M).

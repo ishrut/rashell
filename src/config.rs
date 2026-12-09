@@ -3,7 +3,8 @@
 //! Every field has a default, so the file is optional and may only contain
 //! the values that differ. See `config.example.toml` for all options.
 
-use std::path::PathBuf;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 
 use ratatui::style::Color;
 use serde::{Deserialize, Deserializer};
@@ -14,7 +15,6 @@ pub struct Config {
     /// Path to a monospace font, the system monospace font when unset.
     pub font: Option<PathBuf>,
     pub font_size: f32,
-    pub renderer: Renderer,
     pub icons: IconSet,
     pub theme: Theme,
     pub bar: BarConfig,
@@ -22,6 +22,19 @@ pub struct Config {
     pub launcher: LauncherConfig,
     pub wallpaper: WallpaperConfig,
     pub lock: LockConfig,
+    /// Per-output overrides, by connector name (`[output.DP-1]`).
+    pub output: BTreeMap<String, OutputConfig>,
+}
+
+/// Settings of one output, overriding the global ones.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct OutputConfig {
+    /// Show a bar on this output, `true` by default.
+    pub bar: Option<bool>,
+    /// Wallpaper of this output instead of the selected one, `"none"` for
+    /// no wallpaper surface at all.
+    pub wallpaper: Option<String>,
 }
 
 impl Default for Config {
@@ -29,7 +42,6 @@ impl Default for Config {
         Self {
             font: None,
             font_size: 16.0,
-            renderer: Renderer::Cpu,
             icons: IconSet::Unicode,
             theme: Theme::default(),
             bar: BarConfig::default(),
@@ -37,15 +49,9 @@ impl Default for Config {
             launcher: LauncherConfig::default(),
             wallpaper: WallpaperConfig::default(),
             lock: LockConfig::default(),
+            output: BTreeMap::new(),
         }
     }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Renderer {
-    Cpu,
-    Wgpu,
 }
 
 /// Glyphs used for the bar icons. `nerd` needs a Nerd Font, `unicode` works
@@ -225,24 +231,43 @@ fn hex<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Color, D::Error> {
 }
 
 impl Config {
-    /// Loads the first configuration file found in the user config
-    /// directory, then in `$XDG_CONFIG_DIRS` (`/etc/xdg`), where the NixOS
-    /// module puts it. A missing file gives the defaults, an invalid one is
-    /// reported and the defaults are used instead.
-    pub fn load() -> Self {
+    /// The configuration file in use: the first one found in the user
+    /// config directory, then in `$XDG_CONFIG_DIRS` (`/etc/xdg`), where the
+    /// NixOS module puts it.
+    pub fn locate() -> Option<PathBuf> {
         let system = std::env::var("XDG_CONFIG_DIRS").unwrap_or_else(|_| "/etc/xdg".into());
-        let candidates = std::iter::once(config_dir()).chain(
-            system.split(':').filter(|d| !d.is_empty()).map(|d| PathBuf::from(d).join("rashell")),
-        );
-        for path in candidates.map(|dir| dir.join("config.toml")) {
-            if let Ok(text) = std::fs::read_to_string(&path) {
-                return toml::from_str(&text).unwrap_or_else(|e| {
-                    eprintln!("rashell: invalid {}: {e}", path.display());
-                    Self::default()
-                });
-            }
+        std::iter::once(config_dir())
+            .chain(system.split(':').filter(|d| !d.is_empty()).map(|d| PathBuf::from(d).join("rashell")))
+            .map(|dir| dir.join("config.toml"))
+            .find(|path| path.is_file())
+    }
+
+    /// Reads and parses a configuration file.
+    pub fn from_path(path: &Path) -> Result<Self, String> {
+        let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        Self::parse(&text).map_err(|e| format!("{}: {e}", path.display()))
+    }
+
+    pub fn parse(text: &str) -> Result<Self, String> {
+        toml::from_str(text).map_err(|e| e.to_string())
+    }
+
+    /// Loads the configuration, see [`locate`](Self::locate). A missing
+    /// file gives the defaults, an invalid one is reported and the defaults
+    /// are used instead.
+    pub fn load() -> Self {
+        match Self::locate() {
+            Some(path) => Self::from_path(&path).unwrap_or_else(|e| {
+                crate::log::error!("invalid configuration, using the defaults: {e}");
+                Self::default()
+            }),
+            None => Self::default(),
         }
-        Self::default()
+    }
+
+    /// Overrides for the output named `name`.
+    pub fn output(&self, name: Option<&str>) -> OutputConfig {
+        name.and_then(|n| self.output.get(n)).cloned().unwrap_or_default()
     }
 
     pub fn bar_font_size(&self) -> f32 {
@@ -274,4 +299,32 @@ pub fn state_dir() -> PathBuf {
 
 pub fn runtime_dir() -> PathBuf {
     std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).unwrap_or_else(std::env::temp_dir)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn example_config_parses() {
+        let text = include_str!("../config.example.toml");
+        let config = Config::parse(text).unwrap();
+        assert_eq!(config.font_size, 16.0);
+    }
+
+    #[test]
+    fn output_overrides() {
+        let config = Config::parse("[output.DP-1]\nbar = false\nwallpaper = \"fire\"\n").unwrap();
+        assert_eq!(config.output(Some("DP-1")).bar, Some(false));
+        assert_eq!(config.output(Some("DP-1")).wallpaper.as_deref(), Some("fire"));
+        assert_eq!(config.output(Some("HDMI-A-1")).bar, None);
+        assert_eq!(config.output(None).bar, None);
+        assert!(Config::parse("[output.DP-1]\nbars = false\n").is_err());
+    }
+
+    #[test]
+    fn bad_colors_are_rejected() {
+        assert!(Config::parse("[theme]\nbg = \"red\"\n").is_err());
+        assert_eq!(parse_hex("#ff8000"), Some(Color::Rgb(255, 128, 0)));
+    }
 }

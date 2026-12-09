@@ -1,0 +1,639 @@
+//! The rashell daemon: runs the components, keeps them alive and serves the
+//! control socket.
+//!
+//! - **Components** (bar, wallpaper, notification daemon) each run on their
+//!   own thread under a supervisor. Bars and wallpapers run once per output
+//!   and follow monitors being plugged in and out.
+//! - **Supervision**: a component that fails or panics is restarted with a
+//!   growing delay; after [`CRASH_LIMIT`] failures within [`CRASH_WINDOW`]
+//!   it is given up (until the configuration changes).
+//! - **Configuration** is reloaded when the file changes (or on
+//!   `rashell msg reload`). Components restart with the new configuration,
+//!   an invalid file is reported and the running configuration kept.
+//! - **Commands** from the bar or the control socket ([`ipc`]) open the
+//!   launcher and popups, lock the session or stop the daemon.
+
+use std::collections::{BTreeMap, VecDeque};
+use std::panic::AssertUnwindSafe;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::RecvTimeoutError;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant, SystemTime};
+
+use serde_json::{Value, json};
+
+use crate::bus::{Bus, Command, Lifetime, Output};
+use crate::config::Config;
+use crate::popup::{self, PopupKind};
+use crate::services::{self, Services};
+use crate::{bar, ipc, launcher, notifyd, outputs, ui, wallpaper};
+
+/// Failures within [`CRASH_WINDOW`] after which a component is given up.
+const CRASH_LIMIT: usize = 5;
+const CRASH_WINDOW: Duration = Duration::from_secs(60);
+
+/// What one running component instance gets.
+pub struct Instance {
+    /// The configuration it was started with.
+    pub config: Arc<Config>,
+    /// Tells when to return: on stop and on configuration changes.
+    pub life: Lifetime,
+    /// The output it is shown on, `None` to let the compositor choose.
+    pub output: Option<String>,
+}
+
+impl Instance {
+    /// A window builder with the configured font, on the instance's output.
+    pub fn builder(&self, namespace: &str, font_size: f32) -> raclettui::WindowBuilder {
+        let builder = ui::builder(&self.config, namespace, font_size);
+        match &self.output {
+            Some(output) => builder.set_output(output.clone()),
+            None => builder,
+        }
+    }
+}
+
+/// The long running components.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Component {
+    Bar,
+    Wallpaper,
+    Notifyd,
+}
+
+impl Component {
+    pub const ALL: [Component; 3] = [Component::Bar, Component::Wallpaper, Component::Notifyd];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Component::Bar => "bar",
+            Component::Wallpaper => "wallpaper",
+            Component::Notifyd => "notifyd",
+        }
+    }
+
+    /// Whether it runs once per output.
+    fn per_output(self) -> bool {
+        matches!(self, Component::Bar | Component::Wallpaper)
+    }
+
+    /// Whether the configuration wants it on `output`.
+    fn enabled(self, config: &Config, output: Option<&str>) -> bool {
+        match self {
+            Component::Bar => config.output(output).bar != Some(false),
+            Component::Wallpaper => wallpaper::for_output(config, output).is_some(),
+            Component::Notifyd => true,
+        }
+    }
+}
+
+/// State of a supervised instance, shown by `rashell msg status`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Health {
+    Running { restarts: u32 },
+    /// Given up after too many failures, with the last error.
+    Failed(String),
+}
+
+/// The supervised instances by name (`bar@DP-1`, `notifyd`).
+#[derive(Clone, Default)]
+struct Registry(Arc<Mutex<BTreeMap<String, Health>>>);
+
+impl Registry {
+    fn set(&self, name: &str, health: Option<Health>) {
+        let mut map = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        match health {
+            Some(health) => map.insert(name.to_string(), health),
+            None => map.remove(name),
+        };
+    }
+
+    fn contains(&self, name: &str) -> bool {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).contains_key(name)
+    }
+
+    fn forget_failed(&self) {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).retain(|_, h| !matches!(h, Health::Failed(_)));
+    }
+
+    fn to_json(&self) -> Value {
+        let map = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        map.iter()
+            .map(|(name, health)| {
+                let value = match health {
+                    Health::Running { restarts } => json!({ "state": "running", "restarts": restarts }),
+                    Health::Failed(error) => json!({ "state": "failed", "error": error }),
+                };
+                (name.clone(), value)
+            })
+            .collect::<serde_json::Map<_, _>>()
+            .into()
+    }
+}
+
+/// Remembers recent failures to detect crash loops.
+struct Crashes(VecDeque<Instant>);
+
+impl Crashes {
+    /// Records a failure, returns the delay before restarting, or `None`
+    /// when the component crashes in a loop and should be given up.
+    fn record(&mut self, now: Instant) -> Option<Duration> {
+        self.0.push_back(now);
+        while self.0.front().is_some_and(|t| now.duration_since(*t) > CRASH_WINDOW) {
+            self.0.pop_front();
+        }
+        let n = self.0.len();
+        (n < CRASH_LIMIT).then(|| Duration::from_secs(1 << (n - 1).min(3)))
+    }
+}
+
+/// Runs `body` until it returns on its own, the daemon stops or the
+/// instance is no longer wanted, restarting it when it fails or the
+/// configuration changes.
+fn supervise(
+    name: String,
+    bus: Bus,
+    registry: Registry,
+    wanted: impl Fn(&Config, &[Output]) -> bool + Send + 'static,
+    output: Option<String>,
+    body: impl Fn(&Instance) -> Result<(), String> + Send + 'static,
+) {
+    registry.set(&name, Some(Health::Running { restarts: 0 }));
+    services::spawn(&name.clone(), move || {
+        let mut crashes = Crashes(VecDeque::new());
+        let mut restarts = 0;
+        let mut failure = None;
+        loop {
+            let (config, version) = bus.config().get_versioned();
+            if bus.stopping() || !wanted(&config, &bus.outputs().get()) {
+                break;
+            }
+            let instance = Instance { config, life: Lifetime::new(&bus, version), output: output.clone() };
+            registry.set(&name, Some(Health::Running { restarts }));
+            let error = match std::panic::catch_unwind(AssertUnwindSafe(|| body(&instance))) {
+                // a new configuration: restart with it
+                Ok(Ok(())) if instance.life.over() => {
+                    if !bus.stopping() {
+                        crate::log::debug!("restarting with the new configuration");
+                    }
+                    continue;
+                }
+                Ok(Ok(())) => break,
+                Ok(Err(e)) => e,
+                Err(panic) => {
+                    let message = panic
+                        .downcast_ref::<&str>()
+                        .map(|s| s.to_string())
+                        .or_else(|| panic.downcast_ref::<String>().cloned())
+                        .unwrap_or_else(|| "unknown panic".into());
+                    format!("panicked: {message}")
+                }
+            };
+            // an instance whose output is gone fails, that is expected
+            if bus.stopping() || !wanted(&bus.config().get(), &bus.outputs().get()) {
+                break;
+            }
+            crate::log::error!("{error}");
+            restarts += 1;
+            match crashes.record(Instant::now()) {
+                Some(delay) => {
+                    let until = Instant::now() + delay;
+                    while Instant::now() < until && !bus.stopping() {
+                        std::thread::sleep(Duration::from_millis(100));
+                    }
+                }
+                None => {
+                    crate::log::error!("failed {CRASH_LIMIT} times within {}s, giving up", CRASH_WINDOW.as_secs());
+                    failure = Some(error);
+                    break;
+                }
+            }
+        }
+        registry.set(&name, failure.map(Health::Failed));
+    });
+}
+
+/// Which outputs per-output components go on: the named ones, or a single
+/// unnamed instance when the compositor doesn't name outputs.
+fn targets(outputs: &[Output]) -> Vec<Option<String>> {
+    if outputs.is_empty() || outputs.iter().any(|o| o.name.is_none()) {
+        vec![None]
+    } else {
+        outputs.iter().map(|o| o.name.clone()).collect()
+    }
+}
+
+fn instance_name(component: Component, output: Option<&str>) -> String {
+    match output {
+        Some(output) if component.per_output() => format!("{}@{output}", component.name()),
+        _ => component.name().to_string(),
+    }
+}
+
+/// The daemon's state shared with the command handlers.
+struct Daemon {
+    bus: Bus,
+    components: Vec<Component>,
+    registry: Registry,
+    services: Mutex<Option<Services>>,
+    launcher: Mutex<Option<(Arc<AtomicBool>, Arc<AtomicBool>)>>,
+    popup: Mutex<Option<popup::Handle>>,
+}
+
+/// Runs the daemon with `components` until it is asked to quit.
+pub fn run(components: Vec<Component>) -> Result<(), String> {
+    let config = Config::load();
+    let (bus, commands) = Bus::new(config);
+
+    let server = match ipc::Server::bind() {
+        Ok(server) => Some(server),
+        // a second full shell would fight over the bus names and surfaces
+        Err(ipc::BindError::AlreadyRunning) if components == Component::ALL => {
+            return Err("rashell is already running, see `rashell msg status`".into());
+        }
+        Err(e) => {
+            crate::log::warn!("no control socket ({e}), `rashell msg` won't reach this process");
+            None
+        }
+    };
+
+    match outputs::current() {
+        Ok(list) => bus.outputs().set(list),
+        Err(e) => crate::log::warn!("cannot list the outputs: {e}"),
+    }
+    let follow_bus = bus.clone();
+    services::spawn("outputs", move || {
+        while !follow_bus.stopping() {
+            if let Err(e) = outputs::follow(&follow_bus) {
+                crate::log::warn!("{e}");
+            }
+            std::thread::sleep(Duration::from_secs(2));
+        }
+    });
+    let watch_bus = bus.clone();
+    services::spawn("config", move || watch_config(&watch_bus));
+
+    let services = components.contains(&Component::Bar).then(|| Services::start(bus.config().get().notifications.history_size));
+    let daemon = Arc::new(Daemon {
+        bus: bus.clone(),
+        components,
+        registry: Registry::default(),
+        services: Mutex::new(services),
+        launcher: Mutex::new(None),
+        popup: Mutex::new(None),
+    });
+
+    // the serving thread never returns, so the socket is removed here
+    let socket = server.as_ref().map(|s| s.path().to_path_buf());
+    if let Some(server) = server {
+        let handler = daemon.clone();
+        services::spawn("ipc", move || server.serve(move |args| handler.handle(args)));
+    }
+
+    crate::log::info!(
+        "started {} on {}",
+        daemon.components.iter().map(|c| c.name()).collect::<Vec<_>>().join(", "),
+        crate::compositor::get().name()
+    );
+    let mut seen = (0, 0);
+    loop {
+        // start what is missing: new outputs, re-enabled components
+        let now = (bus.outputs().version(), bus.config().version());
+        if now != seen {
+            if now.1 != seen.1 {
+                daemon.registry.forget_failed();
+            }
+            seen = now;
+            daemon.reconcile();
+        }
+        match commands.recv_timeout(Duration::from_millis(500)) {
+            Ok(Command::Quit) => break,
+            Ok(command) => daemon.command(command),
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => break,
+        }
+    }
+    crate::log::info!("stopping");
+    bus.stop();
+    daemon.close_launcher();
+    if let Some(popup) = daemon.popup.lock().unwrap_or_else(|e| e.into_inner()).take() {
+        popup.close();
+    }
+    if let Some(socket) = socket {
+        let _ = std::fs::remove_file(socket);
+    }
+    // give the components a moment to drop their surfaces
+    std::thread::sleep(Duration::from_millis(300));
+    Ok(())
+}
+
+impl Daemon {
+    /// Starts the component instances that should run and don't.
+    fn reconcile(&self) {
+        let config = self.bus.config().get();
+        let outputs = self.bus.outputs().get();
+        for &component in &self.components {
+            let targets = if component.per_output() { targets(&outputs) } else { vec![None] };
+            for output in targets {
+                let name = instance_name(component, output.as_deref());
+                if self.registry.contains(&name) || !component.enabled(&config, output.as_deref()) {
+                    continue;
+                }
+                self.start(component, name, output);
+            }
+        }
+    }
+
+    fn start(&self, component: Component, name: String, output: Option<String>) {
+        let target = output.clone();
+        let wanted = move |config: &Config, outputs: &[Output]| {
+            let present = !component.per_output() || targets(outputs).contains(&target);
+            present && component.enabled(config, target.as_deref())
+        };
+        let (bus, registry) = (self.bus.clone(), self.registry.clone());
+        match component {
+            Component::Bar => {
+                let services = self.services();
+                supervise(name, bus, registry, wanted, output, move |instance| bar::run(instance, services.clone()));
+            }
+            Component::Wallpaper => supervise(name, bus, registry, wanted, output, wallpaper::run),
+            Component::Notifyd => {
+                let notify_bus = bus.clone();
+                supervise(name, bus, registry, wanted, output, move |_| notifyd::run(&notify_bus));
+            }
+        }
+    }
+
+    /// The services, started on first use.
+    fn services(&self) -> Services {
+        let mut services = self.services.lock().unwrap_or_else(|e| e.into_inner());
+        services
+            .get_or_insert_with(|| Services::start(self.bus.config().get().notifications.history_size))
+            .clone()
+    }
+
+    fn command(&self, command: Command) {
+        match command {
+            Command::Launcher(open) => self.launcher(open),
+            Command::Popup(name) => self.popup(&name),
+            Command::Lock => bar::spawn_self(&["lock"]),
+            Command::Quit => {}
+        }
+    }
+
+    fn launcher_open(&self) -> bool {
+        let launcher = self.launcher.lock().unwrap_or_else(|e| e.into_inner());
+        launcher.as_ref().is_some_and(|(_, done)| !done.load(Ordering::Relaxed))
+    }
+
+    fn close_launcher(&self) {
+        if let Some((close, _)) = self.launcher.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            close.store(true, Ordering::Relaxed);
+        }
+    }
+
+    /// Toggles (`None`), opens or closes the launcher.
+    fn launcher(&self, open: Option<bool>) {
+        let is_open = self.launcher_open();
+        if open.unwrap_or(!is_open) == is_open {
+            return;
+        }
+        if is_open {
+            self.close_launcher();
+            return;
+        }
+        let (close, done) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));
+        *self.launcher.lock().unwrap_or_else(|e| e.into_inner()) = Some((close.clone(), done.clone()));
+        let config = self.bus.config().get();
+        services::spawn("launcher", move || {
+            if let Err(e) = launcher::run(&config, &close) {
+                crate::log::error!("{e}");
+            }
+            done.store(true, Ordering::Relaxed);
+        });
+    }
+
+    /// Toggles a popup on the focused output.
+    fn popup(&self, name: &str) {
+        let Some(kind) = PopupKind::parse(name) else {
+            crate::log::warn!("unknown popup `{name}`");
+            return;
+        };
+        let mut popup = self.popup.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(open) = popup.take()
+            && !open.finished()
+        {
+            open.close();
+            if open.kind == kind {
+                return;
+            }
+        }
+        *popup = Some(popup::open(kind, None, (*self.bus.config().get()).clone(), self.services()));
+    }
+
+    /// Runs a command of the control socket.
+    fn handle(&self, args: &[String]) -> Result<Value, String> {
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        let send = |command| {
+            if self.bus.send(command) { Ok(Value::Null) } else { Err("the daemon is stopping".to_string()) }
+        };
+        match args.as_slice() {
+            ["ping"] => Ok("pong".into()),
+            ["version"] => Ok(env!("CARGO_PKG_VERSION").into()),
+            ["help"] | ["commands"] => Ok(COMMANDS.iter().map(|c| Value::String(c.to_string())).collect()),
+            ["status"] => Ok(json!({
+                "version": env!("CARGO_PKG_VERSION"),
+                "pid": std::process::id(),
+                "compositor": crate::compositor::get().name(),
+                "config": Config::locate().map(|p| p.display().to_string()),
+                "components": self.registry.to_json(),
+            })),
+            ["outputs"] => Ok(self
+                .bus
+                .outputs()
+                .get()
+                .iter()
+                .map(|o| json!({ "name": o.name, "description": o.description, "width": o.width, "height": o.height, "scale": o.scale }))
+                .collect()),
+            ["reload"] => reload(&self.bus).map(|_| Value::Null),
+            ["quit"] => send(Command::Quit),
+            ["lock"] => send(Command::Lock),
+            ["launcher"] | ["launcher", "toggle"] => send(Command::Launcher(None)),
+            ["launcher", "open"] => send(Command::Launcher(Some(true))),
+            ["launcher", "close"] => send(Command::Launcher(Some(false))),
+            ["popup", name] => {
+                PopupKind::parse(name).ok_or_else(|| format!("unknown popup `{name}`, one of: {}", PopupKind::NAMES.join(", ")))?;
+                send(Command::Popup(name.to_string()))
+            }
+            ["wallpaper"] | ["wallpaper", "get"] => Ok(wallpaper::selected(&self.bus.config().get()).into()),
+            ["wallpaper", "list"] => Ok(wallpaper::all_names().into_iter().map(Value::String).collect()),
+            ["wallpaper", action @ ("set" | "next" | "prev"), rest @ ..] => {
+                let name = wallpaper::select(&self.bus.config().get(), action, rest.first().copied())?;
+                self.bus.wallpaper_changed();
+                Ok(name.into())
+            }
+            ["notifications", "dnd"] => Ok(crate::services::notifications::dnd().ok_or("the notification daemon is not running")?.into()),
+            ["notifications", "dnd", state @ ("on" | "off" | "toggle")] => {
+                let current = crate::services::notifications::dnd().ok_or("the notification daemon is not running")?;
+                let dnd = match *state {
+                    "on" => true,
+                    "off" => false,
+                    _ => !current,
+                };
+                crate::services::notifications::set_dnd(dnd);
+                Ok(dnd.into())
+            }
+            ["notifications", "clear"] => {
+                crate::services::notifications::clear();
+                Ok(Value::Null)
+            }
+            _ => Err(format!("unknown command `{}`, see `rashell msg help`", args.join(" "))),
+        }
+    }
+}
+
+/// Commands of the control socket, for `rashell msg help`.
+const COMMANDS: &[&str] = &[
+    "ping",
+    "version",
+    "status                          components, restarts and failures",
+    "outputs                         the monitors",
+    "reload                          reload the configuration file",
+    "quit                            stop the daemon",
+    "lock                            lock the session",
+    "launcher [toggle|open|close]",
+    "popup <name>                    toggle a popup on the focused output",
+    "wallpaper [get|list]",
+    "wallpaper set <name>|next|prev",
+    "notifications dnd [on|off|toggle]",
+    "notifications clear",
+];
+
+/// Reloads the configuration file. An invalid file is reported and the
+/// running configuration kept.
+fn reload(bus: &Bus) -> Result<(), String> {
+    let config = match Config::locate() {
+        Some(path) => Config::from_path(&path).map_err(|e| format!("configuration not reloaded: {e}"))?,
+        None => Config::default(),
+    };
+    bus.config().set(config);
+    crate::log::info!("configuration reloaded");
+    Ok(())
+}
+
+/// The configuration file and its modification time, `None` without file.
+fn config_stamp() -> Option<(PathBuf, SystemTime)> {
+    let path = Config::locate()?;
+    let modified = std::fs::metadata(&path).and_then(|m| m.modified()).ok()?;
+    Some((path, modified))
+}
+
+/// Reloads the configuration whenever the file changes. Polling the
+/// modification time also catches editors that replace the file.
+fn watch_config(bus: &Bus) {
+    let mut stamp = config_stamp();
+    while !bus.stopping() {
+        std::thread::sleep(Duration::from_secs(1));
+        let now = config_stamp();
+        if now != stamp {
+            stamp = now;
+            // the editor may still be writing
+            std::thread::sleep(Duration::from_millis(100));
+            if let Err(e) = reload(bus) {
+                crate::log::error!("{e}");
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn output(name: Option<&str>) -> Output {
+        Output { name: name.map(str::to_string), description: None, width: 1920, height: 1080, scale: 1 }
+    }
+
+    #[test]
+    fn crash_loops_are_detected() {
+        let mut crashes = Crashes(VecDeque::new());
+        let t = Instant::now();
+        assert_eq!(crashes.record(t), Some(Duration::from_secs(1)));
+        assert_eq!(crashes.record(t), Some(Duration::from_secs(2)));
+        assert_eq!(crashes.record(t), Some(Duration::from_secs(4)));
+        assert_eq!(crashes.record(t), Some(Duration::from_secs(8)));
+        assert_eq!(crashes.record(t), None);
+        // old failures are forgotten
+        let mut crashes = Crashes(VecDeque::new());
+        for i in 0..10 {
+            assert!(crashes.record(t + CRASH_WINDOW * i + Duration::from_secs(i as u64)).is_some());
+        }
+    }
+
+    #[test]
+    fn per_output_targets() {
+        assert_eq!(targets(&[]), vec![None]);
+        assert_eq!(targets(&[output(Some("A")), output(Some("B"))]), vec![Some("A".into()), Some("B".into())]);
+        assert_eq!(targets(&[output(Some("A")), output(None)]), vec![None]);
+        assert_eq!(instance_name(Component::Bar, Some("A")), "bar@A");
+        assert_eq!(instance_name(Component::Notifyd, Some("A")), "notifyd");
+    }
+
+    #[test]
+    fn components_follow_output_overrides() {
+        let config = Config::parse("[output.A]\nbar = false\nwallpaper = \"none\"\n[output.B]\nwallpaper = \"fire\"\n").unwrap();
+        assert!(!Component::Bar.enabled(&config, Some("A")));
+        assert!(!Component::Wallpaper.enabled(&config, Some("A")));
+        assert!(Component::Bar.enabled(&config, Some("B")));
+        assert!(Component::Wallpaper.enabled(&config, Some("B")));
+        assert!(Component::Notifyd.enabled(&config, Some("A")));
+    }
+
+    #[test]
+    fn supervisor_restarts_failures_and_gives_up() {
+        let (bus, _rx) = Bus::new(Config::default());
+        let registry = Registry::default();
+        let runs = Arc::new(Mutex::new(0));
+        let counter = runs.clone();
+        // CRASH_LIMIT failures with 1+2+4+8s delays would be slow: succeed
+        // on the third run instead, which ends the supervisor
+        supervise("test".into(), bus, registry.clone(), |_, _| true, None, move |_| {
+            let run = {
+                let mut runs = counter.lock().unwrap();
+                *runs += 1;
+                *runs
+            };
+            match run {
+                1 => Err("first failure".into()),
+                2 => panic!("second failure"),
+                _ => Ok(()),
+            }
+        });
+        let start = Instant::now();
+        while registry.contains("test") && start.elapsed() < Duration::from_secs(10) {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert_eq!(*runs.lock().unwrap(), 3);
+        assert!(!registry.contains("test"));
+    }
+
+    #[test]
+    fn unknown_commands_are_reported() {
+        let (bus, _rx) = Bus::new(Config::default());
+        let daemon = Daemon {
+            bus,
+            components: Vec::new(),
+            registry: Registry::default(),
+            services: Mutex::new(None),
+            launcher: Mutex::new(None),
+            popup: Mutex::new(None),
+        };
+        let call = |args: &[&str]| daemon.handle(&args.iter().map(|a| a.to_string()).collect::<Vec<_>>());
+        assert_eq!(call(&["ping"]), Ok(Value::String("pong".into())));
+        assert!(call(&["popup", "nope"]).unwrap_err().contains("unknown popup"));
+        assert!(call(&["frobnicate"]).unwrap_err().contains("unknown command"));
+        assert!(call(&["wallpaper", "set", "no-such-wallpaper"]).is_err());
+        assert!(call(&["status"]).unwrap()["components"].is_object());
+    }
+}

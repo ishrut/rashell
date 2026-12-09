@@ -1,4 +1,6 @@
-//! Lock screen using the `ext-session-lock-v1` protocol.
+//! Lock screen using the `ext-session-lock-v1` protocol, through raclettui's
+//! [`SessionLock`]: one window per output, outputs plugged in while locked
+//! get one too.
 //!
 //! Unlike a layer surface, a session lock is enforced by the compositor: if
 //! rashell crashes the session stays locked, and running `rashell lock`
@@ -10,30 +12,21 @@
 //! PAM service configuration.
 
 use std::io::Write;
-use std::os::fd::{AsFd, AsRawFd};
-use std::os::unix::fs::{FileExt, PermissionsExt};
+use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use raclettui::colors::RaclettuiColor;
-use raclettui::events::{KeyCode, KeyEvent, WindowEvent};
-use raclettui::TerminalBuffer;
+use raclettui::event::{Event, KeyCode, KeyEventKind, KeyEventState, KeyboardEnhancementFlags};
+use raclettui::lock::SessionLock;
+use ratatui::Terminal;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Clear, Paragraph, Widget};
-use wayland_client::protocol::{wl_buffer, wl_compositor, wl_keyboard, wl_output, wl_registry, wl_seat, wl_shm, wl_shm_pool, wl_surface};
-use wayland_client::{Connection, Dispatch, QueueHandle, WEnum, delegate_noop};
-use wayland_protocols::ext::session_lock::v1::client::{
-    ext_session_lock_manager_v1::ExtSessionLockManagerV1,
-    ext_session_lock_surface_v1::{self, ExtSessionLockSurfaceV1},
-    ext_session_lock_v1::{self, ExtSessionLockV1},
-};
-use xkbcommon::xkb;
 
 use crate::config::{Config, Theme};
 use crate::ui;
@@ -45,7 +38,7 @@ extern "C" fn on_sigusr1(_: libc::c_int) {
 }
 
 /// Finds the setuid password helper.
-fn helper() -> Option<PathBuf> {
+pub(crate) fn helper() -> Option<PathBuf> {
     ["/run/wrappers/bin/unix_chkpwd", "/usr/bin/unix_chkpwd", "/usr/sbin/unix_chkpwd", "/sbin/unix_chkpwd", "/bin/unix_chkpwd"]
         .iter()
         .map(PathBuf::from)
@@ -128,68 +121,6 @@ impl Drop for Secret {
     }
 }
 
-struct Shm {
-    file: std::fs::File,
-    pool: wl_shm_pool::WlShmPool,
-    buffer: wl_buffer::WlBuffer,
-}
-
-impl Drop for Shm {
-    fn drop(&mut self) {
-        self.buffer.destroy();
-        self.pool.destroy();
-    }
-}
-
-struct LockSurface {
-    /// Registry name of the output.
-    output: u32,
-    surface: wl_surface::WlSurface,
-    lock_surface: ExtSessionLockSurfaceV1,
-    size: (u32, u32),
-    shm: Option<Shm>,
-    pixels: Option<TerminalBuffer>,
-    previous: Option<Buffer>,
-    /// Since when the compositor reads the buffer, it must not be written to.
-    busy: Option<Instant>,
-}
-
-impl Drop for LockSurface {
-    fn drop(&mut self) {
-        self.lock_surface.destroy();
-        self.surface.destroy();
-    }
-}
-
-struct State {
-    compositor: Option<wl_compositor::WlCompositor>,
-    shm: Option<wl_shm::WlShm>,
-    seat: Option<wl_seat::WlSeat>,
-    manager: Option<ExtSessionLockManagerV1>,
-    /// `(registry name, output)`
-    outputs: Vec<(u32, wl_output::WlOutput)>,
-    lock: Option<ExtSessionLockV1>,
-    surfaces: Vec<LockSurface>,
-    locked: bool,
-    finished: bool,
-    keyboard: Option<wl_keyboard::WlKeyboard>,
-    xkb: Option<xkb::State>,
-    keys: Vec<KeyEvent>,
-}
-
-impl State {
-    fn add_surface(&mut self, name: u32, output: &wl_output::WlOutput, qh: &QueueHandle<Self>) {
-        let (Some(compositor), Some(lock)) = (&self.compositor, &self.lock) else { return };
-        let surface = compositor.create_surface(qh, ());
-        let lock_surface = lock.get_lock_surface(&surface, output, qh, name);
-        self.surfaces.push(LockSurface { output: name, surface, lock_surface, size: (0, 0), shm: None, pixels: None, previous: None, busy: None });
-    }
-
-    fn caps_lock(&self) -> bool {
-        self.xkb.as_ref().is_some_and(|s| s.mod_name_is_active(xkb::MOD_NAME_CAPS, xkb::STATE_MODS_LOCKED))
-    }
-}
-
 /// What the lock screen shows.
 struct View<'a> {
     theme: &'a Theme,
@@ -208,57 +139,39 @@ pub fn run(config: &Config) -> Result<(), String> {
     let user = username().ok_or("unknown user")?;
     let host = hostname();
     let font_size = config.lock.font_size.unwrap_or(config.font_size);
-    let builder = ui::builder(config, "rashell-lock", font_size);
-    builder.get_font().map_err(|e| format!("cannot load the font: {e}"))?;
-
-    let conn = Connection::connect_to_env().map_err(|e| e.to_string())?;
-    let mut queue = conn.new_event_queue();
-    let qh = queue.handle();
-    conn.display().get_registry(&qh, ());
-    let mut state = State {
-        compositor: None,
-        shm: None,
-        seat: None,
-        manager: None,
-        outputs: Vec::new(),
-        lock: None,
-        surfaces: Vec::new(),
-        locked: false,
-        finished: false,
-        keyboard: None,
-        xkb: None,
-        keys: Vec::new(),
-    };
-    queue.roundtrip(&mut state).map_err(|e| e.to_string())?;
-    let manager = state.manager.clone().ok_or("the compositor does not support ext-session-lock-v1")?;
-    if state.compositor.is_none() || state.shm.is_none() {
-        return Err("missing wl_compositor or wl_shm".into());
-    }
+    // releases and lock keys too, for the caps lock warning
+    let builder = ui::builder(config, "rashell-lock", font_size).set_keyboard_enhancement_flags(
+        KeyboardEnhancementFlags::REPORT_EVENT_TYPES | KeyboardEnhancementFlags::REPORT_ALL_KEYS_AS_ESCAPE_CODES,
+    );
 
     unsafe { libc::signal(libc::SIGUSR1, on_sigusr1 as *const () as libc::sighandler_t) };
 
-    state.lock = Some(manager.lock(&qh, ()));
-    let outputs = state.outputs.clone();
-    for (name, output) in &outputs {
-        state.add_surface(*name, output, &qh);
-    }
-    while !state.locked && !state.finished {
-        queue.blocking_dispatch(&mut state).map_err(|e| e.to_string())?;
-    }
-    if state.finished {
-        return Err("the session could not be locked, is another locker running?".into());
-    }
+    let mut lock = SessionLock::lock(builder).map_err(|e| match e {
+        raclettui::Error::LockRefused => "the session could not be locked, is another locker running?".to_string(),
+        e => format!("cannot lock the session: {e}"),
+    })?;
+    crate::log::info!("locked");
+    let events = lock.event_reader();
+    let mut terminals: Vec<ui::Term> = Vec::new();
 
     let theme = config.theme;
     let (tx, rx) = mpsc::channel::<bool>();
     let mut password = Secret::default();
     let mut verifying = false;
     let mut failures = 0;
+    let mut caps = false;
     let mut message: Option<(String, Color)> = None;
     let start = Instant::now();
 
+    // from here on errors are logged, never returned: returning would leave
+    // the session locked without a way to unlock
     loop {
         if FORCE_UNLOCK.load(Ordering::SeqCst) {
+            crate::log::warn!("unlocked by SIGUSR1");
+            break;
+        }
+        if !lock.is_locked() {
+            crate::log::warn!("the compositor ended the lock");
             break;
         }
         if let Ok(ok) = rx.try_recv() {
@@ -270,8 +183,46 @@ pub fn run(config: &Config) -> Result<(), String> {
             message = Some((format!("wrong password ({failures})"), theme.red));
         }
 
-        for key in std::mem::take(&mut state.keys) {
-            if verifying || !(key.is_press() || key.is_repeat()) {
+        // a window per output, also for outputs plugged in while locked
+        match lock.new_windows() {
+            Ok(windows) => {
+                for (output, window) in windows {
+                    match Terminal::new(window) {
+                        Ok(terminal) => terminals.push(terminal),
+                        Err(e) => crate::log::error!("lock screen on {:?}: {e}", output.name),
+                    }
+                }
+            }
+            Err(e) => crate::log::error!("cannot cover new outputs: {e}"),
+        }
+        terminals.retain(|t| !t.backend().is_closed());
+
+        // only the changed cells are rendered, so drawing every tick is cheap
+        let view = View {
+            theme: &theme,
+            user: &user,
+            host: &host,
+            typed: password.chars(),
+            message: message.as_ref().map(|(m, c)| (m.as_str(), *c)),
+            caps,
+            t: start.elapsed().as_secs_f32(),
+        };
+        for terminal in &mut terminals {
+            if let Err(e) = terminal.draw(|f| {
+                let area = f.area();
+                draw(f.buffer_mut(), area, &view);
+            }) {
+                crate::log::error!("lock screen render failed: {e}");
+            }
+        }
+
+        let mut next = events.poll(Duration::from_millis(100));
+        while let Ok(true) = next {
+            let Ok(event) = events.read() else { break };
+            next = events.poll(Duration::ZERO);
+            let Event::Key(key) = event else { continue };
+            caps = key.state.contains(KeyEventState::CAPS_LOCK);
+            if verifying || key.kind == KeyEventKind::Release {
                 continue;
             }
             match &key.code {
@@ -285,8 +236,8 @@ pub fn run(config: &Config) -> Result<(), String> {
                 }
                 KeyCode::Backspace => password.pop(),
                 KeyCode::Esc => password.clear(),
-                KeyCode::Char('u') if key.ctrl => password.clear(),
-                KeyCode::Char(c) if !key.ctrl => {
+                KeyCode::Char('u') if ui::ctrl(&key) => password.clear(),
+                KeyCode::Char(c) if !ui::ctrl(&key) => {
                     password.push(*c);
                     if message.as_ref().is_some_and(|m| m.1 == theme.red) {
                         message = None;
@@ -295,133 +246,17 @@ pub fn run(config: &Config) -> Result<(), String> {
                 _ => {}
             }
         }
-
-        // only the changed cells are repainted, so drawing every tick is cheap
-        let t = start.elapsed().as_secs_f32();
-        let view = View {
-            theme: &theme,
-            user: &user,
-            host: &host,
-            typed: password.chars(),
-            message: message.as_ref().map(|(m, c)| (m.as_str(), *c)),
-            caps: state.caps_lock(),
-            t,
-        };
-        for surface in &mut state.surfaces {
-            if let Err(e) = render(surface, &view, &builder, state.shm.as_ref(), &qh) {
-                eprintln!("rashell: lock screen render failed: {e}");
-            }
-        }
-
-        // wait for wayland events for up to 100ms
-        conn.flush().map_err(|e| e.to_string()).ok();
-        if let Some(guard) = queue.prepare_read() {
-            let mut fds = [libc::pollfd { fd: guard.connection_fd().as_raw_fd(), events: libc::POLLIN, revents: 0 }];
-            if unsafe { libc::poll(fds.as_mut_ptr(), 1, 100) } > 0 {
-                let _ = guard.read();
-            }
-        }
-        if queue.dispatch_pending(&mut state).is_err() {
+        if let Err(e) = next {
             // the compositor is gone, nothing is locked anymore
+            crate::log::warn!("lost the compositor: {e}");
             return Ok(());
         }
     }
 
-    if let Some(lock) = state.lock.take() {
-        state.surfaces.clear();
-        lock.unlock_and_destroy();
-        let _ = queue.roundtrip(&mut state);
-    }
+    drop(terminals);
+    lock.unlock().map_err(|e| e.to_string())?;
+    crate::log::info!("unlocked");
     Ok(())
-}
-
-/// Draws the lock screen of one output, only repainting the changed cells.
-fn render(
-    surface: &mut LockSurface,
-    view: &View,
-    builder: &raclettui::WindowBuilder,
-    shm: Option<&wl_shm::WlShm>,
-    qh: &QueueHandle<State>,
-) -> Result<(), String> {
-    let (w, h) = surface.size;
-    // a compositor may keep the buffer until a new one is attached
-    let busy = surface.busy.is_some_and(|since| since.elapsed() < Duration::from_millis(500));
-    if w == 0 || h == 0 || busy {
-        return Ok(());
-    }
-    if surface.pixels.as_ref().is_none_or(|p| p.window_size() != (w, h)) {
-        let font = builder.get_font().map_err(|e| e.to_string())?;
-        surface.pixels = Some(TerminalBuffer::new(w, h, font, builder.font_size));
-        surface.previous = None;
-        let shm = shm.ok_or("no wl_shm")?;
-        let size = (w * h * 4) as i32;
-        let file = tempfile::tempfile().map_err(|e| e.to_string())?;
-        file.set_len(size as u64).map_err(|e| e.to_string())?;
-        let pool = shm.create_pool(file.as_fd(), size, qh, ());
-        let buffer = pool.create_buffer(0, w as i32, h as i32, (w * 4) as i32, wl_shm::Format::Argb8888, qh, surface.output);
-        surface.shm = Some(Shm { file, pool, buffer });
-    }
-    let pixels = surface.pixels.as_mut().ok_or("no pixel buffer")?;
-    let (cols, rows) = pixels.grid_dims();
-    let area = Rect::new(0, 0, cols as u16, rows as u16);
-    let mut buf = Buffer::empty(area);
-    draw(&mut buf, area, view);
-
-    let changed: Vec<(u16, u16)> = match &surface.previous {
-        Some(prev) if prev.area == area => prev.diff(&buf).into_iter().map(|(x, y, _)| (x, y)).collect(),
-        _ => area.positions().map(|p| (p.x, p.y)).collect(),
-    };
-    if changed.is_empty() && surface.previous.is_some() {
-        return Ok(());
-    }
-    let to_color = |c: Color, fallback: Color| match c {
-        Color::Reset => to_color_rgb(fallback),
-        c => to_color_rgb(c),
-    };
-    for (x, y) in changed {
-        let cell = &buf[(x, y)];
-        let (mut fg, mut bg) = (to_color(cell.fg, view.theme.fg), to_color(cell.bg, view.theme.bg));
-        if cell.modifier.contains(Modifier::REVERSED) {
-            std::mem::swap(&mut fg, &mut bg);
-        }
-        pixels.set_bg_at_cell(x as u32, y as u32, &bg);
-        let ch = cell.symbol().chars().next().unwrap_or(' ');
-        pixels.set_char_at_cell(ch, x as u32, y as u32, &fg);
-    }
-    // the pixels right of and below the grid
-    if surface.previous.is_none() {
-        fill_margins(pixels, to_color_rgb(view.theme.bg), cols, rows);
-    }
-    surface.previous = Some(buf);
-
-    let shm = surface.shm.as_ref().ok_or("no shm buffer")?;
-    shm.file.write_all_at(&pixels.inner, 0).map_err(|e| e.to_string())?;
-    surface.surface.attach(Some(&shm.buffer), 0, 0);
-    surface.surface.damage_buffer(0, 0, w as i32, h as i32);
-    surface.surface.commit();
-    surface.busy = Some(Instant::now());
-    Ok(())
-}
-
-fn to_color_rgb(c: Color) -> RaclettuiColor {
-    match c {
-        Color::Rgb(r, g, b) => RaclettuiColor::from_rgb(r, g, b),
-        c => RaclettuiColor::from(c),
-    }
-}
-
-fn fill_margins(pixels: &mut TerminalBuffer, color: RaclettuiColor, cols: u32, rows: u32) {
-    let (w, h) = pixels.window_size();
-    let (r, g, b, a) = color.to_rgba();
-    let (grid_w, grid_h) = (cols * pixels.cell_width, rows * pixels.cell_height);
-    for y in 0..h {
-        for x in 0..w {
-            if x >= grid_w || y >= grid_h {
-                let i = ((y * w + x) * 4) as usize;
-                pixels.inner[i..i + 4].copy_from_slice(&[b, g, r, a]);
-            }
-        }
-    }
 }
 
 /// 3x5 pixel digits for the clock.
@@ -526,107 +361,6 @@ fn draw(buf: &mut Buffer, area: Rect, v: &View) {
     Paragraph::new("enter unlock · esc clear").centered().style(Style::new().fg(theme.dim)).render(hint, buf);
 }
 
-impl Dispatch<wl_registry::WlRegistry, ()> for State {
-    fn event(state: &mut Self, registry: &wl_registry::WlRegistry, event: wl_registry::Event, _: &(), _: &Connection, qh: &QueueHandle<Self>) {
-        match event {
-            wl_registry::Event::Global { name, interface, version } => match interface.as_str() {
-                "wl_compositor" => state.compositor = Some(registry.bind(name, version.min(4), qh, ())),
-                "wl_shm" => state.shm = Some(registry.bind(name, 1, qh, ())),
-                "wl_seat" if state.seat.is_none() => state.seat = Some(registry.bind(name, version.min(7), qh, ())),
-                "ext_session_lock_manager_v1" => state.manager = Some(registry.bind(name, 1, qh, ())),
-                "wl_output" => {
-                    let output: wl_output::WlOutput = registry.bind(name, version.min(4), qh, ());
-                    // outputs plugged in while locked get a lock surface too
-                    if state.lock.is_some() {
-                        state.add_surface(name, &output, qh);
-                    }
-                    state.outputs.push((name, output));
-                }
-                _ => {}
-            },
-            wl_registry::Event::GlobalRemove { name } => {
-                state.surfaces.retain(|s| s.output != name);
-                state.outputs.retain(|(n, _)| *n != name);
-            }
-            _ => {}
-        }
-    }
-}
-
-impl Dispatch<ExtSessionLockV1, ()> for State {
-    fn event(state: &mut Self, _: &ExtSessionLockV1, event: ext_session_lock_v1::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
-        match event {
-            ext_session_lock_v1::Event::Locked => state.locked = true,
-            ext_session_lock_v1::Event::Finished => state.finished = true,
-            _ => {}
-        }
-    }
-}
-
-impl Dispatch<ExtSessionLockSurfaceV1, u32> for State {
-    fn event(state: &mut Self, lock_surface: &ExtSessionLockSurfaceV1, event: ext_session_lock_surface_v1::Event, output: &u32, _: &Connection, _: &QueueHandle<Self>) {
-        if let ext_session_lock_surface_v1::Event::Configure { serial, width, height } = event {
-            lock_surface.ack_configure(serial);
-            if let Some(surface) = state.surfaces.iter_mut().find(|s| s.output == *output) {
-                surface.size = (width, height);
-            }
-        }
-    }
-}
-
-impl Dispatch<wl_buffer::WlBuffer, u32> for State {
-    fn event(state: &mut Self, _: &wl_buffer::WlBuffer, event: wl_buffer::Event, output: &u32, _: &Connection, _: &QueueHandle<Self>) {
-        if let wl_buffer::Event::Release = event
-            && let Some(surface) = state.surfaces.iter_mut().find(|s| s.output == *output) {
-                surface.busy = None;
-            }
-    }
-}
-
-impl Dispatch<wl_seat::WlSeat, ()> for State {
-    fn event(state: &mut Self, seat: &wl_seat::WlSeat, event: wl_seat::Event, _: &(), _: &Connection, qh: &QueueHandle<Self>) {
-        if let wl_seat::Event::Capabilities { capabilities: WEnum::Value(caps) } = event
-            && caps.contains(wl_seat::Capability::Keyboard) && state.keyboard.is_none() {
-                state.keyboard = Some(seat.get_keyboard(qh, ()));
-            }
-    }
-}
-
-impl Dispatch<wl_keyboard::WlKeyboard, ()> for State {
-    fn event(state: &mut Self, _: &wl_keyboard::WlKeyboard, event: wl_keyboard::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
-        match event {
-            wl_keyboard::Event::Keymap { fd, size, .. } => {
-                let context = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
-                let keymap = unsafe {
-                    xkb::Keymap::new_from_fd(&context, fd, size as usize, xkb::KEYMAP_FORMAT_TEXT_V1, xkb::KEYMAP_COMPILE_NO_FLAGS)
-                };
-                if let Ok(Some(keymap)) = keymap {
-                    state.xkb = Some(xkb::State::new(&keymap));
-                }
-            }
-            wl_keyboard::Event::Key { key, state: WEnum::Value(key_state), .. } => {
-                if let Some(xkb) = &state.xkb
-                    && let WindowEvent::Keyboard(event) = WindowEvent::new_keyboard_event(xkb, key, key_state as u32) {
-                        state.keys.push(event);
-                    }
-            }
-            wl_keyboard::Event::Modifiers { mods_depressed, mods_latched, mods_locked, group, .. } => {
-                if let Some(xkb) = &mut state.xkb {
-                    xkb.update_mask(mods_depressed, mods_latched, mods_locked, 0, 0, group);
-                }
-            }
-            _ => {}
-        }
-    }
-}
-
-delegate_noop!(State: ignore wl_compositor::WlCompositor);
-delegate_noop!(State: ignore wl_surface::WlSurface);
-delegate_noop!(State: ignore wl_shm::WlShm);
-delegate_noop!(State: ignore wl_shm_pool::WlShmPool);
-delegate_noop!(State: ignore wl_output::WlOutput);
-delegate_noop!(State: ignore ExtSessionLockManagerV1);
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -651,7 +385,7 @@ mod tests {
             let view = View { theme: &theme, user: "ishrut", host: "alice", typed: 7, message: None, caps: true, t: 1.0 };
             draw(&mut buf, area, &view);
             if let (Some(dir), 120) = (&preview, w) {
-                crate::wallpaper::tests::write_ppm(&buf, &dir.join("lock.ppm"));
+                crate::wallpaper::tests::write_png(&buf, &dir.join("lock.png"));
             }
         }
     }

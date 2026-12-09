@@ -1,8 +1,9 @@
-//! A small client for the niri IPC socket (`$NIRI_SOCKET`).
+//! The niri backend: a small client for the niri IPC socket (`$NIRI_SOCKET`).
 //!
 //! Messages are JSON documents, one per line. The structures are parsed
 //! leniently from [`serde_json::Value`]s so that newer niri versions adding
-//! fields or events keep working.
+//! fields or events keep working, then converted to the compositor
+//! independent [`State`](super::State).
 
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
@@ -11,77 +12,83 @@ use std::time::Duration;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use super::{Backend, State};
+
 #[derive(Debug, Clone, Deserialize)]
-pub struct Workspace {
-    pub id: u64,
-    pub idx: u64,
+struct Workspace {
+    id: u64,
+    idx: u64,
     #[serde(default)]
-    pub name: Option<String>,
+    name: Option<String>,
     #[serde(default)]
-    pub output: Option<String>,
+    output: Option<String>,
     #[serde(default)]
-    pub is_active: bool,
+    is_active: bool,
     #[serde(default)]
-    pub is_focused: bool,
+    is_focused: bool,
     #[serde(default)]
-    pub is_urgent: bool,
+    is_urgent: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]
-pub struct Window {
-    pub id: u64,
+struct Window {
+    id: u64,
     #[serde(default)]
-    pub title: Option<String>,
+    title: Option<String>,
     #[serde(default)]
-    pub app_id: Option<String>,
+    app_id: Option<String>,
     #[serde(default)]
-    pub workspace_id: Option<u64>,
+    workspace_id: Option<u64>,
     #[serde(default)]
-    pub is_focused: bool,
+    is_focused: bool,
     #[serde(default)]
-    pub is_urgent: bool,
+    is_urgent: bool,
     #[serde(default)]
-    pub layout: Option<Layout>,
+    layout: Option<Layout>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
-pub struct Layout {
+struct Layout {
     #[serde(default)]
-    pub pos_in_scrolling_layout: Option<(usize, usize)>,
+    pos_in_scrolling_layout: Option<(usize, usize)>,
 }
 
 #[derive(Debug, Clone, Default)]
-pub struct NiriState {
-    pub connected: bool,
-    pub workspaces: Vec<Workspace>,
-    pub windows: Vec<Window>,
+struct NiriState {
+    workspaces: Vec<Workspace>,
+    windows: Vec<Window>,
 }
 
 impl NiriState {
-    pub fn focused_output(&self) -> Option<&str> {
-        self.workspaces.iter().find(|w| w.is_focused).and_then(|w| w.output.as_deref())
-    }
-
-    /// Workspaces of the focused output, sorted by index.
-    pub fn output_workspaces(&self) -> Vec<&Workspace> {
-        let output = self.focused_output();
-        let mut list: Vec<_> = self
-            .workspaces
-            .iter()
-            .filter(|w| output.is_none() || w.output.as_deref() == output)
-            .collect();
-        list.sort_by_key(|w| w.idx);
-        list
-    }
-
-    /// Windows of the active workspace of the focused output, in layout order.
-    pub fn workspace_windows(&self) -> Vec<&Window> {
-        let Some(ws) = self.workspaces.iter().find(|w| w.is_focused) else { return Vec::new() };
-        let mut list: Vec<_> = self.windows.iter().filter(|w| w.workspace_id == Some(ws.id)).collect();
-        list.sort_by_key(|w| {
-            w.layout.as_ref().and_then(|l| l.pos_in_scrolling_layout).unwrap_or((usize::MAX, 0))
-        });
-        list
+    fn to_state(&self) -> State {
+        State {
+            workspaces: self
+                .workspaces
+                .iter()
+                .map(|w| super::Workspace {
+                    id: w.id,
+                    idx: w.idx,
+                    name: w.name.clone(),
+                    output: w.output.clone(),
+                    is_active: w.is_active,
+                    is_focused: w.is_focused,
+                    is_urgent: w.is_urgent,
+                })
+                .collect(),
+            windows: self
+                .windows
+                .iter()
+                .map(|w| super::Window {
+                    id: w.id,
+                    title: w.title.clone(),
+                    app_id: w.app_id.clone(),
+                    workspace_id: w.workspace_id,
+                    is_focused: w.is_focused,
+                    is_urgent: w.is_urgent,
+                    order: w.layout.as_ref().and_then(|l| l.pos_in_scrolling_layout).unwrap_or((usize::MAX, 0)),
+                })
+                .collect(),
+        }
     }
 
     /// Applies an event of the event stream.
@@ -182,56 +189,89 @@ pub fn request(req: Value) -> Result<Value, String> {
 }
 
 /// Runs a niri action, e.g. `action("FocusWorkspace", json!({"reference": {"Id": 1}}))`.
-pub fn action(name: &str, args: Value) {
-    if let Err(e) = request(json!({ "Action": { name: args } })) {
-        eprintln!("rashell: niri action {name} failed: {e}");
+fn action(name: &str, args: Value) -> Result<(), String> {
+    request(json!({ "Action": { name: args } })).map(drop)
+}
+
+/// The niri backend, see the [module documentation](self).
+pub struct Niri;
+
+impl Backend for Niri {
+    fn name(&self) -> &'static str {
+        "niri"
     }
-}
 
-pub fn focus_workspace(id: u64) {
-    action("FocusWorkspace", json!({ "reference": { "Id": id } }));
-}
-
-pub fn focus_window(id: u64) {
-    action("FocusWindow", json!({ "id": id }));
-}
-
-/// Spawns a command through niri, so it is not a child of rashell.
-/// Falls back to spawning it directly when niri is unreachable.
-pub fn spawn(command: &[String]) {
-    if request(json!({ "Action": { "Spawn": { "command": command } } })).is_err()
-        && let Some((program, args)) = command.split_first() {
-            let args: Vec<&str> = args.iter().map(String::as_str).collect();
-            crate::ui::spawn_detached(program, &args);
-        }
-}
-
-pub fn spawn_sh(command: &str) {
-    spawn(&["sh".into(), "-c".into(), command.into()]);
-}
-
-/// Follows the niri event stream forever, calling `update` with the new state
-/// after every event. Reconnects when niri restarts.
-pub fn follow(mut update: impl FnMut(&NiriState)) {
-    let mut state = NiriState::default();
-    loop {
-        if let Ok(stream) = connect() {
-            let mut writer = &stream;
-            if writeln!(writer, "\"EventStream\"").is_ok() {
-                let reader = BufReader::new(&stream);
-                // the first line acknowledges the request
-                for line in reader.lines().skip(1) {
-                    let Ok(line) = line else { break };
-                    if let Ok(event) = serde_json::from_str::<Value>(&line) {
-                        state.connected = true;
-                        state.apply(&event);
-                        update(&state);
+    /// Follows the niri event stream. Reconnects when niri restarts.
+    fn follow(&self, update: &mut dyn FnMut(&State)) {
+        loop {
+            let mut niri = NiriState::default();
+            if let Ok(stream) = connect() {
+                let mut writer = &stream;
+                if writeln!(writer, "\"EventStream\"").is_ok() {
+                    let reader = BufReader::new(&stream);
+                    // the first line acknowledges the request
+                    for line in reader.lines().skip(1) {
+                        let Ok(line) = line else { break };
+                        if let Ok(event) = serde_json::from_str::<Value>(&line) {
+                            niri.apply(&event);
+                            update(&niri.to_state());
+                        }
                     }
                 }
             }
+            update(&State::default());
+            std::thread::sleep(Duration::from_secs(2));
         }
-        state = NiriState::default();
-        update(&state);
-        std::thread::sleep(Duration::from_secs(2));
+    }
+
+    fn focus_workspace(&self, id: u64) -> Result<(), String> {
+        action("FocusWorkspace", json!({ "reference": { "Id": id } }))
+    }
+
+    fn cycle_workspace(&self, down: bool) -> Result<(), String> {
+        action(if down { "FocusWorkspaceDown" } else { "FocusWorkspaceUp" }, json!({}))
+    }
+
+    fn focus_window(&self, id: u64) -> Result<(), String> {
+        action("FocusWindow", json!({ "id": id }))
+    }
+
+    fn spawn(&self, command: &[String]) -> Result<(), String> {
+        action("Spawn", json!({ "command": command }))
+    }
+
+    fn power_off_monitors(&self) -> Result<(), String> {
+        action("PowerOffMonitors", json!({}))
+    }
+
+    fn quit(&self) -> Result<(), String> {
+        action("Quit", json!({ "skip_confirmation": true }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn events_update_the_state() {
+        let mut niri = NiriState::default();
+        niri.apply(&json!({"WorkspacesChanged": {"workspaces": [
+            {"id": 1, "idx": 1, "output": "A", "is_active": true, "is_focused": true},
+            {"id": 2, "idx": 2, "output": "A", "is_active": false, "is_focused": false, "some_new_field": 3}
+        ]}}));
+        niri.apply(&json!({"WindowOpenedOrChanged": {"window": {"id": 7, "title": "t", "workspace_id": 2, "is_focused": true,
+            "layout": {"pos_in_scrolling_layout": [3, 1]}}}}));
+        niri.apply(&json!({"WorkspaceActivated": {"id": 2, "focused": true}}));
+        let state = niri.to_state();
+        assert_eq!(state.focused_output(), Some("A"));
+        assert_eq!(state.output_workspaces(None).iter().find(|w| w.is_focused).map(|w| w.id), Some(2));
+        let windows = state.workspace_windows(None);
+        assert_eq!(windows.len(), 1);
+        assert_eq!(windows[0].order, (3, 1));
+        niri.apply(&json!({"WindowClosed": {"id": 7}}));
+        assert!(niri.to_state().windows.is_empty());
+        // unknown events are ignored
+        niri.apply(&json!({"SomethingNew": {}}));
     }
 }

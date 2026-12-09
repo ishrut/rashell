@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use raclettui::events::{KeyCode, KeyEvent};
+use raclettui::event::{KeyCode, KeyEvent};
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};

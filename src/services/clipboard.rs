@@ -34,7 +34,7 @@ impl Clipboard {
         let (tx, rx) = mpsc::channel();
         super::spawn("clipboard", move || {
             if let Err(e) = run(shared, max, rx) {
-                eprintln!("rashell: clipboard history disabled: {e}");
+                crate::log::warn!("clipboard history disabled: {e}");
             }
         });
         Self { tx }

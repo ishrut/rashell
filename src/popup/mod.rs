@@ -15,9 +15,9 @@ mod volume;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use raclettui::events::{KeyCode, KeyEvent};
+use raclettui::event::{KeyCode, KeyEvent};
 use raclettui::{Anchor, KeyboardInteractivity, Layer};
 use ratatui::Frame;
 use ratatui::layout::{Position, Rect};
@@ -164,14 +164,27 @@ impl PopupKind {
     }
 }
 
-/// Opens a popup below the bar module at `x` pixels.
-pub fn open(kind: PopupKind, x: u32, bar_width: u32, config: Config, services: Services) -> Handle {
+/// Where a popup opened from the bar goes.
+#[derive(Debug, Clone)]
+pub struct Place {
+    /// Left edge of the module that opened it, in pixels.
+    pub x: u32,
+    /// Width of the bar in pixels.
+    pub bar_width: u32,
+    /// Output of the bar.
+    pub output: Option<String>,
+}
+
+/// Opens a popup on its own thread: below a bar module when `place` is
+/// given, otherwise centered under the screen edge with the keyboard
+/// grabbed (for key bindings).
+pub fn open(kind: PopupKind, place: Option<Place>, config: Config, services: Services) -> Handle {
     let close = Arc::new(AtomicBool::new(false));
     let done = Arc::new(AtomicBool::new(false));
     let (thread_close, thread_done) = (close.clone(), done.clone());
     crate::services::spawn("popup", move || {
-        if let Err(e) = show(kind, Some((x, bar_width)), config, services, &thread_close) {
-            eprintln!("rashell: popup failed: {e}");
+        if let Err(e) = show(kind, place, config, services, &thread_close) {
+            crate::log::warn!("popup failed: {e}");
         }
         thread_done.store(true, Ordering::Relaxed);
     });
@@ -188,7 +201,7 @@ pub fn standalone(config: Config, name: &str) -> Result<(), String> {
     show(kind, None, config, services, &AtomicBool::new(false))
 }
 
-fn show(kind: PopupKind, place: Option<(u32, u32)>, config: Config, services: Services, close: &AtomicBool) -> Result<(), String> {
+fn show(kind: PopupKind, place: Option<Place>, config: Config, services: Services, close: &AtomicBool) -> Result<(), String> {
     let ctx = Ctx { icons: icons::get(config.icons), config, services };
     let thread_close = close;
     match kind {
@@ -203,7 +216,7 @@ fn show(kind: PopupKind, place: Option<(u32, u32)>, config: Config, services: Se
     }
 }
 
-fn run<C: Content>(mut content: C, ctx: Ctx, place: Option<(u32, u32)>, close: &AtomicBool) -> Result<(), String> {
+fn run<C: Content>(mut content: C, ctx: Ctx, place: Option<Place>, close: &AtomicBool) -> Result<(), String> {
     let config = &ctx.config;
     let edge = match config.bar.position {
         crate::config::Position::Top => Anchor::Top,
@@ -218,19 +231,24 @@ fn run<C: Content>(mut content: C, ctx: Ctx, place: Option<(u32, u32)>, close: &
     let builder = builder.set_width(width).set_height(height);
     let builder = match place {
         // keep the popup on screen, aligned with the module when possible
-        Some((x, bar_width)) => {
-            let left = x.min(bar_width.saturating_sub(width + 8)).max(8) as i32;
-            builder
-                .set_anchors(vec![edge, Anchor::Left])
+        Some(place) => {
+            let left = place.x.min(place.bar_width.saturating_sub(width + 8)).max(8) as i32;
+            let builder = builder
+                .set_anchor(edge)
+                .set_anchor(Anchor::Left)
                 .set_margin(4, 0, 4, left)
-                .set_keyboard_interactivity(KeyboardInteractivity::OnDemand)
+                .set_keyboard_interactivity(KeyboardInteractivity::OnDemand);
+            match place.output {
+                Some(output) => builder.set_output(output),
+                None => builder,
+            }
         }
         None => builder
             .set_anchor(edge)
             .set_margin(4, 0, 4, 0)
             .set_keyboard_interactivity(KeyboardInteractivity::Exclusive),
     };
-    let (mut term, events) = ui::open(builder, config.renderer).map_err(|e| e.to_string())?;
+    let (mut term, events) = ui::open(builder).map_err(|e| e.to_string())?;
 
     let theme = config.theme;
     let autoclose = Duration::from_millis(config.bar.popup_autoclose_ms);
@@ -238,7 +256,6 @@ fn run<C: Content>(mut content: C, ctx: Ctx, place: Option<(u32, u32)>, close: &
     let mut hits: Hitboxes<C::Action> = Hitboxes::new();
 
     while !close.load(Ordering::Relaxed) {
-        let frame_start = Instant::now();
         hits.clear();
         term.draw(|f| {
             let status = ctx.services.shared.lock();
@@ -255,10 +272,9 @@ fn run<C: Content>(mut content: C, ctx: Ctx, place: Option<(u32, u32)>, close: &
         })
         .map_err(|e| e.to_string())?;
 
-        let cell = term.backend().cell_size();
-        for input in pointer.translate(events.drain(), cell) {
+        for input in pointer.wait(&events, Duration::from_millis(100))? {
             let flow = match input {
-                Input::Key(key) if key.is_press() || key.is_repeat() => {
+                Input::Key(key) if key.is_press() => {
                     if key.code == KeyCode::Esc && !content.typing() {
                         Flow::Close
                     } else {
@@ -283,7 +299,6 @@ fn run<C: Content>(mut content: C, ctx: Ctx, place: Option<(u32, u32)>, close: &
         if !autoclose.is_zero() && !content.typing() && pointer.away_for(autoclose) {
             return Ok(());
         }
-        ui::pace(frame_start, Duration::from_millis(33));
     }
     Ok(())
 }

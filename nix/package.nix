@@ -7,7 +7,6 @@
 , vulkan-loader
 , libglvnd
 , wireplumber
-, networkmanager
 , systemd
 }:
 
@@ -16,7 +15,7 @@ let
   runtimeLibs = [ wayland libxkbcommon vulkan-loader libglvnd ];
   # tools the services call. They are appended to PATH, so the versions
   # installed on the system are preferred when present.
-  runtimeTools = [ wireplumber networkmanager systemd ];
+  runtimeTools = [ wireplumber systemd ];
 in
 rustPlatform.buildRustPackage {
   pname = "rashell";

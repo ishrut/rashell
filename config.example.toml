@@ -3,7 +3,6 @@
 
 # font = "/path/to/SomeMono.ttf"   # defaults to the system monospace font
 font_size = 16.0
-renderer = "cpu"                   # "cpu" or "wgpu" (falls back to cpu)
 icons = "unicode"                  # "ascii", "unicode" or "nerd" (needs a Nerd Font)
 
 [theme]                            # gruvbox dark
@@ -51,3 +50,9 @@ fps = 15
 
 [lock]
 font_size = 20.0
+
+# Per-output overrides, by connector name (see `rashell msg outputs`).
+# Every output gets a bar and the selected wallpaper unless changed here.
+# [output.HDMI-A-1]
+# bar = false                      # no bar on this output
+# wallpaper = "fire"               # this wallpaper instead, "none" for none

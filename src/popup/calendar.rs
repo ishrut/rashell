@@ -1,5 +1,5 @@
 use chrono::{Datelike, Local, NaiveDate};
-use raclettui::events::{KeyCode, KeyEvent};
+use raclettui::event::{KeyCode, KeyEvent};
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};

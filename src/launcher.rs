@@ -2,13 +2,15 @@
 //!
 //! Type to fuzzy filter, Enter launches, Esc closes. A query starting with
 //! `$` runs it as a shell command. Running `rashell launcher` while the
-//! launcher is open closes it, so it can be bound to a single key.
+//! launcher is open closes it, so it can be bound to a single key: through
+//! the daemon when it runs, otherwise with a pid file.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
-use raclettui::events::KeyCode;
+use raclettui::event::KeyCode;
 use raclettui::{KeyboardInteractivity, Layer};
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Modifier, Style};
@@ -182,13 +184,18 @@ enum Action {
     Select(usize),
 }
 
-pub fn run(config: &Config) -> Result<(), String> {
+/// `rashell launcher` without a daemon: toggles a launcher process.
+pub fn standalone(config: &Config) -> Result<(), String> {
     if toggle_existing() {
         return Ok(());
     }
     let _ = std::fs::write(pid_path(), std::process::id().to_string());
     let _pid = PidFile;
+    run(config, &AtomicBool::new(false))
+}
 
+/// Shows the launcher until an app is launched, it is dismissed or `close` is set.
+pub fn run(config: &Config, close: &AtomicBool) -> Result<(), String> {
     let theme = config.theme;
     let builder = ui::builder(config, "rashell-launcher", config.font_size)
         .set_layer(Layer::Overlay)
@@ -196,7 +203,7 @@ pub fn run(config: &Config) -> Result<(), String> {
         .set_width(config.launcher.width)
         .set_height(config.launcher.height)
         .set_bg_alpha(config.launcher.bg_alpha);
-    let (mut term, events) = ui::open(builder, config.renderer).map_err(|e| e.to_string())?;
+    let (mut term, events) = ui::open(builder).map_err(|e| e.to_string())?;
 
     let apps = applications();
     let mut history = load_history();
@@ -208,8 +215,7 @@ pub fn run(config: &Config) -> Result<(), String> {
     let mut matches: Vec<&App> = Vec::new();
     let mut dirty = true;
 
-    loop {
-        let frame_start = Instant::now();
+    while !close.load(Ordering::Relaxed) {
         if dirty {
             dirty = false;
             let mut scored: Vec<(i32, &App)> = apps
@@ -287,14 +293,13 @@ pub fn run(config: &Config) -> Result<(), String> {
         .map_err(|e| e.to_string())?;
 
         let mut launch: Option<usize> = None;
-        let cell = term.backend().cell_size();
-        for input in pointer.translate(events.drain(), cell) {
+        for input in pointer.wait(&events, Duration::from_millis(250))? {
             match input {
-                Input::Key(key) if key.is_press() || key.is_repeat() => match &key.code {
+                Input::Key(key) if key.is_press() => match &key.code {
                     KeyCode::Esc => return Ok(()),
                     KeyCode::Enter => {
                         if let Some(command) = &command {
-                            crate::niri::spawn_sh(command);
+                            crate::compositor::spawn_sh(command);
                             return Ok(());
                         }
                         launch = Some(selected);
@@ -303,9 +308,9 @@ pub fn run(config: &Config) -> Result<(), String> {
                     KeyCode::Down | KeyCode::Tab => selected = (selected + 1).min(matches.len().saturating_sub(1)),
                     KeyCode::PageUp => selected = selected.saturating_sub(10),
                     KeyCode::PageDown => selected = (selected + 10).min(matches.len().saturating_sub(1)),
-                    KeyCode::Char('p') if key.ctrl => selected = selected.saturating_sub(1),
-                    KeyCode::Char('n') if key.ctrl => selected = (selected + 1).min(matches.len().saturating_sub(1)),
-                    KeyCode::Char('u') if key.ctrl => {
+                    KeyCode::Char('p') if ui::ctrl(&key) => selected = selected.saturating_sub(1),
+                    KeyCode::Char('n') if ui::ctrl(&key) => selected = (selected + 1).min(matches.len().saturating_sub(1)),
+                    KeyCode::Char('u') if ui::ctrl(&key) => {
                         query.clear();
                         dirty = true;
                     }
@@ -313,7 +318,7 @@ pub fn run(config: &Config) -> Result<(), String> {
                         query.pop();
                         dirty = true;
                     }
-                    KeyCode::Char(c) if !key.ctrl => {
+                    KeyCode::Char(c) if !ui::ctrl(&key) => {
                         query.push(*c);
                         selected = 0;
                         dirty = true;
@@ -341,9 +346,9 @@ pub fn run(config: &Config) -> Result<(), String> {
         if let Some(app) = launch.and_then(|i| matches.get(i)) {
             let exec = clean_exec(&app.exec);
             if app.terminal {
-                crate::niri::spawn_sh(&format!("{} -e {exec}", config.launcher.terminal));
+                crate::compositor::spawn_sh(&format!("{} -e {exec}", config.launcher.terminal));
             } else {
-                crate::niri::spawn_sh(&exec);
+                crate::compositor::spawn_sh(&exec);
             }
             *history.entry(app.id.clone()).or_default() += 1;
             if let Ok(text) = serde_json::to_string(&history) {
@@ -351,8 +356,8 @@ pub fn run(config: &Config) -> Result<(), String> {
             }
             return Ok(());
         }
-        ui::pace(frame_start, Duration::from_millis(16));
     }
+    Ok(())
 }
 
 #[cfg(test)]

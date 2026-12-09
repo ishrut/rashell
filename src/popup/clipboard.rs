@@ -1,4 +1,4 @@
-use raclettui::events::{KeyCode, KeyEvent};
+use raclettui::event::{KeyCode, KeyEvent};
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
@@ -96,7 +96,7 @@ impl Content for Clipboard {
             KeyCode::Backspace => {
                 self.filter.pop();
             }
-            KeyCode::Char(c) if !key.ctrl => {
+            KeyCode::Char(c) if !crate::ui::ctrl(key) => {
                 self.filter.push(*c);
                 self.selected = 0;
             }

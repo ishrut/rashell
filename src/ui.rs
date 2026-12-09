@@ -1,110 +1,31 @@
 //! Window helpers shared by every component.
 //!
-//! [`Win`] wraps both raclettui backends behind one ratatui `Backend`, so a
-//! component can be written once and rendered on the CPU or the GPU.
+//! Windows are raclettui [`WgpuWindow`]s driven by a ratatui [`Terminal`].
+//! [`Pointer`] turns raclettui's crossterm style events into the higher
+//! level [`Input`]s the components handle.
 
+use std::collections::HashMap;
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use raclettui::events::{ButtonCode, MouseEvent, WindowEvent, WindowEventQueue};
-use raclettui::{CpuWindow, TerminalBuffer, WgpuWindow, WindowBuilder};
+use raclettui::event::{Event, EventReader, KeyEvent, KeyModifiers, MouseButton, MouseEventKind};
+use raclettui::{WgpuWindow, WindowBuilder};
 use ratatui::Terminal;
-use ratatui::backend::{Backend, ClearType, WindowSize};
-use ratatui::buffer::Cell;
-use ratatui::layout::{Position, Rect, Size};
+use ratatui::layout::{Position, Rect};
 
-use crate::config::{Config, Renderer};
+use crate::config::Config;
 
-pub type Term = Terminal<Win>;
+pub type Term = Terminal<WgpuWindow>;
 
-// a single window lives for the whole program, its size does not matter
-#[allow(clippy::large_enum_variant)]
-pub enum Win {
-    Cpu(CpuWindow),
-    Wgpu(WgpuWindow),
-}
-
-macro_rules! delegate {
-    ($self:expr, $w:ident => $e:expr) => {
-        match $self {
-            Win::Cpu($w) => $e,
-            Win::Wgpu($w) => $e,
-        }
-    };
-}
-
-impl Backend for Win {
-    type Error = raclettui::Error;
-
-    fn draw<'a, I>(&mut self, content: I) -> Result<(), Self::Error>
-    where
-        I: Iterator<Item = (u16, u16, &'a Cell)>,
-    {
-        delegate!(self, w => w.draw(content))
-    }
-    fn hide_cursor(&mut self) -> Result<(), Self::Error> {
-        Ok(())
-    }
-    fn show_cursor(&mut self) -> Result<(), Self::Error> {
-        Ok(())
-    }
-    fn get_cursor_position(&mut self) -> Result<Position, Self::Error> {
-        delegate!(self, w => w.get_cursor_position())
-    }
-    fn set_cursor_position<P: Into<Position>>(&mut self, position: P) -> Result<(), Self::Error> {
-        delegate!(self, w => w.set_cursor_position(position))
-    }
-    fn clear(&mut self) -> Result<(), Self::Error> {
-        delegate!(self, w => w.clear())
-    }
-    fn clear_region(&mut self, clear_type: ClearType) -> Result<(), Self::Error> {
-        delegate!(self, w => w.clear_region(clear_type))
-    }
-    fn size(&self) -> Result<Size, Self::Error> {
-        delegate!(self, w => w.size())
-    }
-    fn window_size(&mut self) -> Result<WindowSize, Self::Error> {
-        delegate!(self, w => w.window_size())
-    }
-    fn flush(&mut self) -> Result<(), Self::Error> {
-        delegate!(self, w => w.flush())
-    }
-}
-
-impl Win {
-    /// Size of a cell in pixels, used to map pointer positions to cells.
-    pub fn cell_size(&self) -> (f64, f64) {
-        match self {
-            Win::Cpu(w) => (w.buffer().cell_width as f64, w.buffer().cell_height as f64),
-            Win::Wgpu(w) => {
-                let (cols, rows) = w.grid_size();
-                (w.width() as f64 / cols.max(1) as f64, w.height() as f64 / rows.max(1) as f64)
-            }
-        }
-    }
-
-    pub fn pixel_width(&self) -> u32 {
-        delegate!(self, w => w.width())
-    }
-}
-
-/// Creates a window with the configured renderer, falling back to the CPU
-/// renderer when no GPU is usable.
-pub fn open(builder: WindowBuilder, renderer: Renderer) -> Result<(Term, WindowEventQueue), raclettui::Error> {
-    let window = match renderer {
-        Renderer::Wgpu => match builder.clone().init_wgpu() {
-            Ok(w) => Win::Wgpu(w),
-            Err(e) => {
-                eprintln!("rashell: wgpu renderer unavailable ({e}), using the cpu renderer");
-                Win::Cpu(builder.init_cpu()?)
-            }
-        },
-        Renderer::Cpu => Win::Cpu(builder.init_cpu()?),
-    };
-    let events = delegate!(&window, w => w.get_event_queue());
+/// Creates a window and returns its terminal and event reader.
+pub fn open(builder: WindowBuilder) -> Result<(Term, EventReader), raclettui::Error> {
+    let window = builder.build()?;
+    let events = window.event_reader();
     Ok((Terminal::new(window)?, events))
 }
 
-/// A builder preconfigured with the font from the configuration.
+/// A builder preconfigured with the font from the configuration, on
+/// `output` when given (otherwise the compositor picks one).
 pub fn builder(config: &Config, namespace: &str, font_size: f32) -> WindowBuilder {
     let builder = WindowBuilder::new().set_namespace(namespace).set_font_size(font_size);
     match &config.font {
@@ -113,15 +34,26 @@ pub fn builder(config: &Config, namespace: &str, font_size: f32) -> WindowBuilde
     }
 }
 
-/// Cell size in pixels for a font, to size windows before creating them.
+/// Cell size in logical pixels for a font, to size windows before creating
+/// them. Loading a font scans the system fonts, so results are cached.
 pub fn cell_metrics(builder: &WindowBuilder) -> (u32, u32) {
-    match builder.get_font() {
-        Ok(font) => {
-            let buffer = TerminalBuffer::new(1, 1, font, builder.font_size);
-            (buffer.cell_width, buffer.cell_height)
+    type Font = (Option<std::path::PathBuf>, u32);
+    static CACHE: Mutex<Option<HashMap<Font, (u32, u32)>>> = Mutex::new(None);
+    let key = (builder.font_path.clone(), builder.font_size.to_bits());
+    let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    let cache = cache.get_or_insert_with(HashMap::new);
+    *cache.entry(key).or_insert_with(|| match builder.cell_size() {
+        Ok(size) => size,
+        Err(e) => {
+            crate::log::warn!("cannot load the font ({e}), guessing the cell size");
+            ((builder.font_size * 0.6).ceil() as u32, (builder.font_size * 1.2).ceil() as u32)
         }
-        Err(_) => ((builder.font_size * 0.6).ceil() as u32, (builder.font_size * 1.2).ceil() as u32),
-    }
+    })
+}
+
+/// Whether control is held, for shortcuts like Ctrl+U.
+pub fn ctrl(key: &KeyEvent) -> bool {
+    key.modifiers.contains(KeyModifiers::CONTROL)
 }
 
 /// A pointer click, in cells.
@@ -132,79 +64,80 @@ pub enum Click {
     Middle,
 }
 
-/// High level input events with pointer positions converted to cells.
+/// High level input events with pointer positions in cells.
 #[derive(Debug, Clone)]
 pub enum Input {
-    Key(raclettui::events::KeyEvent),
+    Key(KeyEvent),
     Click(Click, Position),
     /// Scroll by one step at a position, positive scrolls down.
     Scroll(i32, Position),
     Hover(Option<Position>),
+    /// The number of cells changed.
+    Resize,
     Closed,
 }
 
-/// Tracks the pointer to turn raw window events into [`Input`]s.
+/// Tracks the pointer to turn window events into [`Input`]s.
 #[derive(Default)]
 pub struct Pointer {
     pub pos: Option<Position>,
     /// When the pointer left the window, if it is outside.
     pub left_at: Option<Instant>,
     pub entered: bool,
-    scroll_acc: f64,
 }
 
 impl Pointer {
-    pub fn translate(&mut self, events: Vec<WindowEvent>, cell: (f64, f64)) -> Vec<Input> {
-        let to_cell = |x: f64, y: f64| Position::new((x / cell.0).max(0.0) as u16, (y / cell.1).max(0.0) as u16);
+    /// Waits up to `timeout` for events, then returns all the pending ones.
+    ///
+    /// This is also the frame pacing of the components: they draw (raclettui
+    /// only renders when cells changed), then wait here until either input
+    /// arrives or it is time to update again.
+    pub fn wait(&mut self, events: &EventReader, timeout: Duration) -> Result<Vec<Input>, String> {
         let mut out = Vec::new();
-        for event in events {
-            match event {
-                WindowEvent::Keyboard(key) => out.push(Input::Key(key)),
-                WindowEvent::Closed => out.push(Input::Closed),
-                WindowEvent::Resize { .. } => {}
-                WindowEvent::Pointer(mouse) => match mouse {
-                    MouseEvent::Enter { x, y } | MouseEvent::Motion { x, y } => {
-                        let pos = to_cell(x, y);
-                        self.entered = true;
-                        self.left_at = None;
-                        if self.pos != Some(pos) {
-                            self.pos = Some(pos);
-                            out.push(Input::Hover(Some(pos)));
-                        }
-                    }
-                    MouseEvent::Leave => {
-                        self.pos = None;
-                        self.left_at = Some(Instant::now());
-                        out.push(Input::Hover(None));
-                    }
-                    MouseEvent::Button { code, value: 1 } => {
-                        let Some(pos) = self.pos else { continue };
-                        let click = match code {
-                            ButtonCode::Left => Click::Left,
-                            ButtonCode::Right => Click::Right,
-                            ButtonCode::Middle => Click::Middle,
-                            ButtonCode::Unknown => continue,
-                        };
-                        out.push(Input::Click(click, pos));
-                    }
-                    MouseEvent::Button { .. } => {}
-                    MouseEvent::Axis { code, value } => {
-                        if code != raclettui::events::AxisCode::VerticalScroll {
-                            continue;
-                        }
-                        let Some(pos) = self.pos else { continue };
-                        // wheels send ~15px per notch, touchpads many small values
-                        self.scroll_acc += value;
-                        let steps = (self.scroll_acc / 10.0).trunc();
-                        if steps != 0.0 {
-                            self.scroll_acc -= steps * 10.0;
-                            out.push(Input::Scroll(steps as i32, pos));
-                        }
-                    }
-                },
-            }
+        let mut ready = events.poll(timeout).map_err(|e| e.to_string())?;
+        while ready {
+            let event = events.read().map_err(|e| e.to_string())?;
+            self.translate(event, &mut out);
+            ready = events.poll(Duration::ZERO).map_err(|e| e.to_string())?;
         }
-        out
+        // crossterm style events have no "pointer left", ask for it
+        if self.pos.is_some() && events.pointer_cell().is_none() {
+            self.pos = None;
+            self.left_at = Some(Instant::now());
+            out.push(Input::Hover(None));
+        }
+        Ok(out)
+    }
+
+    fn translate(&mut self, event: Event, out: &mut Vec<Input>) {
+        match event {
+            Event::Key(key) => out.push(Input::Key(key)),
+            Event::Closed => out.push(Input::Closed),
+            Event::Resize(..) => out.push(Input::Resize),
+            Event::Mouse(mouse) => {
+                let pos = Position::new(mouse.column, mouse.row);
+                if self.pos != Some(pos) {
+                    self.entered = true;
+                    self.left_at = None;
+                    self.pos = Some(pos);
+                    out.push(Input::Hover(Some(pos)));
+                }
+                match mouse.kind {
+                    MouseEventKind::Down(button) => out.push(Input::Click(
+                        match button {
+                            MouseButton::Left => Click::Left,
+                            MouseButton::Right => Click::Right,
+                            MouseButton::Middle => Click::Middle,
+                        },
+                        pos,
+                    )),
+                    MouseEventKind::ScrollDown => out.push(Input::Scroll(1, pos)),
+                    MouseEventKind::ScrollUp => out.push(Input::Scroll(-1, pos)),
+                    _ => {}
+                }
+            }
+            _ => {}
+        }
     }
 
     /// Whether the pointer has been outside of the window for longer than `delay`.
@@ -230,13 +163,6 @@ impl<A: Clone> Hitboxes<A> {
     }
     pub fn at(&self, pos: Position) -> Option<(Rect, A)> {
         self.boxes.iter().rev().find(|(r, _)| r.contains(pos)).cloned()
-    }
-}
-
-/// Sleeps for the rest of a frame of `period`, started at `start`.
-pub fn pace(start: Instant, period: Duration) {
-    if let Some(rest) = period.checked_sub(start.elapsed()) {
-        std::thread::sleep(rest);
     }
 }
 
@@ -270,7 +196,7 @@ pub fn spawn_detached(program: &str, args: &[&str]) {
         Ok(mut child) => {
             std::thread::spawn(move || child.wait());
         }
-        Err(e) => eprintln!("rashell: failed to run {program}: {e}"),
+        Err(e) => crate::log::warn!("failed to run {program}: {e}"),
     }
 }
 

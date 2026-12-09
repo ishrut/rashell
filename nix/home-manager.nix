@@ -71,6 +71,7 @@ in
       };
       Service = {
         ExecStart = lib.getExe cfg.package;
+        ExecReload = "${lib.getExe cfg.package} msg reload";
         Restart = "on-failure";
         RestartSec = 1;
       };

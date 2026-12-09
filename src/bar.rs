@@ -1,6 +1,6 @@
 //! The status bar: a one row layer surface spanning the screen edge.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use raclettui::{Anchor, Layer};
 use ratatui::buffer::Buffer;
@@ -8,12 +8,14 @@ use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::Span;
 
+use crate::bus::Command;
 use crate::config::{Config, Position};
+use crate::daemon::Instance;
 use crate::icons::{self, Icons};
 use crate::popup::{self, PopupKind};
 use crate::services::{Services, Status, audio, mpris};
 use crate::ui::{self, Click, Hitboxes, Input, Pointer};
-use crate::niri;
+use crate::compositor;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Module {
@@ -45,7 +47,7 @@ impl Module {
             "notifications" => Self::Notifications,
             "power" => Self::Power,
             _ => {
-                eprintln!("rashell: unknown bar module `{name}`");
+                crate::log::warn!("unknown bar module `{name}`");
                 return None;
             }
         })
@@ -87,6 +89,7 @@ impl Segment {
 
 struct Bar<'a> {
     config: &'a Config,
+    instance: &'a Instance,
     icons: &'static Icons,
     services: Services,
     left: Vec<Module>,
@@ -94,10 +97,13 @@ struct Bar<'a> {
     right: Vec<Module>,
 }
 
-pub fn run(config: &Config, services: Services) -> Result<(), String> {
+/// Shows the bar on the instance's output until its lifetime is over.
+pub fn run(instance: &Instance, services: Services) -> Result<(), String> {
+    let config = &*instance.config;
     let modules = |names: &[String]| names.iter().filter_map(|n| Module::parse(n)).collect();
     let bar = Bar {
         config,
+        instance,
         icons: icons::get(config.icons),
         services,
         left: modules(&config.bar.left),
@@ -113,20 +119,23 @@ impl Bar<'_> {
             Position::Top => Anchor::Top,
             Position::Bottom => Anchor::Bottom,
         };
-        let builder = ui::builder(self.config, "rashell-bar", self.config.bar_font_size())
+        let builder = self
+            .instance
+            .builder("rashell-bar", self.config.bar_font_size())
             .set_layer(Layer::Top)
-            .set_anchors(vec![edge, Anchor::Left, Anchor::Right])
+            .set_anchor(edge)
+            .set_anchor(Anchor::Left)
+            .set_anchor(Anchor::Right)
             .set_bg_alpha(self.config.bar.bg_alpha);
         let (cell_w, cell_h) = ui::cell_metrics(&builder);
         let builder = builder.set_height(cell_h).set_exclusive_zone(cell_h as i32);
-        let (mut term, events) = ui::open(builder, self.config.renderer).map_err(|e| e.to_string())?;
+        let (mut term, events) = ui::open(builder).map_err(|e| e.to_string())?;
 
         let mut pointer = Pointer::default();
         let mut hitboxes: Hitboxes<Target> = Hitboxes::new();
         let mut popup: Option<popup::Handle> = None;
 
-        loop {
-            let frame_start = Instant::now();
+        while !self.instance.life.over() {
             if popup.as_ref().is_some_and(|p| p.finished()) {
                 popup = None;
             }
@@ -143,12 +152,12 @@ impl Bar<'_> {
             })
             .map_err(|e| e.to_string())?;
 
-            let cell = term.backend().cell_size();
-            for input in pointer.translate(events.drain(), cell) {
+            // raclettui renders only what changed, so redrawing often is cheap
+            for input in pointer.wait(&events, Duration::from_millis(250))? {
                 match input {
                     Input::Click(click, pos) => {
                         let Some((rect, target)) = hitboxes.at(pos) else { continue };
-                        self.click(target, click, rect, cell_w, term.backend().pixel_width(), &mut popup);
+                        self.click(target, click, rect, cell_w, term.backend().width(), &mut popup);
                     }
                     Input::Scroll(steps, pos) => {
                         if let Some((_, target)) = hitboxes.at(pos) {
@@ -159,17 +168,23 @@ impl Bar<'_> {
                     _ => {}
                 }
             }
-            let period = if pointer.pos.is_some() { 30 } else { 100 };
-            ui::pace(frame_start, Duration::from_millis(period));
         }
+        if let Some(popup) = popup {
+            popup.close();
+        }
+        Ok(())
     }
 
     fn click(&self, target: Target, click: Click, rect: Rect, cell_w: u32, bar_width: u32, popup: &mut Option<popup::Handle>) {
         let s = &self.services;
         match (target.module, click) {
-            (Module::Launcher, _) => spawn_self(&["launcher"]),
-            (Module::Workspaces, _) => niri::focus_workspace(target.id),
-            (Module::Windows, _) => niri::focus_window(target.id),
+            (Module::Launcher, _) => {
+                if !self.instance.life.bus.send(Command::Launcher(None)) {
+                    spawn_self(&["launcher"]);
+                }
+            }
+            (Module::Workspaces, _) => compositor::focus_workspace(target.id),
+            (Module::Windows, _) => compositor::focus_window(target.id),
             (Module::Volume, Click::Right) => s.act(&s.audio, audio::toggle_mute),
             (Module::Player, Click::Middle | Click::Right) => {
                 if let Some(bus) = s.shared.lock().player.current().map(|p| p.bus.clone()) {
@@ -188,7 +203,8 @@ impl Bar<'_> {
                 }
                 if !same {
                     let x = rect.x as u32 * cell_w;
-                    *popup = Some(popup::open(kind, x, bar_width, self.config.clone(), self.services.clone()));
+                    let place = popup::Place { x, bar_width, output: self.instance.output.clone() };
+                    *popup = Some(popup::open(kind, Some(place), self.config.clone(), self.services.clone()));
                 }
             }
         }
@@ -198,10 +214,7 @@ impl Bar<'_> {
         let s = &self.services;
         match target.module {
             Module::Volume => s.act(&s.audio, move || audio::change_volume(-steps.signum() * 5)),
-            Module::Workspaces => {
-                let action = if steps > 0 { "FocusWorkspaceDown" } else { "FocusWorkspaceUp" };
-                niri::action(action, serde_json::json!({}));
-            }
+            Module::Workspaces => compositor::cycle_workspace(steps > 0),
             Module::Player => {
                 let Some(bus) = s.shared.lock().player.current().map(|p| p.bus.clone()) else { return };
                 let method = if steps > 0 { "Next" } else { "Previous" };
@@ -272,11 +285,11 @@ impl Bar<'_> {
         match module {
             Module::Launcher => seg(vec![styled(format!(" {} ", icons.launcher), theme.accent)]),
             Module::Workspaces => status
-                .niri
-                .output_workspaces()
+                .compositor
+                .output_workspaces(self.instance.output.as_deref())
                 .iter()
                 .map(|ws| {
-                    let occupied = status.niri.windows.iter().any(|w| w.workspace_id == Some(ws.id));
+                    let occupied = status.compositor.windows.iter().any(|w| w.workspace_id == Some(ws.id));
                     let label = ws.name.clone().unwrap_or_else(|| ws.idx.to_string());
                     let style = if ws.is_focused || ws.is_active {
                         Style::new().fg(theme.bg).bg(theme.accent).add_modifier(Modifier::BOLD)
@@ -293,8 +306,8 @@ impl Bar<'_> {
             Module::Windows => {
                 let width = self.config.bar.title_width as usize;
                 status
-                    .niri
-                    .workspace_windows()
+                    .compositor
+                    .workspace_windows(self.instance.output.as_deref())
                     .iter()
                     .map(|w| {
                         let app = w.app_id.clone().unwrap_or_default();

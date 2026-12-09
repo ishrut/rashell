@@ -58,7 +58,7 @@ fn call<B: serde::Serialize + zbus::zvariant::DynamicType>(method: &str, body: &
         Ok(())
     });
     if let Err(e) = result {
-        eprintln!("rashell: notifications {method} failed: {e}");
+        crate::log::warn!("notifications {method} failed: {e}");
     }
 }
 
@@ -68,6 +68,13 @@ pub fn dismiss(id: u32) {
 
 pub fn clear() {
     call("Clear", &());
+}
+
+/// Whether do not disturb is on, `None` when the notification daemon of
+/// rashell is not running.
+pub fn dnd() -> Option<bool> {
+    let conn = Connection::session().ok()?;
+    Proxy::new(&conn, BUS, PATH, CENTER).ok()?.call("Dnd", &()).ok()
 }
 
 pub fn set_dnd(dnd: bool) {

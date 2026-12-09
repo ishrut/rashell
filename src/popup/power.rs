@@ -1,4 +1,4 @@
-use raclettui::events::{KeyCode, KeyEvent};
+use raclettui::event::{KeyCode, KeyEvent};
 use ratatui::Frame;
 use ratatui::layout::Rect;
 
@@ -30,9 +30,9 @@ impl Power {
         }
         match index {
             0 => crate::bar::spawn_self(&["lock"]),
-            1 => crate::niri::action("PowerOffMonitors", serde_json::json!({})),
+            1 => crate::compositor::power_off_monitors(),
             2 => ui::spawn_detached("systemctl", &["suspend"]),
-            3 => crate::niri::action("Quit", serde_json::json!({ "skip_confirmation": true })),
+            3 => crate::compositor::quit(),
             4 => ui::spawn_detached("systemctl", &["reboot"]),
             _ => ui::spawn_detached("systemctl", &["poweroff"]),
         }

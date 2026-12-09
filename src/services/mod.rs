@@ -15,11 +15,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use crate::niri::NiriState;
+use crate::compositor;
 
 #[derive(Default)]
 pub struct Status {
-    pub niri: NiriState,
+    pub compositor: compositor::State,
     pub audio: audio::Audio,
     pub network: network::Network,
     pub bluetooth: bluetooth::Bluetooth,
@@ -88,7 +88,7 @@ impl Services {
         };
 
         let shared = services.shared.clone();
-        spawn("niri", move || crate::niri::follow(|state| shared.lock().niri = state.clone()));
+        spawn("compositor", move || compositor::get().follow(&mut |state| shared.lock().compositor = state.clone()));
         let (shared, kick) = (services.shared.clone(), services.audio.clone());
         spawn("audio", move || audio::run(shared, kick));
         let (shared, kick) = (services.shared.clone(), services.network.clone());

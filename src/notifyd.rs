@@ -19,6 +19,7 @@ use ratatui::widgets::{Block, BorderType, Clear, Paragraph};
 use zbus::object_server::SignalEmitter;
 use zbus::zvariant::OwnedValue;
 
+use crate::bus::Bus;
 use crate::config::Config;
 use crate::services::notifications::{BUS, CENTER, PATH, Wire};
 use crate::ui::{self, Click, Hitboxes, Input, Pointer};
@@ -116,7 +117,7 @@ impl Server {
             app: app_name,
             summary: strip_markup(&summary),
             body: strip_markup(&body),
-            actions: actions.chunks_exact(2).map(|p| (p[0].clone(), p[1].clone())).collect(),
+            actions: actions.as_chunks::<2>().0.iter().map(|[key, label]| (key.clone(), label.clone())).collect(),
             urgency,
             time: chrono::Local::now().timestamp(),
             expires: timeout.map(|t| Instant::now() + t),
@@ -196,7 +197,10 @@ impl CenterServer {
     }
 }
 
-pub fn run(config: &Config) -> Result<(), String> {
+/// Serves notifications until the daemon stops. Configuration changes
+/// apply without restarting, so the bus name and notifications are kept.
+pub fn run(bus: &Bus) -> Result<(), String> {
+    let config = bus.config().get();
     let handle = Handle(Arc::new(Mutex::new(Store {
         next_id: 0,
         active: Vec::new(),
@@ -206,18 +210,23 @@ pub fn run(config: &Config) -> Result<(), String> {
         timeout: Duration::from_millis(config.notifications.timeout_ms),
     })));
 
+    crate::log::debug!("requesting {BUS}");
     let conn = zbus::blocking::connection::Builder::session()
         .and_then(|b| b.serve_at(PATH, Server(handle.clone())))
         .and_then(|b| b.serve_at(PATH, CenterServer(handle.clone())))
         .and_then(|b| b.name(BUS))
+        // zbus replaces an owner that allows it by default: never take the
+        // name from another notification daemon, and don't give it away
+        .map(|b| b.replace_existing_names(false).allow_name_replacements(false))
         .and_then(|b| b.build())
         .map_err(|e| match e {
             zbus::Error::NameTaken => format!("{BUS} is owned by another notification daemon, stop it first"),
             e => format!("could not start the notification daemon: {e}"),
         })?;
     let _ = CENTER;
+    crate::log::info!("serving notifications");
 
-    Popups::new(config, handle, conn).run()
+    Popups { config, handle, conn, bus: bus.clone() }.run()
 }
 
 /// What a click on a card does.
@@ -227,14 +236,15 @@ enum CardAction {
     Invoke(u32, String),
 }
 
-struct Popups<'a> {
-    config: &'a Config,
+struct Popups {
+    config: Arc<Config>,
     handle: Handle,
     conn: zbus::blocking::Connection,
+    bus: Bus,
 }
 
 /// The open window with the `(id, height)` of the cards it was sized for.
-type Stack = (ui::Term, raclettui::events::WindowEventQueue, Vec<(u32, u16)>);
+type Stack = (ui::Term, raclettui::event::EventReader, Vec<(u32, u16)>);
 
 /// A card laid out for display: its notification and wrapped body.
 struct Card {
@@ -243,11 +253,7 @@ struct Card {
     height: u16,
 }
 
-impl<'a> Popups<'a> {
-    fn new(config: &'a Config, handle: Handle, conn: zbus::blocking::Connection) -> Self {
-        Self { config, handle, conn }
-    }
-
+impl Popups {
     fn emit(&self, signal: &str, body: &(impl serde::Serialize + zbus::zvariant::DynamicType)) {
         let _ = self.conn.emit_signal(None::<&str>, PATH, BUS, signal, body);
     }
@@ -259,23 +265,40 @@ impl<'a> Popups<'a> {
         }
     }
 
-    fn run(self) -> Result<(), String> {
-        let theme = self.config.theme;
-        let builder = ui::builder(self.config, "rashell-notifications", self.config.font_size)
+    fn builder(&self) -> raclettui::WindowBuilder {
+        ui::builder(&self.config, "rashell-notifications", self.config.font_size)
             .set_layer(Layer::Overlay)
-            .set_anchors(vec![Anchor::Top, Anchor::Right])
+            .set_anchor(Anchor::Top)
+            .set_anchor(Anchor::Right)
             .set_margin(8, 8, 8, 8)
-            .set_bg_alpha(self.config.notifications.bg_alpha);
-        let (cell_w, cell_h) = ui::cell_metrics(&builder);
-        let width = self.config.notifications.width;
-        let cols = (width / cell_w) as usize;
+            .set_bg_alpha(self.config.notifications.bg_alpha)
+    }
+
+    fn run(mut self) -> Result<(), String> {
+        let mut config_version = self.bus.config().version();
+        let mut builder = self.builder();
+        let (mut cell_w, mut cell_h) = ui::cell_metrics(&builder);
 
         let mut window: Option<Stack> = None;
         let mut pointer = Pointer::default();
         let mut hitboxes: Hitboxes<CardAction> = Hitboxes::new();
 
-        loop {
-            let frame_start = Instant::now();
+        while !self.bus.stopping() {
+            if self.bus.config().version() != config_version {
+                let (config, version) = self.bus.config().get_versioned();
+                (self.config, config_version) = (config, version);
+                {
+                    let mut store = self.handle.lock();
+                    store.history_size = self.config.notifications.history_size;
+                    store.timeout = Duration::from_millis(self.config.notifications.timeout_ms);
+                }
+                builder = self.builder();
+                (cell_w, cell_h) = ui::cell_metrics(&builder);
+                window = None;
+            }
+            let theme = self.config.theme;
+            let width = self.config.notifications.width;
+            let cols = (width / cell_w.max(1)) as usize;
 
             // expire, unless the pointer is over the cards
             let hovered = window.is_some() && pointer.pos.is_some();
@@ -332,10 +355,10 @@ impl<'a> Popups<'a> {
                 window = None;
                 let rows: u32 = heights.iter().map(|h| *h as u32).sum();
                 let builder = builder.clone().set_width(width).set_height(rows * cell_h);
-                match ui::open(builder, self.config.renderer) {
+                match ui::open(builder) {
                     Ok((term, events)) => window = Some((term, events, layout.clone())),
                     Err(e) => {
-                        eprintln!("rashell: could not show notifications: {e}");
+                        crate::log::warn!("could not show notifications: {e}");
                         std::thread::sleep(Duration::from_secs(1));
                         continue;
                     }
@@ -405,8 +428,7 @@ impl<'a> Popups<'a> {
                 continue;
             }
 
-            let cell = term.backend().cell_size();
-            for input in pointer.translate(events.drain(), cell) {
+            for input in pointer.wait(events, Duration::from_millis(100))? {
                 match input {
                     Input::Click(Click::Left, pos) => match hitboxes.at(pos).map(|h| h.1) {
                         Some(CardAction::Default(id)) => {
@@ -436,7 +458,7 @@ impl<'a> Popups<'a> {
                     _ => {}
                 }
             }
-            ui::pace(frame_start, Duration::from_millis(50));
         }
+        Ok(())
     }
 }
