@@ -1,5 +1,6 @@
 //! Display effects over Wayland: keeping the session awake ("caffeine")
-//! and tinting the screen warmer ("night light").
+//! tinting the screen warmer ("night light") and rounding the screen
+//! corners.
 //!
 //! One thread holds its own Wayland connection:
 //!
@@ -8,14 +9,17 @@
 //!   doesn't blank or lock while it is on;
 //! - night light sets a gamma ramp for a colour temperature on every output
 //!   (`zwlr_gamma_control_manager_v1`); dropping the controls restores the
-//!   original gamma.
+//!   original gamma;
+//! - screen corners are four small layer surfaces per output, in the
+//!   corners of the area the bars leave, filled outside a quarter circle
+//!   (antialiased) and letting the pointer through.
 
 use std::io::Write;
 use std::os::fd::{AsFd, AsRawFd};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::Duration;
 
-use wayland_client::protocol::{wl_buffer, wl_compositor, wl_output, wl_registry, wl_shm, wl_shm_pool, wl_surface};
+use wayland_client::protocol::{wl_buffer, wl_compositor, wl_output, wl_region, wl_registry, wl_shm, wl_shm_pool, wl_surface};
 use wayland_client::{Connection, Dispatch, QueueHandle};
 use wayland_protocols::wp::idle_inhibit::zv1::client::{zwp_idle_inhibit_manager_v1::ZwpIdleInhibitManagerV1, zwp_idle_inhibitor_v1::ZwpIdleInhibitorV1};
 use wayland_protocols_wlr::gamma_control::v1::client::{
@@ -24,7 +28,7 @@ use wayland_protocols_wlr::gamma_control::v1::client::{
 };
 use wayland_protocols_wlr::layer_shell::v1::client::{
     zwlr_layer_shell_v1::{Layer, ZwlrLayerShellV1},
-    zwlr_layer_surface_v1::{self, ZwlrLayerSurfaceV1},
+    zwlr_layer_surface_v1::{self, Anchor, ZwlrLayerSurfaceV1},
 };
 
 use super::Shared;
@@ -35,6 +39,9 @@ pub enum Request {
     Caffeine(bool),
     /// A colour temperature in kelvin, `None` to turn night light off.
     NightLight(Option<u32>),
+    /// Rounded screen corners: radius in pixels and straight RGBA color,
+    /// `None` for square corners.
+    Corners(Option<(u32, [u8; 4])>),
 }
 
 /// Sends requests to the display thread.
@@ -72,6 +79,31 @@ pub fn temperature_rgb(kelvin: u32) -> [f64; 3] {
     [red, green, blue].map(|c| (c / 255.0).clamp(0.0, 1.0))
 }
 
+/// The pixels of a corner, `radius`² premultiplied ARGB8888 (little
+/// endian), filled outside the quarter circle. `corner` is 0 top left,
+/// 1 top right, 2 bottom right, 3 bottom left.
+pub fn corner_pixels(radius: u32, corner: u8, [r, g, b, a]: [u8; 4]) -> Vec<u8> {
+    let size = radius as f32;
+    let mut bytes = Vec::with_capacity((radius * radius * 4) as usize);
+    for y in 0..radius {
+        for x in 0..radius {
+            // distance from the circle's centre, in the top left orientation
+            let (fx, fy) = (x as f32 + 0.5, y as f32 + 0.5);
+            let (dx, dy) = match corner {
+                0 => (size - fx, size - fy),
+                1 => (fx, size - fy),
+                2 => (fx, fy),
+                _ => (size - fx, fy),
+            };
+            let coverage = ((dx * dx + dy * dy).sqrt() - size + 0.5).clamp(0.0, 1.0);
+            let alpha = f32::from(a) / 255.0 * coverage;
+            let pre = |c: u8| (f32::from(c) * alpha).round() as u8;
+            bytes.extend_from_slice(&[pre(b), pre(g), pre(r), (alpha * 255.0).round() as u8]);
+        }
+    }
+    bytes
+}
+
 /// A gamma ramp of `size` entries per channel: red, then green, then blue.
 pub fn ramp(size: usize, kelvin: u32) -> Vec<u8> {
     let factors = temperature_rgb(kelvin);
@@ -85,6 +117,19 @@ pub fn ramp(size: usize, kelvin: u32) -> Vec<u8> {
     bytes
 }
 
+/// What a layer surface is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Role {
+    Caffeine,
+    Corner(u8),
+}
+
+/// The corner surfaces of one output.
+struct Corners {
+    output: u32,
+    surfaces: Vec<(wl_surface::WlSurface, ZwlrLayerSurfaceV1)>,
+}
+
 #[derive(Default)]
 struct State {
     compositor: Option<wl_compositor::WlCompositor>,
@@ -92,7 +137,10 @@ struct State {
     layer_shell: Option<ZwlrLayerShellV1>,
     inhibit_manager: Option<ZwpIdleInhibitManagerV1>,
     gamma_manager: Option<ZwlrGammaControlManagerV1>,
-    outputs: Vec<wl_output::WlOutput>,
+    /// Outputs with their global name.
+    outputs: Vec<(u32, wl_output::WlOutput)>,
+    corner_style: Option<(u32, [u8; 4])>,
+    corners: Vec<Corners>,
     /// The caffeine surface, its layer surface, buffer and inhibitor.
     caffeine: Option<(wl_surface::WlSurface, ZwlrLayerSurfaceV1, Option<ZwpIdleInhibitorV1>)>,
     /// Gamma controls with their ramp size, once known.
@@ -112,10 +160,80 @@ impl State {
             control.set_gamma(file.as_fd());
         }
     }
+
+    /// Adds corners to outputs without them.
+    fn make_corners(&mut self, qh: &QueueHandle<Self>) {
+        let (Some(compositor), Some(layer_shell), Some((radius, _))) = (&self.compositor, &self.layer_shell, self.corner_style) else { return };
+        for (name, output) in &self.outputs {
+            if self.corners.iter().any(|c| c.output == *name) {
+                continue;
+            }
+            let surfaces = (0..4u8)
+                .map(|corner| {
+                    let surface = compositor.create_surface(qh, ());
+                    // clicks go through
+                    let region = compositor.create_region(qh, ());
+                    surface.set_input_region(Some(&region));
+                    region.destroy();
+                    let layer = layer_shell.get_layer_surface(&surface, Some(output), Layer::Top, "rashell-corner".into(), qh, Role::Corner(corner));
+                    let anchor = match corner {
+                        0 => Anchor::Top | Anchor::Left,
+                        1 => Anchor::Top | Anchor::Right,
+                        2 => Anchor::Bottom | Anchor::Right,
+                        _ => Anchor::Bottom | Anchor::Left,
+                    };
+                    layer.set_anchor(anchor);
+                    layer.set_size(radius, radius);
+                    surface.commit();
+                    (surface, layer)
+                })
+                .collect();
+            self.corners.push(Corners { output: *name, surfaces });
+        }
+    }
+
+    /// Removes the corners of `output`, of every output when `None`.
+    fn drop_corners(&mut self, output: Option<u32>) {
+        self.corners.retain(|c| {
+            let keep = output.is_some_and(|o| o != c.output);
+            if !keep {
+                for (surface, layer) in &c.surfaces {
+                    layer.destroy();
+                    surface.destroy();
+                }
+            }
+            keep
+        });
+    }
+
+    /// Fills a corner surface after its configure.
+    fn draw_corner(&self, layer: &ZwlrLayerSurfaceV1, corner: u8, qh: &QueueHandle<Self>) {
+        let (Some(shm), Some((radius, color))) = (&self.shm, self.corner_style) else { return };
+        let Some((surface, _)) = self.corners.iter().flat_map(|c| &c.surfaces).find(|(_, l)| l == layer) else { return };
+        let pixels = corner_pixels(radius, corner, color);
+        let Ok(mut file) = tempfile::tempfile() else { return };
+        if file.write_all(&pixels).is_err() {
+            return;
+        }
+        let pool = shm.create_pool(file.as_fd(), pixels.len() as i32, qh, ());
+        let buffer = pool.create_buffer(0, radius as i32, radius as i32, radius as i32 * 4, wl_shm::Format::Argb8888, qh, ());
+        surface.attach(Some(&buffer), 0, 0);
+        surface.damage_buffer(0, 0, radius as i32, radius as i32);
+        surface.commit();
+        pool.destroy();
+        buffer.destroy();
+    }
 }
 
 impl Dispatch<wl_registry::WlRegistry, ()> for State {
     fn event(state: &mut Self, registry: &wl_registry::WlRegistry, event: wl_registry::Event, _: &(), _: &Connection, qh: &QueueHandle<Self>) {
+        if let wl_registry::Event::GlobalRemove { name } = event {
+            if state.outputs.iter().any(|(n, _)| *n == name) {
+                state.outputs.retain(|(n, _)| *n != name);
+                state.drop_corners(Some(name));
+            }
+            return;
+        }
         if let wl_registry::Event::Global { name, interface, version } = event {
             match interface.as_str() {
                 "wl_compositor" => state.compositor = Some(registry.bind(name, version.min(4), qh, ())),
@@ -123,17 +241,33 @@ impl Dispatch<wl_registry::WlRegistry, ()> for State {
                 "zwlr_layer_shell_v1" => state.layer_shell = Some(registry.bind(name, version.min(4), qh, ())),
                 "zwp_idle_inhibit_manager_v1" => state.inhibit_manager = Some(registry.bind(name, 1, qh, ())),
                 "zwlr_gamma_control_manager_v1" => state.gamma_manager = Some(registry.bind(name, 1, qh, ())),
-                "wl_output" => state.outputs.push(registry.bind(name, version.min(4), qh, ())),
+                "wl_output" => {
+                    state.outputs.push((name, registry.bind(name, version.min(4), qh, ())));
+                    state.make_corners(qh);
+                }
                 _ => {}
             }
         }
     }
 }
 
-impl Dispatch<ZwlrLayerSurfaceV1, ()> for State {
-    fn event(state: &mut Self, layer: &ZwlrLayerSurfaceV1, event: zwlr_layer_surface_v1::Event, _: &(), _: &Connection, qh: &QueueHandle<Self>) {
+impl Dispatch<ZwlrLayerSurfaceV1, Role> for State {
+    fn event(state: &mut Self, layer: &ZwlrLayerSurfaceV1, event: zwlr_layer_surface_v1::Event, role: &Role, _: &Connection, qh: &QueueHandle<Self>) {
+        if let zwlr_layer_surface_v1::Event::Closed = event
+            && let Role::Corner(_) = role
+        {
+            // the output went away: forget its corners, they come back with it
+            if let Some(output) = state.corners.iter().find(|c| c.surfaces.iter().any(|(_, l)| l == layer)).map(|c| c.output) {
+                state.corners.retain(|c| c.output != output);
+            }
+            return;
+        }
         if let zwlr_layer_surface_v1::Event::Configure { serial, .. } = event {
             layer.ack_configure(serial);
+            if let Role::Corner(corner) = role {
+                state.draw_corner(layer, *corner, qh);
+                return;
+            }
             let (Some(shm), Some((surface, _, inhibitor))) = (&state.shm, &mut state.caffeine) else { return };
             // a 1×1 transparent pixel, so the surface is mapped
             if let Ok(mut file) = tempfile::tempfile()
@@ -179,7 +313,7 @@ macro_rules! ignore {
         }
     )*};
 }
-ignore!(wl_compositor::WlCompositor, wl_shm::WlShm, wl_shm_pool::WlShmPool, wl_buffer::WlBuffer, wl_surface::WlSurface, wl_output::WlOutput, ZwlrLayerShellV1, ZwpIdleInhibitManagerV1, ZwpIdleInhibitorV1, ZwlrGammaControlManagerV1);
+ignore!(wl_compositor::WlCompositor, wl_region::WlRegion, wl_shm::WlShm, wl_shm_pool::WlShmPool, wl_buffer::WlBuffer, wl_surface::WlSurface, wl_output::WlOutput, ZwlrLayerShellV1, ZwpIdleInhibitManagerV1, ZwpIdleInhibitorV1, ZwlrGammaControlManagerV1);
 
 fn handle(state: &mut State, request: Request, qh: &QueueHandle<State>) -> Result<(), String> {
     match request {
@@ -189,7 +323,7 @@ fn handle(state: &mut State, request: Request, qh: &QueueHandle<State>) -> Resul
                 return Err("the compositor has no idle inhibit protocol".into());
             }
             let surface = compositor.create_surface(qh, ());
-            let layer = layer_shell.get_layer_surface(&surface, None, Layer::Bottom, "rashell-caffeine".into(), qh, ());
+            let layer = layer_shell.get_layer_surface(&surface, None, Layer::Bottom, "rashell-caffeine".into(), qh, Role::Caffeine);
             layer.set_size(1, 1);
             surface.commit();
             state.caffeine = Some((surface, layer, None));
@@ -208,7 +342,7 @@ fn handle(state: &mut State, request: Request, qh: &QueueHandle<State>) -> Resul
             let Some(manager) = &state.gamma_manager else { return Err("the compositor has no gamma control protocol".into()) };
             state.temperature = Some(kelvin);
             if state.gamma.is_empty() {
-                state.gamma = state.outputs.iter().map(|o| (manager.get_gamma_control(o, qh, ()), None)).collect();
+                state.gamma = state.outputs.iter().map(|(_, o)| (manager.get_gamma_control(o, qh, ()), None)).collect();
             }
             state.apply_gamma();
         }
@@ -217,6 +351,13 @@ fn handle(state: &mut State, request: Request, qh: &QueueHandle<State>) -> Resul
             // destroying the controls restores the gamma
             for (control, _) in state.gamma.drain(..) {
                 control.destroy();
+            }
+        }
+        Request::Corners(style) => {
+            if style != state.corner_style {
+                state.drop_corners(None);
+                state.corner_style = style.filter(|(radius, _)| *radius > 0);
+                state.make_corners(qh);
             }
         }
     }
@@ -240,6 +381,7 @@ fn run(shared: &Shared, rx: Receiver<Request>) -> Result<(), String> {
                     match (&result, request) {
                         (Ok(()), Request::Caffeine(on)) => status.caffeine = on,
                         (Ok(()), Request::NightLight(temperature)) => status.night_light = temperature,
+                        (Ok(()), Request::Corners(_)) => {}
                         (Err(e), _) => crate::log::warn!("{e}"),
                     }
                 }
@@ -267,6 +409,22 @@ fn run(shared: &Shared, rx: Receiver<Request>) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn corners_are_round() {
+        let px = corner_pixels(8, 0, [255, 0, 0, 255]);
+        assert_eq!(px.len(), 8 * 8 * 4);
+        let alpha = |x: usize, y: usize| px[(y * 8 + x) * 4 + 3];
+        // the outer corner is filled, the inside is clear
+        assert_eq!((alpha(0, 0), alpha(7, 7)), (255, 0));
+        // the circle's edge is antialiased
+        assert!(alpha(7, 0) < 16 && alpha(2, 2) > 0 && alpha(2, 2) < 255, "{} {}", alpha(7, 0), alpha(2, 2));
+        assert_eq!(&px[..4], &[0, 0, 255, 255]);
+        // mirrored for the bottom right
+        let br = corner_pixels(8, 2, [255, 0, 0, 255]);
+        assert_eq!((br[(7 * 8 + 7) * 4 + 3], br[3]), (255, 0));
+        assert!(corner_pixels(0, 1, [0; 4]).is_empty());
+    }
 
     #[test]
     fn temperatures() {

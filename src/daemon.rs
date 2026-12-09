@@ -310,6 +310,7 @@ pub fn run(components: Vec<Component>) -> Result<(), String> {
             }
             seen = now;
             daemon.reconcile();
+            daemon.apply_corners();
         }
         match commands.recv_timeout(Duration::from_millis(500)) {
             Ok(Command::Quit) => break,
@@ -333,6 +334,21 @@ pub fn run(components: Vec<Component>) -> Result<(), String> {
 }
 
 impl Daemon {
+    /// Rounds the screen corners as configured, in the color of the bar.
+    fn apply_corners(&self) {
+        let config = self.bus.config().get();
+        let style = (config.screen_corners > 0).then(|| {
+            let [r, g, b] = match config.theme.bg {
+                ratatui::style::Color::Rgb(r, g, b) => [r, g, b],
+                _ => [0, 0, 0],
+            };
+            (config.screen_corners, [r, g, b, (config.bar.bg_alpha.clamp(0.0, 1.0) * 255.0).round() as u8])
+        });
+        if let Some(services) = self.services.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+            let _ = services.display.send(crate::services::display::Request::Corners(style));
+        }
+    }
+
     /// Starts the component instances that should run and don't.
     fn reconcile(&self) {
         let config = self.bus.config().get();

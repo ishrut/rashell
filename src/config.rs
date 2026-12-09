@@ -18,6 +18,8 @@ pub struct Config {
     pub icons: IconSet,
     /// Icon theme for application icons, GTK's when unset.
     pub icon_theme: Option<String>,
+    /// Radius of rounded screen corners in pixels, 0 for square ones.
+    pub screen_corners: u32,
     pub theme: Theme,
     pub bar: BarConfig,
     /// More bars (`[[bars]]`), besides `[bar]`.
@@ -52,6 +54,7 @@ impl Default for Config {
             font_size: 16.0,
             icons: IconSet::Unicode,
             icon_theme: None,
+            screen_corners: 0,
             theme: Theme::default(),
             bar: BarConfig::default(),
             bars: Vec::new(),

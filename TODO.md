@@ -63,7 +63,7 @@ and `docs/decisions/0001`–`0003`.
 - [x] Top/bottom position, and left/center/right module lists.
 - [x] Left/right (vertical) bars (N D M).
 - [x] Multiple bars, and per-monitor bars (N D): `[[bars]]` with `outputs`.
-- [~] Bar styles/presets: floating, pills/capsules, segmented, frame (N D M). Rounded screen corners still to do.
+- [x] Bar styles/presets: floating, pills/capsules, segmented, frame (N D M), and rounded screen corners (`screen_corners`).
 - [x] Auto-hide / reveal on hover (D).
 - [x] Multiple instances of one widget with different settings (N): `widget = "<name>"`.
 - [x] "Peek" mode: show only the icon, and reveal the value on hover (N).

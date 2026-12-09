@@ -5,6 +5,7 @@
 font_size = 16.0
 icons = "unicode"                  # "ascii", "unicode" or "nerd" (needs a Nerd Font)
 # icon_theme = "Papirus"           # application icons, GTK's theme when unset
+screen_corners = 0                 # rounded screen corners, radius in pixels (bar color)
 
 [theme]                            # gruvbox dark
 bg = "#1d2021"

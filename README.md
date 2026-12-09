@@ -204,7 +204,8 @@ Bars can sit on any edge (`position = "left"` makes a vertical bar), and
 `[[bars]]` adds more of them, each limited to some `outputs`. `style`
 sets them off as `flat`, `segmented`, `pills` or `frame`; `floating`,
 `auto_hide` and `peek` (widgets showing only their icon until hovered)
-are switches. Any widget's clicks and scrolls can be replaced in
+are switches. `screen_corners = 16` rounds the corners of the screen
+below the bars, in the bar's color. Any widget's clicks and scrolls can be replaced in
 `[widgets.<name>]` with `on_click = "foot -e htop"` and the like.
 
 Popups close with Esc, another click on their widget, or when the pointer
