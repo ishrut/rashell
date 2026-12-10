@@ -430,11 +430,18 @@ Animations pause while the compositor hides the wallpaper (covered by
 fullscreen windows, outputs off).
 
 `matrix`, `starfield`, `fire`, `plasma`, `life`, `pipes`, `aquarium`,
-`city`, `peaks`, `waves` and `raclette` are animated, `ferris`, `logo` and
+`city`, `peaks`, `waves`, `bars` and `raclette` are animated, `ferris`, `logo` and
 `nixos` are static. Text files in `~/.config/rashell/wallpapers/*.txt` show up as
 extra static wallpapers, and so do pictures there (PNG, JPEG, SVG).
 `rashell wallpaper set ~/Pictures/beach.jpg` shows any picture, cropped to
 fill the screen.
+
+Scenes follow the shell: `city`, `peaks` and `waves` follow daylight (by
+the sun at your `[location]`); `peaks`, `city` and `starfield` slide with
+the workspace you switch to; `bars` shows what plays; a click on the
+desktop drops a glider in `life` and blows bubbles in `aquarium`, whose
+fish swim away from the pointer. `[wallpaper.params.<scene>]` tunes them
+(`speed`, `gain`).
 
 ### Administrator prompts (polkit)
 

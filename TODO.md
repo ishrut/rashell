@@ -178,18 +178,18 @@ and `docs/decisions/0001`–`0003`.
 ## 6. Wallpaper (see docs/design/wallpaper-api.md)
 
 - [x] 14 built-in ASCII scenes, custom `.txt` art, set/next/prev/list.
-- [ ] `Scene` v2 trait with `Ctx` (signals, events, input, params) (R).
+- [x] `Scene` v2 trait with `Ctx` (signals, events, input, params) (R).
 - [ ] Layer stack and blend modes (R).
 - [ ] Images rendered as half-block/quadrant/sextant/braille with dithering (R).
 - [ ] Declarative scene files with expressions, hot reloaded (R).
 - [ ] Reactive signals (R):
-  - [ ] audio spectrum
-  - [ ] workspace parallax
-  - [ ] time of day
+  - [x] audio spectrum (the `bars` scene)
+  - [x] workspace parallax
+  - [x] time of day
   - [ ] weather
   - [ ] notifications
   - [ ] idle
-- [ ] Interactive scenes that use pointer input on the exposed desktop (R).
+- [x] Interactive scenes that use pointer input on the exposed desktop (R): life, aquarium.
 - [ ] Cell-space transitions: scramble, melt, dissolve, wipe, crt (N D, done the rashell way).
 - [ ] Cell shaders, on CPU first, then GPU via the raclettui wgpu path (R).
 - [ ] `exec` source: any TUI program as a wallpaper via a PTY (cbonsai, asciiquarium, cava) (R).
@@ -205,7 +205,7 @@ and `docs/decisions/0001`–`0003`.
 ## 7. Lock screen
 
 - [x] ext-session-lock-v1, unix_chkpwd auth, all outputs, SIGUSR1 escape hatch.
-- [ ] Run wallpaper scenes on the lock (shared `Scene` path, lock-safe only) (R).
+- [x] Run wallpaper scenes on the lock (shared `Scene` path, lock-safe only) (R).
 - [ ] Lock-reactive effects: keystrokes, wrong password, caps lock (R).
 - [ ] Lock/unlock transitions (fade from the desktop scene) (R D).
 - [ ] Multiple lock layouts/designs (M has 6).
@@ -214,7 +214,7 @@ and `docs/decisions/0001`–`0003`.
 - [x] `loginctl lock-session` integration, plus lock before suspend (D). With `[idle] enabled`.
 - [ ] lockAndOutputsOff, and a grace period with fade-to-lock (D).
 - [ ] Keyboard layout indicator on the lock (M).
-- [ ] Share the renderer with raclettui instead of the duplicated wl_shm path in `lock.rs`.
+- [x] Share the renderer with raclettui instead of the duplicated wl_shm path in `lock.rs` (it uses raclettui's `SessionLock`).
 
 ## 8. Idle and power
 

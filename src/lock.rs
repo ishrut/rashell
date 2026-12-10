@@ -29,6 +29,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Clear, Paragraph, Widget};
 
 use crate::config::{Config, Theme};
+use crate::wallpaper::{Ctx, Scene, Signals};
 use crate::ui;
 
 static FORCE_UNLOCK: AtomicBool = AtomicBool::new(false);
@@ -152,7 +153,15 @@ pub fn run(config: &Config) -> Result<(), String> {
     })?;
     crate::log::info!("locked");
     let events = lock.event_reader();
-    let mut terminals: Vec<ui::Term> = Vec::new();
+    // a window per output, each with its own scene
+    let mut terminals: Vec<(ui::Term, Option<Box<dyn Scene>>)> = Vec::new();
+    let scene_name = match config.lock.scene.as_str() {
+        "wallpaper" => crate::wallpaper::selected(config),
+        name => name.to_string(),
+    };
+    let mut signals = Signals::default();
+    let params = config.wallpaper.params.get(&scene_name).and_then(toml::Value::as_table).cloned().unwrap_or_default();
+    let mut last_frame = Instant::now();
 
     let theme = config.theme;
     let (tx, rx) = mpsc::channel::<bool>();
@@ -188,14 +197,15 @@ pub fn run(config: &Config) -> Result<(), String> {
             Ok(windows) => {
                 for (output, window) in windows {
                     match Terminal::new(window) {
-                        Ok(terminal) => terminals.push(terminal),
+                        // only scenes that are safe on the lock: built-ins and pictures
+                        Ok(terminal) => terminals.push((terminal, crate::wallpaper::for_lock(&scene_name))),
                         Err(e) => crate::log::error!("lock screen on {:?}: {e}", output.name),
                     }
                 }
             }
             Err(e) => crate::log::error!("cannot cover new outputs: {e}"),
         }
-        terminals.retain(|t| !t.backend().is_closed());
+        terminals.retain(|(t, _)| !t.backend().is_closed());
 
         // only the changed cells are rendered, so drawing every tick is cheap
         let view = View {
@@ -207,10 +217,25 @@ pub fn run(config: &Config) -> Result<(), String> {
             caps,
             t: start.elapsed().as_secs_f32(),
         };
-        for terminal in &mut terminals {
+        let dt = last_frame.elapsed().as_secs_f32().min(0.5);
+        last_frame = Instant::now();
+        // the lock knows the time, nothing else of the shell
+        signals.hour = crate::wallpaper::signals::hour();
+        signals.daylight = crate::wallpaper::signals::daylight(None);
+        for (terminal, scene) in &mut terminals {
+            let cell = terminal.backend().cell_size();
             if let Err(e) = terminal.draw(|f| {
                 let area = f.area();
-                draw(f.buffer_mut(), area, &view);
+                let buf = f.buffer_mut();
+                match scene {
+                    Some(scene) => {
+                        buf.set_style(area, Style::new().bg(theme.bg).fg(theme.fg));
+                        let cx = Ctx { t: view.t, dt, theme: &theme, cell, signals: &signals, params: &params };
+                        crate::wallpaper::render(scene.as_mut(), buf, area, &cx);
+                    }
+                    None => stars(buf, area, &view),
+                }
+                draw(buf, area, &view);
             }) {
                 crate::log::error!("lock screen render failed: {e}");
             }
@@ -274,11 +299,13 @@ const DIGITS: [[&str; 5]; 11] = [
     ["...", ".#.", "...", ".#.", "..."],
 ];
 
-fn draw(buf: &mut Buffer, area: Rect, v: &View) {
+/// The lock's own background: a few slowly twinkling stars.
+fn stars(buf: &mut Buffer, area: Rect, v: &View) {
     let theme = v.theme;
     buf.set_style(area, Style::new().bg(theme.bg).fg(theme.fg));
-
-    // a few slowly twinkling stars
+    if area.is_empty() {
+        return;
+    }
     let mut seed = 7u64;
     for _ in 0..(area.width as u32 * area.height as u32 / 60) {
         seed ^= seed << 13;
@@ -288,6 +315,11 @@ fn draw(buf: &mut Buffer, area: Rect, v: &View) {
         let b = (((seed >> 32) % 100) as f32 / 100.0 * 6.0 + v.t * 0.8).sin() * 0.5 + 0.5;
         buf[(x, y)].set_char(if b > 0.8 { '+' } else { '.' }).set_fg(crate::wallpaper::mix(theme.bg, theme.dim, b));
     }
+}
+
+/// The clock, the date and the password box, over the background.
+fn draw(buf: &mut Buffer, area: Rect, v: &View) {
+    let theme = v.theme;
 
     let now = chrono::Local::now();
     let time = now.format("%H:%M").to_string();
@@ -383,6 +415,7 @@ mod tests {
             let area = Rect::new(0, 0, w, h);
             let mut buf = Buffer::empty(area);
             let view = View { theme: &theme, user: "ishrut", host: "alice", typed: 7, message: None, caps: true, t: 1.0 };
+            stars(&mut buf, area, &view);
             draw(&mut buf, area, &view);
             if let (Some(dir), 120) = (&preview, w) {
                 crate::wallpaper::tests::write_png(&buf, &dir.join("lock.png"));

@@ -4,8 +4,7 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::Color;
 
-use super::{Rng, Scene, mix, put, put_bg};
-use crate::config::Theme;
+use super::{Ctx, Rng, Scene, mix, put, put_bg};
 
 pub fn make(name: &str) -> Option<Box<dyn Scene>> {
     Some(match name {
@@ -19,6 +18,7 @@ pub fn make(name: &str) -> Option<Box<dyn Scene>> {
         "city" => Box::new(City::default()),
         "peaks" => Box::new(Peaks::default()),
         "waves" => Box::new(Waves),
+        "bars" => Box::new(Bars::default()),
         _ => return None,
     })
 }
@@ -46,7 +46,8 @@ struct Matrix {
 }
 
 impl Scene for Matrix {
-    fn draw(&mut self, buf: &mut Buffer, area: Rect, t: f32, theme: &Theme) {
+    fn draw(&mut self, buf: &mut Buffer, area: Rect, cx: &Ctx) {
+        let (t, theme) = (cx.t, cx.theme);
         let rng = self.rng.get_or_insert_with(Rng::seeded);
         let (w, h) = (area.width as usize, area.height as usize);
         if self.size != (area.width, area.height) {
@@ -56,6 +57,8 @@ impl Scene for Matrix {
             self.drops = (0..w).map(|_| (-(rng.below(h as u64 * 2) as f32), 8.0 + rng.float() * 18.0)).collect();
         }
         let dt = delta(&mut self.last, t);
+        // `[wallpaper.params.matrix] speed = 1.5`
+        let pace = cx.param("speed", 1.0) as f32;
         let fade = (-dt * 3.5).exp();
         for g in &mut self.glow {
             *g *= fade;
@@ -68,7 +71,7 @@ impl Scene for Matrix {
         let mut heads = Vec::new();
         for (x, (y, speed)) in self.drops.iter_mut().enumerate() {
             let before = *y;
-            *y += *speed * dt;
+            *y += *speed * dt * pace;
             for row in (before.max(0.0) as usize)..=(y.max(0.0) as usize) {
                 if row < h {
                     self.glow[row * w + x] = 1.0;
@@ -109,17 +112,21 @@ struct Starfield {
 }
 
 impl Scene for Starfield {
-    fn draw(&mut self, buf: &mut Buffer, area: Rect, t: f32, theme: &Theme) {
+    fn draw(&mut self, buf: &mut Buffer, area: Rect, cx: &Ctx) {
+        let (t, theme, signals) = (cx.t, cx.theme, cx.signals);
         let rng = self.rng.get_or_insert_with(Rng::seeded);
         let count = (area.width as usize * area.height as usize / 12).clamp(50, 600);
         while self.stars.len() < count {
             self.stars.push((rng.float() * 2.0 - 1.0, rng.float() * 2.0 - 1.0, rng.float()));
         }
         let dt = delta(&mut self.last, t);
+        let speed = cx.param("speed", 1.0) as f32;
+        // near stars slide more when the workspace changes
+        let shift = signals.workspace * area.width as f32 * 0.15;
         let (cx, cy) = (area.width as f32 / 2.0, area.height as f32 / 2.0);
         for star in &mut self.stars {
-            star.2 -= dt * 0.25;
-            let (sx, sy) = (cx + star.0 / star.2.max(0.01) * cx, cy + star.1 / star.2.max(0.01) * cy);
+            star.2 -= dt * 0.25 * speed;
+            let (sx, sy) = (cx + star.0 / star.2.max(0.01) * cx - shift * (1.0 - star.2), cy + star.1 / star.2.max(0.01) * cy);
             if star.2 <= 0.02 || sx < 0.0 || sy < 0.0 || sx >= area.width as f32 || sy >= area.height as f32 {
                 *star = (rng.float() * 2.0 - 1.0, rng.float() * 2.0 - 1.0, 1.0);
                 continue;
@@ -168,7 +175,8 @@ fn fire_color(heat: u8) -> Color {
 }
 
 impl Scene for Fire {
-    fn draw(&mut self, buf: &mut Buffer, area: Rect, t: f32, _theme: &Theme) {
+    fn draw(&mut self, buf: &mut Buffer, area: Rect, cx: &Ctx) {
+        let t = cx.t;
         let rng = self.rng.get_or_insert_with(Rng::seeded);
         let (w, h) = (area.width as usize, area.height as usize);
         if self.size != (area.width, area.height) {
@@ -214,7 +222,8 @@ struct Plasma;
 const SHADES: &[char] = &[' ', '.', '·', ':', '-', '=', '+', '*', '#', '%', '@'];
 
 impl Scene for Plasma {
-    fn draw(&mut self, buf: &mut Buffer, area: Rect, t: f32, theme: &Theme) {
+    fn draw(&mut self, buf: &mut Buffer, area: Rect, cx: &Ctx) {
+        let (t, theme) = (cx.t, cx.theme);
         let (cx, cy) = (area.width as f32 / 2.0, area.height as f32);
         let t = t * 0.6;
         let palette = [theme.blue, theme.magenta, theme.accent, theme.yellow, theme.cyan, theme.blue];
@@ -298,11 +307,23 @@ impl Life {
 }
 
 impl Scene for Life {
-    fn draw(&mut self, buf: &mut Buffer, area: Rect, t: f32, theme: &Theme) {
+    fn draw(&mut self, buf: &mut Buffer, area: Rect, cx: &Ctx) {
+        let (t, theme) = (cx.t, cx.theme);
         let (w, h) = (area.width as usize, area.height as usize);
         if self.size != (area.width, area.height) {
             self.size = (area.width, area.height);
             self.seed(w, h);
+        }
+        // a click drops a glider there
+        for &(px, py) in &cx.signals.clicks {
+            if px < area.x || py < area.y || px >= area.right() || py >= area.bottom() {
+                continue;
+            }
+            let (gx, gy) = ((px - area.x) as usize, (py - area.y) as usize);
+            for (dx, dy) in [(1, 0), (2, 1), (0, 2), (1, 2), (2, 2)] {
+                self.cells[(gy + dy) % h * w + (gx + dx) % w] = 1;
+            }
+            self.history.clear();
         }
         let dt = delta(&mut self.last, t);
         self.acc += dt;
@@ -356,7 +377,8 @@ fn pipe_char(from: u8, to: u8) -> char {
 }
 
 impl Scene for Pipes {
-    fn draw(&mut self, buf: &mut Buffer, area: Rect, t: f32, theme: &Theme) {
+    fn draw(&mut self, buf: &mut Buffer, area: Rect, cx: &Ctx) {
+        let (t, theme) = (cx.t, cx.theme);
         let rng = self.rng.get_or_insert_with(Rng::seeded);
         let (w, h) = (area.width as i32, area.height as i32);
         let palette = [theme.red, theme.green, theme.yellow, theme.blue, theme.magenta, theme.cyan, theme.accent];
@@ -425,7 +447,8 @@ struct Aquarium {
 }
 
 impl Scene for Aquarium {
-    fn draw(&mut self, buf: &mut Buffer, area: Rect, t: f32, theme: &Theme) {
+    fn draw(&mut self, buf: &mut Buffer, area: Rect, cx: &Ctx) {
+        let (t, theme) = (cx.t, cx.theme);
         let rng = self.rng.get_or_insert_with(Rng::seeded);
         let (w, h) = (area.width as i32, area.height as i32);
         let palette = [theme.accent, theme.yellow, theme.magenta, theme.cyan, theme.red, theme.blue];
@@ -475,6 +498,16 @@ impl Scene for Aquarium {
         if rng.chance(dt * 4.0) {
             self.bubbles.push((rng.below(w as u64) as f32, h as f32 - 2.0));
         }
+        // a click blows bubbles
+        for &(px, py) in &cx.signals.clicks {
+            let (bx, by) = (px as f32 - area.x as f32, py as f32 - area.y as f32);
+            if bx >= 0.0 && by >= 0.0 && bx < w as f32 && by < h as f32 {
+                for i in 0..8 {
+                    self.bubbles.push((bx + (i as f32 - 4.0) * 0.5, by + rng.float() * 2.0));
+                }
+            }
+        }
+        let pointer = cx.signals.pointer.map(|(x, y)| (x as f32 - area.x as f32, y as i32 - area.y as i32));
         self.bubbles.retain_mut(|b| {
             b.1 -= dt * 4.0;
             b.0 += (t * 3.0 + b.1).sin() * dt;
@@ -486,6 +519,13 @@ impl Scene for Aquarium {
         }
         for i in 0..self.fish.len() {
             let fish = &mut self.fish[i];
+            // fish swim away from a pointer coming close
+            if let Some((px, py)) = pointer {
+                let ahead = (px - fish.x) * fish.speed.signum();
+                if (py - fish.y).abs() <= 2 && (0.0..8.0).contains(&ahead) {
+                    fish.speed = -fish.speed;
+                }
+            }
             fish.x += fish.speed * dt;
             let sprite = if fish.speed > 0.0 { FISH_RIGHT[fish.kind] } else { FISH_LEFT[fish.kind] };
             let len = sprite.chars().count() as f32;
@@ -516,7 +556,8 @@ struct City {
 }
 
 impl Scene for City {
-    fn draw(&mut self, buf: &mut Buffer, area: Rect, t: f32, theme: &Theme) {
+    fn draw(&mut self, buf: &mut Buffer, area: Rect, cx: &Ctx) {
+        let (t, theme) = (cx.t, cx.theme);
         let rng = self.rng.get_or_insert_with(Rng::seeded);
         let (w, h) = (area.width as i32, area.height as i32);
         if self.size != (area.width, area.height) {
@@ -534,23 +575,27 @@ impl Scene for City {
             self.stars = (0..(w * h / 90)).map(|_| (rng.below(w as u64) as i32, rng.below((h / 2).max(1) as u64) as i32, rng.float() * 6.0)).collect();
         }
         let dt = delta(&mut self.last, t);
+        let day = cx.signals.daylight;
+        // the city drifts a little with the workspace
+        let drift = (cx.signals.workspace * 4.0) as i32;
 
-        // sky gradient
-        let horizon = mix(theme.bg, theme.magenta, 0.18);
+        // sky gradient: night, or a pale day sky
+        let top = mix(theme.bg, mix(theme.bg, theme.blue, 0.45), day);
+        let horizon = mix(mix(theme.bg, theme.magenta, 0.18), mix(theme.bg, theme.cyan, 0.4), day);
         for y in 0..h {
-            let color = mix(theme.bg, horizon, (y as f32 / h as f32).powi(2));
+            let color = mix(top, horizon, (y as f32 / h as f32).powi(2));
             for x in 0..w {
                 buf[((area.x as i32 + x) as u16, (area.y as i32 + y) as u16)].set_bg(color);
             }
         }
-        for (x, y, phase) in &self.stars {
-            let b = ((t * 1.7 + phase).sin() + 1.0) / 2.0;
+        for (x, y, phase) in self.stars.iter().filter(|_| day < 0.6) {
+            let b = ((t * 1.7 + phase).sin() + 1.0) / 2.0 * (1.0 - day);
             let ch = if b > 0.85 { '+' } else { '.' };
             put(buf, area, area.x as i32 + x, area.y as i32 + y, ch, mix(theme.border, Color::Rgb(255, 255, 230), b));
         }
-        // moon
+        // the moon at night
         let (mx, my, r) = (w * 4 / 5, h / 6, (h / 10).max(2) as f32);
-        for dy in -(r as i32)..=(r as i32) {
+        for dy in (-(r as i32)..=(r as i32)).filter(|_| day < 0.5) {
             for dx in -(r as i32 * 2)..=(r as i32 * 2) {
                 let d = ((dx as f32 / 2.0).powi(2) + (dy as f32).powi(2)).sqrt();
                 if d <= r {
@@ -575,13 +620,14 @@ impl Scene for City {
                     if x < 0 || x >= w {
                         continue;
                     }
-                    let (px, py) = (area.x as i32 + x, area.y as i32 + y);
+                    let (px, py) = (area.x as i32 + (x + drift).rem_euclid(w), area.y as i32 + y);
                     if y == top {
                         put_bg(buf, area, px, py, '▄', edge, buf[(px as u16, py as u16)].bg);
                         continue;
                     }
                     let window = (x - bx) % 2 == 1 && (y - top) % 2 == 0 && x < bx + bw - 1;
-                    let lit = window && self.lit[(y * w + x) as usize];
+                    // fewer windows are lit by day
+                    let lit = window && self.lit[(y * w + x) as usize] && ((x * 31 + y * 17) % 100) as f32 >= day * 85.0;
                     let (ch, fg) = if lit { ('▪', theme.yellow) } else if window { ('▪', mix(body, theme.bg, 0.5)) } else { (' ', body) };
                     put_bg(buf, area, px, py, ch, fg, body);
                 }
@@ -590,7 +636,7 @@ impl Scene for City {
         // a blinking aviation light on the tallest building
         if let Some((bx, bw, bh)) = tallest
             && (t * 1.2).fract() < 0.5 {
-                put(buf, area, area.x as i32 + bx + bw / 2, area.y as i32 + h - bh - 1, '•', theme.red);
+                put(buf, area, area.x as i32 + (bx + bw / 2 + drift).rem_euclid(w), area.y as i32 + h - bh - 1, '•', theme.red);
             }
     }
 }
@@ -608,7 +654,8 @@ struct Peaks {
 }
 
 impl Scene for Peaks {
-    fn draw(&mut self, buf: &mut Buffer, area: Rect, t: f32, theme: &Theme) {
+    fn draw(&mut self, buf: &mut Buffer, area: Rect, cx: &Ctx) {
+        let (t, theme) = (cx.t, cx.theme);
         let rng = self.rng.get_or_insert_with(Rng::seeded);
         let (w, h) = (area.width as i32, area.height as i32);
         if self.size != (area.width, area.height) {
@@ -634,8 +681,10 @@ impl Scene for Peaks {
         }
         let dt = delta(&mut self.last, t);
 
-        let sky_top = theme.bg;
-        let sky_low = mix(theme.bg, theme.blue, 0.3);
+        // a brighter sky by day
+        let day = cx.signals.daylight;
+        let sky_top = mix(theme.bg, mix(theme.bg, theme.blue, 0.35), day);
+        let sky_low = mix(mix(theme.bg, theme.blue, 0.3), mix(theme.bg, theme.cyan, 0.55), day);
         for y in 0..h {
             let color = mix(sky_top, sky_low, y as f32 / h as f32);
             for x in 0..w {
@@ -650,10 +699,13 @@ impl Scene for Peaks {
         for (layer, ridge) in self.ridges.iter().enumerate() {
             let (fill, line) = layers[layer];
             let peak = ridge.iter().min().copied().unwrap_or(0);
+            // parallax: nearer ridges move more when the workspace changes
+            let shift = (cx.signals.workspace * (3.0 + layer as f32 * 5.0)) as i32;
+            let at = |x: i32| ridge[(x + shift).rem_euclid(w) as usize];
             for x in 0..w {
-                let top = ridge[x as usize];
-                let prev = if x > 0 { ridge[x as usize - 1] } else { top };
-                let next = if x + 1 < w { ridge[x as usize + 1] } else { top };
+                let top = at(x);
+                let prev = at(x - 1);
+                let next = at(x + 1);
                 let ch = if next < top { '/' } else if prev < top { '\\' } else if next > top || prev > top { '^' } else { '_' };
                 // snow on the high parts of the back ridges
                 let snowy = layer < 2 && top - peak < (h / 12).max(2);
@@ -687,11 +739,14 @@ impl Scene for Peaks {
 struct Waves;
 
 impl Scene for Waves {
-    fn draw(&mut self, buf: &mut Buffer, area: Rect, t: f32, theme: &Theme) {
+    fn draw(&mut self, buf: &mut Buffer, area: Rect, cx: &Ctx) {
+        let (t, theme) = (cx.t, cx.theme);
         let (w, h) = (area.width as i32, area.height as i32);
         let horizon = h * 11 / 20;
         let sun_x = w / 2;
         let r = (h / 5).max(3) as f32;
+        // the sun rises with the day and sets into the sea at night
+        let sun_y = horizon - ((cx.signals.daylight - 0.5) * 2.0 * r).round() as i32;
         let glow = mix(theme.accent, theme.magenta, 0.4);
 
         for y in 0..horizon {
@@ -702,8 +757,11 @@ impl Scene for Waves {
             }
         }
         // a striped retro sun sitting on the horizon
-        for dy in -(r as i32)..=0 {
-            let y = horizon + dy;
+        for dy in -(r as i32)..=(r as i32) {
+            let y = sun_y + dy;
+            if y > horizon {
+                continue;
+            }
             let stripe = dy > -(r as i32) / 2 && (dy + (t * 2.0) as i32).rem_euclid(3) == 0;
             if stripe {
                 continue;
@@ -733,3 +791,64 @@ impl Scene for Waves {
         }
     }
 }
+
+// ---------------------------------------------------------------- bars
+
+/// The audio spectrum as bars rising from a mirrored floor, falling back to
+/// a slow wave while nothing plays.
+#[derive(Default)]
+struct Bars {
+    /// Smoothed level of each column.
+    levels: Vec<f32>,
+}
+
+const EIGHTHS: [char; 9] = [' ', '▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
+
+impl Scene for Bars {
+    fn wants_audio(&self) -> bool {
+        true
+    }
+
+    fn draw(&mut self, buf: &mut Buffer, area: Rect, cx: &Ctx) {
+        let (t, theme, signals) = (cx.t, cx.theme, cx.signals);
+        let (w, h) = (area.width as usize, area.height as usize);
+        // a bar every other column
+        let bars = w.div_ceil(2);
+        self.levels.resize(bars, 0.0);
+        let silent = signals.spectrum.iter().all(|l| *l < 0.02);
+        for (i, level) in self.levels.iter_mut().enumerate() {
+            let target = if silent {
+                // breathing while nothing plays
+                ((i as f32 * 0.25 + t * 1.2).sin() * 0.5 + 0.5) * 0.12
+            } else {
+                let at = i * signals.spectrum.len() / bars.max(1);
+                signals.spectrum.get(at).copied().unwrap_or(0.0)
+            };
+            *level = if target > *level { target } else { (*level - cx.dt * 0.8).max(target) };
+        }
+        // the floor two thirds down, bars above, their reflection below
+        let floor = h * 2 / 3;
+        let gain = cx.param("gain", 1.0) as f32;
+        let palette = [theme.blue, theme.cyan, theme.green, theme.yellow, theme.accent, theme.red];
+        for (i, level) in self.levels.iter().enumerate() {
+            let x = (i * 2) as i32;
+            let eighths = ((level * gain).min(1.0) * floor as f32 * 8.0) as usize;
+            for row in 0..floor {
+                let fill = eighths.saturating_sub(row * 8).min(8);
+                if fill == 0 {
+                    break;
+                }
+                let k = row as f32 / floor.max(1) as f32;
+                let at = k * (palette.len() - 1) as f32;
+                let color = mix(palette[at as usize], palette[(at as usize + 1).min(palette.len() - 1)], at.fract());
+                put(buf, area, area.x as i32 + x, area.y as i32 + (floor - 1 - row) as i32, EIGHTHS[fill], color);
+                // the reflection, fainter, shrinking downwards
+                let mirror = floor + row;
+                if mirror < h && row < h - floor {
+                    put(buf, area, area.x as i32 + x, area.y as i32 + mirror as i32, '▀', mix(theme.bg, color, 0.3 * (1.0 - k)));
+                }
+            }
+        }
+    }
+}
+

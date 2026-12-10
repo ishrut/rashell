@@ -1,6 +1,18 @@
 # Design: programmable wallpaper and lock screen scenes
 
-Status: **draft, nothing decided yet**. These are options to choose from, not a spec.
+Status: **accepted in part (December 2026)**. Chosen with the user:
+
+| # | Decision |
+|---|---|
+| A1 | `Scene` v2: `draw(buf, area, &Ctx)` with time, delta, theme, cell size, output, signals, params, and whether it is on the lock; scenes declare `lock_safe` and `wants_audio` |
+| B | Signals: time of day (sun from `[location]`), audio spectrum (captured only while a scene wants it), workspaces, pointer on the exposed desktop |
+| C1 | Third-party scenes are wallpaper scripts through the widget pipeline (a `desktop` surface filling the output, own process), not a declarative format for now |
+| D1 | Cell transitions between wallpapers: scramble, melt, dissolve, wipe, crt |
+| E1 | The lock runs lock-safe scenes only: built-ins and pictures, never scripts or external sources |
+| F | Slideshow, light/dark sets, a picker popup with live previews |
+| Later | Declarative files (C2), exec/video/socket sources (C3–C5), layers and shaders (D2, D4), favourites, span mode |
+
+The options below are kept for reference.
 
 ## Why this matters
 

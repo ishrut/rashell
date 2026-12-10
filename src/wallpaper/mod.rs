@@ -13,6 +13,9 @@
 mod art;
 pub mod image;
 mod scenes;
+pub mod signals;
+
+pub use signals::Signals;
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant, SystemTime};
@@ -26,19 +29,55 @@ use crate::config::{self, Config, Theme};
 use crate::daemon::Instance;
 use crate::ui;
 
+/// What a scene draws with.
+pub struct Ctx<'a> {
+    /// Seconds since the scene started, and since the last frame.
+    pub t: f32,
+    pub dt: f32,
+    pub theme: &'a Theme,
+    /// Pixels per cell, for scenes drawing pictures.
+    pub cell: (u32, u32),
+    pub signals: &'a Signals,
+    /// The scene's settings, from `[wallpaper.params.<name>]`.
+    pub params: &'a toml::Table,
+}
+
+impl<'a> Ctx<'a> {
+    /// A context with nothing but time and a theme, for previews and tests.
+    pub fn simple(t: f32, theme: &'a Theme, signals: &'a Signals, params: &'a toml::Table) -> Self {
+        Self { t, dt: 1.0 / 15.0, theme, cell: (8, 16), signals, params }
+    }
+
+    /// A number setting of the scene, `default` when unset.
+    pub fn param(&self, key: &str, default: f64) -> f64 {
+        match self.params.get(key) {
+            Some(toml::Value::Float(f)) => *f,
+            Some(toml::Value::Integer(i)) => *i as f64,
+            _ => default,
+        }
+    }
+}
+
 pub trait Scene {
     /// Static scenes are drawn once and then only when the screen changes.
     fn animated(&self) -> bool {
         true
     }
-    /// The size of a cell in pixels, for scenes drawing pictures.
-    fn set_cell_size(&mut self, _cell: (u32, u32)) {}
-    /// Draws the scene at `t` seconds since it started.
-    fn draw(&mut self, buf: &mut Buffer, area: Rect, t: f32, theme: &Theme);
+    /// Whether it may run on the lock screen: nothing from outside the
+    /// shell (scripts, programs, the network) may.
+    fn lock_safe(&self) -> bool {
+        true
+    }
+    /// Whether it uses the audio spectrum: audio is captured only then.
+    fn wants_audio(&self) -> bool {
+        false
+    }
+    /// Draws the scene.
+    fn draw(&mut self, buf: &mut Buffer, area: Rect, cx: &Ctx);
 }
 
 /// `(name, description)` of the built in wallpapers.
-pub const BUILTIN: [(&str, &str); 14] = [
+pub const BUILTIN: [(&str, &str); 15] = [
     ("matrix", "digital rain (animated)"),
     ("starfield", "warp through the stars (animated)"),
     ("fire", "the doom fire (animated)"),
@@ -49,6 +88,7 @@ pub const BUILTIN: [(&str, &str); 14] = [
     ("city", "night skyline with blinking windows (animated)"),
     ("peaks", "mountain ridges under falling snow (animated)"),
     ("waves", "sunset over the ocean (animated)"),
+    ("bars", "the audio spectrum (animated)"),
     ("raclette", "melting raclette, of course (animated)"),
     ("ferris", "ferris the crab"),
     ("logo", "the rashell logo"),
@@ -109,15 +149,25 @@ pub fn picture(name: &str) -> Option<PathBuf> {
 /// A frame of a scene, to take colors from: drawn with the default theme at
 /// a few seconds, so animations have started.
 pub fn sample(name: &str) -> Option<Buffer> {
+    sample_at(name, Rect::new(0, 0, 160, 48), &Theme::default())
+}
+
+/// A frame of a built-in scene at a size, after a few simulated seconds.
+pub fn sample_at(name: &str, area: Rect, theme: &Theme) -> Option<Buffer> {
     let mut scene = scenes::make(name).or_else(|| art::make(name))?;
-    let area = Rect::new(0, 0, 160, 48);
     let mut buf = Buffer::empty(area);
-    let theme = Theme::default();
-    buf.set_style(area, Style::new().bg(theme.bg).fg(theme.fg));
+    let (signals, params) = (Signals { daylight: 1.0, hour: 12.0, ..Signals::default() }, toml::Table::new());
     for step in 0..30 {
-        scene.draw(&mut buf, area, step as f32 * 0.1, &theme);
+        buf.reset();
+        buf.set_style(area, Style::new().bg(theme.bg).fg(theme.fg));
+        render(scene.as_mut(), &mut buf, area, &Ctx::simple(step as f32 * 0.1, theme, &signals, &params));
     }
     Some(buf)
+}
+
+/// A scene by name for the lock screen: built-in scenes and pictures only.
+pub fn for_lock(name: &str) -> Option<Box<dyn Scene>> {
+    make(name).filter(|s| s.lock_safe())
 }
 
 fn state_file() -> PathBuf {
@@ -226,6 +276,8 @@ pub fn run(instance: &Instance) -> Result<(), String> {
 
     let theme = config.theme;
     let output = instance.output.as_deref();
+    let mut signals = Signals::default();
+    let mut last_frame = Instant::now();
     let period = Duration::from_secs_f32(1.0 / config.wallpaper.fps.clamp(1, 60) as f32);
     let mut current = for_output(config, output).unwrap_or_default();
     let mut scene = make(&current).unwrap_or_else(|| make("matrix").expect("builtin wallpaper"));
@@ -259,17 +311,21 @@ pub fn run(instance: &Instance) -> Result<(), String> {
         }
 
         // static scenes are redrawn rarely, to pick up output size changes
-        let due = scene.animated() || last_draw.is_none_or(|t| t.elapsed() >= Duration::from_secs(30));
+        let due = scene.animated() || last_draw.is_none_or(|t| t.elapsed() >= Duration::from_secs(30)) || !signals.clicks.is_empty();
         if due {
-            let t = start.elapsed().as_secs_f32();
-            scene.set_cell_size(term.backend().cell_size());
+            let dt = last_frame.elapsed().as_secs_f32().min(0.5);
+            last_frame = Instant::now();
+            update_signals(&mut signals, output, scene.wants_audio(), dt);
+            let params = config.wallpaper.params.get(&current).and_then(toml::Value::as_table).cloned().unwrap_or_default();
+            let cx = Ctx { t: start.elapsed().as_secs_f32(), dt, theme: &theme, cell: term.backend().cell_size(), signals: &signals, params: &params };
             term.draw(|f| {
                 let area = f.area();
                 let buf = f.buffer_mut();
                 buf.set_style(area, Style::new().bg(theme.bg).fg(theme.fg));
-                render(scene.as_mut(), buf, area, t, &theme);
+                render(scene.as_mut(), buf, area, &cx);
             })
             .map_err(|e| e.to_string())?;
+            signals.clicks.clear();
             last_draw = Some(Instant::now());
         }
 
@@ -281,6 +337,9 @@ pub fn run(instance: &Instance) -> Result<(), String> {
             match input {
                 ui::Input::Closed => return Err("the compositor closed the wallpaper".into()),
                 ui::Input::Resize => last_draw = None,
+                // the desktop where no window covers it
+                ui::Input::Hover(pos) => signals.pointer = pos.map(|p| (p.x, p.y)),
+                ui::Input::Click(ui::Click::Left, pos) => signals.clicks.push((pos.x, pos.y)),
                 _ => {}
             }
         }
@@ -289,11 +348,33 @@ pub fn run(instance: &Instance) -> Result<(), String> {
 }
 
 /// Draws a scene, skipping empty areas that no scene has to handle.
-fn render(scene: &mut dyn Scene, buf: &mut Buffer, area: Rect, t: f32, theme: &Theme) {
+pub fn render(scene: &mut dyn Scene, buf: &mut Buffer, area: Rect, cx: &Ctx) {
     if area.is_empty() {
         return;
     }
-    scene.draw(buf, area, t, theme);
+    scene.draw(buf, area, cx);
+}
+
+/// Refreshes what scenes know about the shell, from its services.
+fn update_signals(signals: &mut Signals, output: Option<&str>, audio: bool, dt: f32) {
+    signals.hour = signals::hour();
+    signals.daylight = signals::daylight(crate::location::current().map(|p| (p.latitude, p.longitude)));
+    let Some(shared) = crate::services::global() else { return };
+    let mut status = shared.lock();
+    if audio {
+        // keeps the capture running while the scene shows
+        status.spectrum_asked = Some(Instant::now());
+        signals.spectrum = status.spectrum.clone();
+        signals.level = if signals.spectrum.is_empty() { 0.0 } else { signals.spectrum.iter().sum::<f32>() / signals.spectrum.len() as f32 };
+    }
+    // the workspaces of this output, in order
+    let mut workspaces: Vec<&crate::compositor::Workspace> = status.compositor.workspaces.iter().filter(|w| output.is_none() || w.output.as_deref() == output).collect();
+    workspaces.sort_by_key(|w| w.idx);
+    signals.workspaces = workspaces.len();
+    if let Some(shown) = workspaces.iter().position(|w| w.is_active) {
+        signals.workspace = signals::glide(signals.workspace, shown as f32, dt);
+    }
+    signals.notifications = status.notifications.history.len();
 }
 
 /// A small xorshift generator, plenty for visual noise.
@@ -388,6 +469,19 @@ pub mod tests {
     fn scenes_render_at_any_size() {
         let theme = Theme::default();
         let preview = std::env::var_os("RASHELL_PREVIEW_DIR").map(PathBuf::from);
+        let params = toml::Table::new();
+        // with signals moving: night, music, workspaces, the pointer
+        let busy = |frame: u32| Signals {
+            hour: (frame % 24) as f32,
+            daylight: (frame % 30) as f32 / 30.0,
+            spectrum: (0..48).map(|i| ((i + frame) % 10) as f32 / 10.0).collect(),
+            level: 0.5,
+            workspace: (frame % 40) as f32 / 10.0,
+            workspaces: 4,
+            pointer: Some((frame as u16 % 50, 5)),
+            clicks: if frame.is_multiple_of(7) { vec![(frame as u16 % 40, 3), (500, 500)] } else { Vec::new() },
+            notifications: 2,
+        };
         for (name, _) in BUILTIN {
             for (w, h) in [(160, 48), (40, 12), (3, 2), (1, 1), (0, 0)] {
                 let mut scene = make(name).expect("builtin wallpaper");
@@ -397,7 +491,8 @@ pub mod tests {
                     // ratatui hands out a cleared buffer for every frame
                     buf.reset();
                     buf.set_style(area, Style::new().bg(theme.bg).fg(theme.fg));
-                    render(scene.as_mut(), &mut buf, area, frame as f32 / 15.0, &theme);
+                    let signals = busy(frame);
+                    render(scene.as_mut(), &mut buf, area, &Ctx::simple(frame as f32 / 15.0, &theme, &signals, &params));
                 }
                 if let (Some(dir), (160, 48)) = (&preview, (w, h)) {
                     write_png(&buf, &dir.join(format!("{name}.png")));

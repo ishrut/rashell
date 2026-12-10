@@ -9,8 +9,7 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::{Rect, Size};
 use ratatui::widgets::Widget;
 
-use super::Scene;
-use crate::config::Theme;
+use super::{Ctx, Scene};
 
 /// Extensions of the pictures that can be wallpapers.
 pub const EXTENSIONS: [&str; 4] = ["png", "jpg", "jpeg", "svg"];
@@ -62,14 +61,11 @@ impl Scene for ImageScene {
         false
     }
 
-    fn set_cell_size(&mut self, cell: (u32, u32)) {
-        self.cell = cell;
-    }
-
-    fn draw(&mut self, buf: &mut Buffer, area: Rect, _t: f32, _theme: &Theme) {
+    fn draw(&mut self, buf: &mut Buffer, area: Rect, cx: &Ctx) {
         if area.is_empty() {
             return;
         }
+        self.cell = cx.cell;
         let fresh = self.scaled.as_ref().is_none_or(|(a, c, _)| *a != area || *c != self.cell);
         if fresh {
             let picture = cover(&self.image, area, self.cell);
@@ -110,7 +106,8 @@ mod tests {
         for (w, h) in [(0, 0), (1, 1), (3, 2), (80, 24)] {
             let area = Rect::new(0, 0, w, h);
             let mut buf = Buffer::empty(area);
-            scene.draw(&mut buf, area, 0.0, &Theme::default());
+            let (theme, signals, params) = (crate::config::Theme::default(), crate::wallpaper::Signals::default(), toml::Table::new());
+            scene.draw(&mut buf, area, &Ctx::simple(0.0, &theme, &signals, &params));
         }
     }
 }

@@ -207,8 +207,14 @@ name = "matrix"                    # see `rashell wallpaper list`
 fps = 15
 # font_size = 16.0
 
+# [wallpaper.params.matrix]        # settings of a scene
+# speed = 1.5                      # matrix, starfield
+# [wallpaper.params.bars]
+# gain = 1.5
+
 [lock]
 font_size = 20.0
+scene = "wallpaper"                # the desktop's scene or picture, another scene, or "stars"
 
 # Per-output overrides, by connector name (see `rashell msg outputs`).
 # Every output gets a bar and the selected wallpaper unless changed here.

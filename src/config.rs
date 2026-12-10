@@ -553,11 +553,13 @@ pub struct WallpaperConfig {
     pub fps: u32,
     /// Font size of the wallpaper, defaults to the global `font_size`.
     pub font_size: Option<f32>,
+    /// Settings of scenes: `[wallpaper.params.<scene>]`.
+    pub params: toml::Table,
 }
 
 impl Default for WallpaperConfig {
     fn default() -> Self {
-        Self { name: "matrix".into(), fps: 15, font_size: None }
+        Self { name: "matrix".into(), fps: 15, font_size: None, params: toml::Table::new() }
     }
 }
 
@@ -566,11 +568,14 @@ impl Default for WallpaperConfig {
 pub struct LockConfig {
     /// Font size of the lock screen, defaults to the global `font_size`.
     pub font_size: Option<f32>,
+    /// The scene behind the lock: `wallpaper` (the desktop's, when it is a
+    /// built-in scene or a picture), a scene's name, or `stars`.
+    pub scene: String,
 }
 
 impl Default for LockConfig {
     fn default() -> Self {
-        Self { font_size: Some(20.0) }
+        Self { font_size: Some(20.0), scene: "wallpaper".into() }
     }
 }
 

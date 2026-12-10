@@ -54,6 +54,14 @@ pub struct Status {
     pub bluetooth_scan_wanted: Option<Instant>,
 }
 
+static GLOBAL: std::sync::OnceLock<Shared> = std::sync::OnceLock::new();
+
+/// The services' state, once they run in this process (for components
+/// that aren't handed it, like wallpapers).
+pub fn global() -> Option<Shared> {
+    GLOBAL.get().cloned()
+}
+
 #[derive(Clone, Default)]
 pub struct Shared(Arc<Mutex<Status>>);
 
@@ -121,6 +129,7 @@ pub struct Services {
 impl Services {
     pub fn start(history_size: usize) -> Self {
         let shared = Shared::default();
+        let _ = GLOBAL.set(shared.clone());
         let services = Self {
             audio: audio::start(shared.clone()),
             display: display::start(shared.clone()),

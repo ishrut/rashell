@@ -4,7 +4,7 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::Color;
 
-use super::{Rng, Scene, mix, put, put_bg};
+use super::{Ctx, Rng, Scene, mix, put, put_bg};
 use crate::config::Theme;
 
 pub fn make(name: &str) -> Option<Box<dyn Scene>> {
@@ -52,7 +52,8 @@ impl Scene for Art {
         false
     }
 
-    fn draw(&mut self, buf: &mut Buffer, area: Rect, _t: f32, theme: &Theme) {
+    fn draw(&mut self, buf: &mut Buffer, area: Rect, cx: &Ctx) {
+        let theme = cx.theme;
         let width = self.lines.iter().map(|l| l.chars().count()).max().unwrap_or(0) as i32;
         let height = self.lines.len() as i32;
         let x0 = area.x as i32 + (area.width as i32 - width) / 2;
@@ -111,7 +112,8 @@ impl Scene for Pixels {
         false
     }
 
-    fn draw(&mut self, buf: &mut Buffer, area: Rect, _t: f32, theme: &Theme) {
+    fn draw(&mut self, buf: &mut Buffer, area: Rect, cx: &Ctx) {
+        let theme = cx.theme;
         stars(buf, area, theme, 70);
         let (pw, ph) = (self.art[0].len() as i32, self.art.len() as i32);
         // a pixel is two cells wide so it looks square
@@ -152,7 +154,8 @@ impl Scene for Logo {
         false
     }
 
-    fn draw(&mut self, buf: &mut Buffer, area: Rect, _t: f32, theme: &Theme) {
+    fn draw(&mut self, buf: &mut Buffer, area: Rect, cx: &Ctx) {
+        let theme = cx.theme;
         stars(buf, area, theme, 50);
         let word = "rashell";
         let glyph = |c: char| FONT.iter().find(|(g, _)| *g == c).map(|(_, rows)| rows);
@@ -198,7 +201,8 @@ struct Raclette {
 }
 
 impl Scene for Raclette {
-    fn draw(&mut self, buf: &mut Buffer, area: Rect, t: f32, theme: &Theme) {
+    fn draw(&mut self, buf: &mut Buffer, area: Rect, cx: &Ctx) {
+        let (t, theme) = (cx.t, cx.theme);
         let rng = self.rng.get_or_insert_with(Rng::seeded);
         let dt = (t - self.last).clamp(0.0, 0.25);
         self.last = t;
@@ -393,7 +397,8 @@ impl Scene for NixOs {
         false
     }
 
-    fn draw(&mut self, buf: &mut Buffer, area: Rect, _t: f32, theme: &Theme) {
+    fn draw(&mut self, buf: &mut Buffer, area: Rect, cx: &Ctx) {
+        let theme = cx.theme;
         stars(buf, area, theme, 60);
         // the art as a bitmap of half cells, so it can be scaled without
         // the jagged edges of repeating characters
