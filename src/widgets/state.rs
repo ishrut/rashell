@@ -280,6 +280,10 @@ pub fn act(ctx: &ActCtx, action: Action) -> Result<Reply, String> {
             ShellAction::Activate(name) => done((ctx.activate)(&name)),
             ShellAction::Session(session) => done(session_action(session)),
             ShellAction::Reload => done(crate::daemon::reload(ctx.bus)),
+            ShellAction::WallpaperPicker => {
+                crate::wallpaper::picker::toggle(ctx.bus);
+                Ok(Reply::Done)
+            }
             ShellAction::Wallpaper(arg) => {
                 let mut parts = arg.split_whitespace();
                 let verb = parts.next().unwrap_or("next");

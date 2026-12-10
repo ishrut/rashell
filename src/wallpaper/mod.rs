@@ -12,6 +12,7 @@
 
 mod art;
 pub mod image;
+pub mod picker;
 mod scenes;
 pub mod script;
 pub mod signals;

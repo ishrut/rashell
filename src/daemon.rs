@@ -527,6 +527,10 @@ impl Daemon {
                 self.host().activate(name, output).map(|()| Value::Null)
             }
             ["wallpaper"] | ["wallpaper", "get"] => Ok(wallpaper::selected(&self.bus.config().get()).into()),
+            ["wallpaper", "pick"] => {
+                crate::wallpaper::picker::toggle(&self.bus);
+                Ok(Value::Null)
+            }
             ["wallpaper", "list"] => Ok(wallpaper::all_names().into_iter().map(Value::String).collect()),
             ["wallpaper", action @ ("set" | "next" | "prev"), rest @ ..] => {
                 let name = wallpaper::select(&self.bus.config().get(), action, rest.first().copied())?;
@@ -616,6 +620,7 @@ const COMMANDS: &[&str] = &[
     "wallpaper [get|list]",
     "wallpaper set <name>|next|prev",
     "notifications dnd [on|off|toggle]",
+    "wallpaper pick",
     "toast <text> [NN%]",
     "dim [level]   software dimming, 0 to 1 (or NN%)",
     "display | display profiles | display apply <profile> | display show [name]",

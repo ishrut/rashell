@@ -43,6 +43,7 @@ commands:
   wallpaper list         list the wallpapers
   wallpaper set <name>   select the wallpaper
   wallpaper next|prev    cycle through the wallpapers
+  wallpaper pick         a picker with live previews
   launcher               open the launcher, or close it if it is open
   dmenu [-p prompt]      pick one of the lines of stdin, print it
   theme [list]           the built-in palettes
@@ -132,6 +133,10 @@ fn wallpaper_command(args: &[String]) -> Result<(), String> {
     match args.first().map(String::as_str) {
         None => daemon::run(vec![Component::Wallpaper]),
         Some("list") => wallpaper::command(&config, args),
+        Some("pick") => match ipc::forward(&["wallpaper", "pick"]) {
+            Some(result) => result.map(drop),
+            None => Err("the picker needs the running shell".into()),
+        },
         Some(action @ ("set" | "next" | "prev")) => {
             let mut forwarded = vec!["wallpaper", action];
             forwarded.extend(args.get(1).map(String::as_str));

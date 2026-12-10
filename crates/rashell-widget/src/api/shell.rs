@@ -59,6 +59,8 @@ pub enum ShellAction {
     Wallpaper(String),
     /// Turns the monitors off until the next input.
     PowerOffMonitors,
+    /// Opens (or closes) the wallpaper picker.
+    WallpaperPicker,
     /// Keeps the session from idling (blanking, locking) while on.
     Caffeine(bool),
     /// Keeps the session awake for that many minutes.

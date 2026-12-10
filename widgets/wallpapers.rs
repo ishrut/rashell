@@ -20,7 +20,9 @@ struct Wallpapers {
 fn search(shell: Option<&Shell>, text: &str) -> Vec<Item> {
     let Some(shell) = shell else { return Vec::new() };
     let count = shell.wallpapers.len() as i32;
-    shell
+    // the picker with previews, first while nothing is typed
+    let picker = fuzzy(text, "pick with previews").map(|s| Item::new(PICKER, "Pick with previews…").subtitle("wallpapers").icon("▦").score(s * 2 + count + 1));
+    picker.into_iter().chain(shell
         .wallpapers
         .iter()
         .enumerate()
@@ -32,9 +34,12 @@ fn search(shell: Option<&Shell>, text: &str) -> Vec<Item> {
                 item.badge = Some("current".into());
             }
             Some(item)
-        })
+        }))
         .collect()
 }
+
+/// The item opening the picker.
+const PICKER: &str = "\u{1}picker";
 
 impl RashellWidget for Wallpapers {
     type Message = ();
@@ -65,7 +70,11 @@ impl RashellWidget for Wallpapers {
     }
 
     fn activate(&mut self, ctx: &mut Ctx<Self>, item: &str, _action: &str) {
-        ctx.act_or_log(ShellAction::Wallpaper(format!("set {item}")));
+        if item == PICKER {
+            ctx.act_or_log(ShellAction::WallpaperPicker);
+        } else {
+            ctx.act_or_log(ShellAction::Wallpaper(format!("set {item}")));
+        }
     }
 }
 
@@ -81,9 +90,10 @@ mod tests {
     fn lists_and_marks_the_current_one() {
         let shell = Shell { wallpaper: "rain".into(), wallpapers: vec!["matrix".into(), "rain".into(), "stars".into()], ..Default::default() };
         let items = search(Some(&shell), "");
-        assert_eq!(items.len(), 3);
+        assert_eq!(items.len(), 4);
+        assert_eq!(items.iter().max_by_key(|i| i.score).unwrap().id, PICKER);
         assert_eq!(items.iter().find(|i| i.id == "rain").and_then(|i| i.badge.as_deref()), Some("current"));
-        assert_eq!(search(Some(&shell), "sta")[0].id, "stars");
+        assert!(search(Some(&shell), "sta").iter().any(|i| i.id == "stars"));
         assert!(search(None, "").is_empty());
     }
 }

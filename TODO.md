@@ -198,7 +198,7 @@ and `docs/decisions/0001`–`0003`.
 - [x] Rotation / slideshow on an interval, random or ordered, paused on fullscreen and lock (N D).
 - [ ] Per-monitor wallpaper and span mode (N D).
 - [x] Separate light/dark wallpaper sets (N): `[wallpaper] dark`, `light`.
-- [ ] Wallpaper picker popup with live previews (N D M).
+- [x] Wallpaper picker popup with live previews (N D M): `rashell wallpaper pick`.
 - [ ] Favorites (N).
 - [ ] Backdrop layer for the niri overview: blurred or tinted (N).
 

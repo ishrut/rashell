@@ -459,6 +459,9 @@ your own like any widget (`rashell widget new`), draw the whole surface,
 and it gets the desktop's clicks and pointer. Scripts run in their own
 process and never on the lock screen.
 
+`rashell wallpaper pick` (or `wp ` in the launcher) opens a picker where
+every wallpaper plays live in its tile; Enter or a click applies it.
+
 ### Administrator prompts (polkit)
 
 When a program needs administrator rights through polkit (`pkexec`,
