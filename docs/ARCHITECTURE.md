@@ -95,6 +95,7 @@ command table is `Daemon::handle` plus `COMMANDS` in `src/daemon.rs`.
 | `location.rs` | `[location]`, a city looked up once (open-meteo geocoding) or coordinates, shared through the Shell topic |
 | `dim.rs` | The dimming overlay, shared by idle dimming and `rashell msg dim` |
 | `osd.rs` | On-screen displays: a watcher of the services' state and a click-through overlay window; toasts from IPC and widgets |
+| `wallpaper/` | Scenes drawn with a `Ctx` (time, theme, `signals.rs`, params): built-ins (`scenes.rs`, `art.rs`), pictures (`image.rs`), widget scripts (`script.rs`); `transition.rs` between them, `slideshow.rs` changing them. The lock runs the lock-safe ones |
 | `theme/` | Resolves `[theme]` into the colors in use: built-in `palettes`, dark/light by time or `sun`, palettes `generate`d from the wallpaper, `templates` for other apps, `looks` presets merged under the config. A daemon thread re-resolves it as time passes and publishes changes as a new configuration |
 | `notifyd/` | `org.freedesktop.Notifications` server, rules, the saved history and the stack of cards (grouped, with pictures and inline replies). `markup.rs` parses and wraps bodies, `sound.rs` plays the sound theme over PipeWire |
 | `lock.rs` | Lock screen on raclettui's `SessionLock`, and `unix_chkpwd` authentication |

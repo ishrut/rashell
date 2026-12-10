@@ -421,7 +421,11 @@ impl Daemon {
         let (bus, registry) = (self.bus.clone(), self.registry.clone());
         match component {
             Component::Bar => self.start_bar(name, output, 0),
-            Component::Wallpaper => supervise(name, bus, registry, wanted, output, wallpaper::run),
+            Component::Wallpaper => {
+                // for wallpaper scripts
+                let host = self.host();
+                supervise(name, bus, registry, wanted, output, move |instance| wallpaper::run(instance, Some(host.clone())));
+            }
             Component::Desktop => {
                 let host = self.host();
                 supervise(name, bus, registry, wanted, output, move |instance| crate::desktop::run(instance, host.clone()));

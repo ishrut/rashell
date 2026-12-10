@@ -453,6 +453,12 @@ Switching wallpapers plays a transition made of cells (`transition`):
 column, `scramble` through random glyphs, `crt` collapsing into a line,
 or a `random` one each time.
 
+Any widget with a `desktop` surface can be the wallpaper:
+`rashell wallpaper set widget:big-clock` (a large clock, bundled). Write
+your own like any widget (`rashell widget new`), draw the whole surface,
+and it gets the desktop's clicks and pointer. Scripts run in their own
+process and never on the lock screen.
+
 ### Administrator prompts (polkit)
 
 When a program needs administrator rights through polkit (`pkexec`,

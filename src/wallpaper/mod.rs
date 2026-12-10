@@ -13,6 +13,7 @@
 mod art;
 pub mod image;
 mod scenes;
+pub mod script;
 pub mod signals;
 pub mod slideshow;
 pub mod transition;
@@ -226,7 +227,7 @@ pub fn select(config: &Config, action: &str, name: Option<&str>) -> Result<Strin
     let new = match action {
         "set" => {
             let name = name.ok_or("usage: wallpaper set <name>")?;
-            if !names.iter().any(|n| n == name) && picture(name).is_none() {
+            if !names.iter().any(|n| n == name) && picture(name).is_none() && !name.starts_with(script::PREFIX) {
                 return Err(format!("unknown wallpaper `{name}`, see `rashell wallpaper list` (or give a picture's path)"));
             }
             // pictures by absolute path, so they work from anywhere
@@ -257,9 +258,19 @@ pub fn for_output(config: &Config, output: Option<&str>) -> Option<String> {
     }
 }
 
+/// A wallpaper by name: a built-in scene, art, a picture, or with a widget
+/// host a `widget:<name>` script.
+fn make_with(name: &str, host: Option<&crate::widgets::Host>, output: Option<&str>) -> Option<Box<dyn Scene>> {
+    match (name.strip_prefix(script::PREFIX), host) {
+        (Some(widget), Some(host)) => Some(Box::new(script::ScriptScene::open(host, widget, output))),
+        (Some(_), None) => None,
+        (None, _) => make(name),
+    }
+}
+
 /// Shows the wallpaper on the instance's output, following changes of the
 /// selection, until the instance's lifetime is over.
-pub fn run(instance: &Instance) -> Result<(), String> {
+pub fn run(instance: &Instance, host: Option<crate::widgets::Host>) -> Result<(), String> {
     let config = &*instance.config;
     let font_size = config.wallpaper.font_size.unwrap_or(config.font_size);
     let builder = instance
@@ -282,7 +293,7 @@ pub fn run(instance: &Instance) -> Result<(), String> {
     let mut last_frame = Instant::now();
     let period = Duration::from_secs_f32(1.0 / config.wallpaper.fps.clamp(1, 60) as f32);
     let mut current = for_output(config, output).unwrap_or_default();
-    let mut scene = make(&current).unwrap_or_else(|| make("matrix").expect("builtin wallpaper"));
+    let mut scene = make_with(&current, host.as_ref(), output).unwrap_or_else(|| make("matrix").expect("builtin wallpaper"));
     let mut stamp = modified();
     let mut bus_version = instance.life.bus.wallpaper_version();
     let mut start = Instant::now();
@@ -305,7 +316,7 @@ pub fn run(instance: &Instance) -> Result<(), String> {
                 stamp = new_stamp;
                 let name = for_output(config, output).unwrap_or_default();
                 if name != current
-                    && let Some(new) = make(&name)
+                    && let Some(new) = make_with(&name, host.as_ref(), output)
                 {
                     crate::log::info!("showing {name}");
                     // from the frame shown to the new scene; never from a
