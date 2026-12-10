@@ -35,7 +35,7 @@ and `docs/decisions/0001`–`0003`.
 - [x] raclettui: session-lock surface type (`lock::SessionLock`, one window per output, hotplug while locked).
 - [x] raclettui: offscreen render of a ratatui `Buffer` to an image (`offscreen::Offscreen`).
 - [~] Widget system: Rust scripts compiled rust-script style, one process per widget, `rashell-widget` SDK (see `docs/design/widgets.md`). Phases 1–4 done: bar slots, popups, desktop panels and launcher providers, the full state/action API, every bar module and the launcher's apps as bundled widgets, `rashell widget new|build|run|list`.
-- [x] raclettui: native image widget (`widgets::image`, ratatui-image API), drawn texel for texel from an image atlas. See `docs/design/images.md`. Not used by any rashell component yet.
+- [x] raclettui: native image widget (`widgets::image`, ratatui-image API), drawn texel for texel from an image atlas. See `docs/design/images.md`. Used by picture wallpapers.
 - [ ] Release raclettui with the above and switch rashell back from the path dependency (until then `nix build` fails).
 - [~] Multi-monitor: a bar and a wallpaper per output, following hotplug, with `[output.<name>]` overrides (`bar`, `wallpaper`) (N D M). Only tested with one monitor so far.
 - [x] HiDPI / fractional scaling: done in raclettui 0.5.5, comes with the migration.
@@ -178,6 +178,8 @@ and `docs/decisions/0001`–`0003`.
 ## 6. Wallpaper (see docs/design/wallpaper-api.md)
 
 - [x] 14 built-in ASCII scenes, custom `.txt` art, set/next/prev/list.
+- [x] Picture wallpapers (png/jpg/svg), cropped to fill the output, drawn with raclettui's image widget (N D M).
+- [x] Widgets as the wallpaper: `widget:<name>`, e.g. the bundled `big-clock` (R).
 - [x] `Scene` v2 trait with `Ctx` (signals, events, input, params) (R).
 - [ ] Layer stack and blend modes (R).
 - [ ] Images rendered as half-block/quadrant/sextant/braille with dithering (R).
@@ -187,7 +189,7 @@ and `docs/decisions/0001`–`0003`.
   - [x] workspace parallax
   - [x] time of day
   - [ ] weather
-  - [ ] notifications
+  - [x] notifications (waiting count)
   - [ ] idle
 - [x] Interactive scenes that use pointer input on the exposed desktop (R): life, aquarium.
 - [x] Cell-space transitions: scramble, melt, dissolve, wipe, crt (N D, done the rashell way).
@@ -196,7 +198,7 @@ and `docs/decisions/0001`–`0003`.
 - [ ] Socket source for external scene clients (R).
 - [ ] Video → ASCII via ffmpeg (D has video wallpapers) (R).
 - [x] Rotation / slideshow on an interval, random or ordered, paused on fullscreen and lock (N D).
-- [ ] Per-monitor wallpaper and span mode (N D).
+- [~] Per-monitor wallpaper and span mode (N D). Per-monitor through `[output.<name>] wallpaper`; no span mode yet.
 - [x] Separate light/dark wallpaper sets (N): `[wallpaper] dark`, `light`.
 - [x] Wallpaper picker popup with live previews (N D M): `rashell wallpaper pick`.
 - [ ] Favorites (N).
@@ -263,16 +265,16 @@ and `docs/decisions/0001`–`0003`.
 
 - [x] Clipboard history (in memory).
 - [ ] Persistent clipboard history, image previews, search, pinning (D M).
-- [ ] Screenshots: region, window, or output, with annotation (N D M).
+- [~] Screenshots: region, window, or output, with annotation (N D M). The `screenshot` widget takes all three through the compositor; no annotation yet.
 - [ ] Screen recording (M).
 - [ ] OCR on a capture (M).
-- [ ] Color picker / eyedropper (N D).
-- [ ] Polkit authentication agent (M).
+- [x] Color picker / eyedropper (N D): the `color-picker` widget.
+- [x] Polkit authentication agent (M): see section 17.
 - [ ] Process list / system monitor popup with kill (D).
 - [ ] Window switcher (alt-tab) (N).
 - [ ] Hot corners (N).
 - [ ] Keybind cheatsheet popup, read from the niri config (D).
-- [ ] Emoji picker (N D M).
+- [x] Emoji picker (N D M): the launcher's `:` provider.
 - [ ] QR code generator (from wifi or text) (D).
 - [ ] Notes / scratchpad (D).
 - [ ] Browser picker for URLs (D).
@@ -310,7 +312,7 @@ and `docs/decisions/0001`–`0003`.
   - [x] launcher providers
   - [ ] control center tiles
   - [ ] daemons
-  - [ ] wallpaper scenes
+  - [x] wallpaper scenes: `widget:<name>` wallpapers
 - [ ] Hooks: run commands on events such as theme change, wallpaper change, lock, notification (N D).
 - [ ] Plugin registry / browser with permission prompts (D M).
 
