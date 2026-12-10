@@ -221,6 +221,13 @@ light = ""                         # …and when it goes light
 # [wallpaper.params.bars]
 # gain = 1.5
 
+[dock]                             # the windows of the workspace, revealed at the bottom edge
+enabled = false
+trigger = 2                        # height of the strip that reveals it, in pixels
+autoclose_ms = 400                 # collapses this long after the pointer left it
+margin = 6                         # gap to the bottom edge, in pixels
+bg_alpha = 0.9
+
 [lock]
 font_size = 20.0
 scene = "stars"                    # the lock's own; a scene's name, or "wallpaper" for the desktop's

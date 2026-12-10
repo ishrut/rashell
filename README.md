@@ -377,6 +377,14 @@ prefix in their `META` and `query` and `activate` methods.
 the chosen one (or what was typed), exiting with 1 when dismissed:
 `printf 'a\nb' | rashell dmenu -p pick`.
 
+### Dock
+
+With `[dock] enabled = true`, touching the bottom edge of a monitor brings
+up a dock with the windows of its workspace as large icons, a line under
+the focused one. A click focuses a window; the dock folds away once the
+pointer leaves it (`autoclose_ms`). `trigger` is the height of the strip
+along the edge that brings it up, in pixels.
+
 ### Desktop widgets
 
 Any widget can also sit on the desktop, below the windows:

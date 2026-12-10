@@ -278,7 +278,7 @@ and `docs/decisions/0001`–`0003`.
 
 ## 13. Dock
 
-- [ ] Pinned and running apps, auto-hide, any edge, multiple docks (N D M).
+- [~] Pinned and running apps, auto-hide, any edge, multiple docks (N D M). Running apps of the workspace, revealed at the bottom edge (`[dock]`, `docs/design/dock.md`); no pinned apps, other edges or several docks yet.
 
 ## 14. Desktop widgets
 

@@ -7,6 +7,7 @@ mod dim;
 mod idle;
 mod images;
 mod desktop;
+mod dock;
 mod doctor;
 mod launcher;
 mod lock;

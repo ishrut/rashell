@@ -41,6 +41,7 @@ pub struct Config {
     pub launcher: LauncherConfig,
     pub wallpaper: WallpaperConfig,
     pub lock: LockConfig,
+    pub dock: DockConfig,
     /// Widgets by name (`[widgets.<name>]`): params, or an instance of another widget.
     pub widgets: BTreeMap<String, WidgetConfig>,
     /// Widgets on the desktop (`[[desktop]]`).
@@ -83,6 +84,7 @@ impl Default for Config {
             launcher: LauncherConfig::default(),
             wallpaper: WallpaperConfig::default(),
             lock: LockConfig::default(),
+            dock: DockConfig::default(),
             widgets: BTreeMap::new(),
             desktop: Vec::new(),
             output: BTreeMap::new(),
@@ -610,6 +612,26 @@ impl Default for WallpaperConfig {
             dark: String::new(),
             light: String::new(),
         }
+    }
+}
+
+/// `[dock]`: the windows of the workspace, revealed at the bottom edge.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct DockConfig {
+    pub enabled: bool,
+    /// Height of the strip along the bottom edge that reveals it, in pixels.
+    pub trigger: u32,
+    /// It collapses this long after the pointer left it.
+    pub autoclose_ms: u64,
+    /// Gap between it and the bottom edge, in pixels.
+    pub margin: i32,
+    pub bg_alpha: f32,
+}
+
+impl Default for DockConfig {
+    fn default() -> Self {
+        Self { enabled: false, trigger: 2, autoclose_ms: 400, margin: 6, bg_alpha: 0.9 }
     }
 }
 

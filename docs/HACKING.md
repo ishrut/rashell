@@ -13,6 +13,7 @@ things are. `docs/ARCHITECTURE.md` explains how they fit together.
 | a launcher provider (apps, calc, emoji, …) | `src/launcher/providers/<name>.rs` |
 | the launcher window (search line, list, grid) | `src/launcher/mod.rs` |
 | how the bar lays out its widgets, borders, auto-hide | `src/bar.rs` |
+| the dock: when it shows and hides | `src/dock.rs`; its icons: `src/widgets/dock.rs` |
 | a popup's window (border, placement, autoclose) | `src/popup/mod.rs` |
 | a wallpaper scene | `src/wallpaper/scenes.rs` (animated), `art.rs` (ASCII art) |
 | the lock screen's look | `src/lock/view.rs` |

@@ -32,6 +32,7 @@ pub mod color_picker;
 pub mod command;
 pub mod control;
 pub mod dark_mode;
+pub mod dock;
 pub mod keyboard;
 pub mod launcher;
 pub mod lyrics;
@@ -106,6 +107,7 @@ pub const WIDGETS: &[Entry] = &[
     Entry { meta: command::META, start: runtime::start::<command::CommandWidget> },
     Entry { meta: control::META, start: runtime::start::<control::ControlCenter> },
     Entry { meta: dark_mode::META, start: runtime::start::<dark_mode::DarkMode> },
+    Entry { meta: dock::META, start: runtime::start::<dock::Dock> },
     Entry { meta: crate::launcher::providers::emoji::META, start: runtime::start::<crate::launcher::providers::emoji::Emoji> },
     Entry { meta: crate::launcher::providers::files::META, start: runtime::start::<crate::launcher::providers::files::Files> },
     Entry { meta: keyboard::META, start: runtime::start::<keyboard::KeyboardWidget> },

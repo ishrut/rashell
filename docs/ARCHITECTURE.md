@@ -10,7 +10,7 @@ For "where do I change X", see `docs/HACKING.md`.
 
 - **The daemon** (`rashell`, `rashell start`; `src/core/daemon.rs`) runs
   the long-lived components, each on its own thread under a supervisor:
-  - `bar@<output>`, `wallpaper@<output>`, `desktop@<output>`: one per output.
+  - `bar@<output>`, `wallpaper@<output>`, `desktop@<output>`, `dock@<output>`: one per output.
   - `notifyd`: a single instance.
 
   `rashell bar`, `rashell notifyd` and `rashell wallpaper` run the same
@@ -105,6 +105,7 @@ command table is `Daemon::handle` plus `COMMANDS` in `src/core/daemon.rs`.
 | `bar.rs` | The bar of one output: widget slots laid out left/center/right, borders, auto-hide |
 | `popup/` | The window of a widget's popup surface |
 | `desktop.rs` | `[[desktop]]` panels: widget surfaces below the windows |
+| `dock.rs` | The dock: a strip along the bottom edge that reveals the `dock` widget's window (`docs/design/dock.md`) |
 | `widgets/` | The widgets (one file each, `control/` one file per tab), the toolkit (`kit/`), the host and the state they read |
 | `launcher/` | The launcher window; `providers/` the widgets that only answer queries (apps, calc, emoji, …); `edit.rs` the readline line |
 | `services/` | The system's state: PipeWire, NetworkManager, BlueZ, MPRIS, UPower, brightness, tray, clipboard, calendar…, in a shared `Status` |
