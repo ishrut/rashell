@@ -1,6 +1,6 @@
 # 0005: Widgets are Rust scripts running in their own processes
 
-- Status: accepted
+- Status: superseded by 0006
 - Date: 2026-12-09
 
 ## Context

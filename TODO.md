@@ -34,7 +34,7 @@ and `docs/decisions/0001`–`0003`.
 - [x] raclettui: choose the output for a surface (`WindowBuilder::set_output`, `outputs()`).
 - [x] raclettui: session-lock surface type (`lock::SessionLock`, one window per output, hotplug while locked).
 - [x] raclettui: offscreen render of a ratatui `Buffer` to an image (`offscreen::Offscreen`).
-- [~] Widget system: Rust scripts compiled rust-script style, one process per widget, `rashell-widget` SDK (see `docs/design/widgets.md`). Phases 1–4 done: bar slots, popups, desktop panels and launcher providers, the full state/action API, every bar module and the launcher's apps as bundled widgets, `rashell widget new|build|run|list`.
+- [~] Widgets as modules of one crate, each on its own thread (decision 0006, `docs/design/single-crate.md`), on the `single-crate` branch.
 - [x] raclettui: native image widget (`widgets::image`, ratatui-image API), drawn texel for texel from an image atlas. See `docs/design/images.md`. Used by picture wallpapers.
 - [ ] Release raclettui with the above and switch rashell back from the path dependency (until then `nix build` fails).
 - [~] Multi-monitor: a bar and a wallpaper per output, following hotplug, with `[output.<name>]` overrides (`bar`, `wallpaper`) (N D M). Only tested with one monitor so far.
@@ -303,14 +303,7 @@ and `docs/decisions/0001`–`0003`.
 
 ## 16. Extensibility
 
-- [~] Plugin system: Rust widget scripts, each in its own process (decision 0005, `docs/design/widgets.md`). Plugins could provide:
-  - [x] bar widgets
-  - [x] launcher providers
-  - [ ] control center tiles
-  - [ ] daemons
-  - [x] wallpaper scenes: `widget:<name>` wallpapers
 - [ ] Hooks: run commands on events such as theme change, wallpaper change, lock, notification (N D).
-- [ ] Plugin registry / browser with permission prompts (D M).
 
 ## 17. Services to implement or replace
 
