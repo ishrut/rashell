@@ -54,16 +54,17 @@ fn inhibited(config: &Config, shared: &Shared, output_sizes: &[(String, (u32, u3
     if config.idle.inhibit_media && status.player.list.iter().any(|p| p.status == "Playing") {
         return true;
     }
-    if config.idle.inhibit_fullscreen {
-        let compositor = &status.compositor;
-        // a window as large as its output, on a workspace shown there
-        return compositor.windows.iter().any(|w| {
-            let Some(ws) = w.workspace_id.and_then(|id| compositor.workspaces.iter().find(|ws| ws.id == id && ws.is_active)) else { return false };
-            let Some((_, size)) = output_sizes.iter().find(|(name, _)| Some(name) == ws.output.as_ref()) else { return false };
-            w.size.is_some_and(|(width, height)| width >= size.0 && height >= size.1)
-        });
-    }
-    false
+    config.idle.inhibit_fullscreen && fullscreen(&status.compositor, output_sizes)
+}
+
+/// Whether a window is fullscreen: as large as its output, on a workspace
+/// shown there.
+pub fn fullscreen(compositor: &crate::compositor::State, output_sizes: &[(String, (u32, u32))]) -> bool {
+    compositor.windows.iter().any(|w| {
+        let Some(ws) = w.workspace_id.and_then(|id| compositor.workspaces.iter().find(|ws| ws.id == id && ws.is_active)) else { return false };
+        let Some((_, size)) = output_sizes.iter().find(|(name, _)| Some(name) == ws.output.as_ref()) else { return false };
+        w.size.is_some_and(|(width, height)| width >= size.0 && height >= size.1)
+    })
 }
 
 #[derive(Default)]

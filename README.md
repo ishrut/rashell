@@ -443,6 +443,11 @@ desktop drops a glider in `life` and blows bubbles in `aquarium`, whose
 fish swim away from the pointer. `[wallpaper.params.<scene>]` tunes them
 (`speed`, `gain`).
 
+`[wallpaper] slideshow` rotates through wallpapers (names, pictures,
+folders of pictures) every `interval` seconds, in order or shuffled, and
+waits while the screen is locked or a window is fullscreen. `dark` and
+`light` pick the wallpaper whenever the theme switches modes.
+
 ### Administrator prompts (polkit)
 
 When a program needs administrator rights through polkit (`pkexec`,

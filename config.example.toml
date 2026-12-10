@@ -207,6 +207,12 @@ name = "matrix"                    # see `rashell wallpaper list`
 fps = 15
 # font_size = 16.0
 
+slideshow = []                     # rotate: names, pictures, folders ("~/Pictures/walls")
+interval = 600                     # seconds between them; paused while locked or fullscreen
+shuffle = false
+dark = ""                          # the wallpaper when the theme goes dark…
+light = ""                         # …and when it goes light
+
 # [wallpaper.params.matrix]        # settings of a scene
 # speed = 1.5                      # matrix, starfield
 # [wallpaper.params.bars]

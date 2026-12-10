@@ -284,6 +284,10 @@ pub fn run(components: Vec<Component>) -> Result<(), String> {
     crate::dim::start(&bus);
     let polkit_bus = bus.clone();
     services::spawn("polkit", move || crate::polkit::run(&polkit_bus));
+    if components.contains(&Component::Wallpaper) {
+        let slideshow_bus = bus.clone();
+        services::spawn("slideshow", move || crate::wallpaper::slideshow::run(&slideshow_bus));
+    }
     let location_bus = bus.clone();
     services::spawn("location", move || crate::location::run(&location_bus));
     let profiles_bus = bus.clone();

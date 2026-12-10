@@ -38,6 +38,21 @@ extern "C" fn on_sigusr1(_: libc::c_int) {
     FORCE_UNLOCK.store(true, Ordering::SeqCst);
 }
 
+/// Whether a `rashell lock` of this user is running.
+pub fn running() -> bool {
+    let me = std::env::current_exe().ok();
+    let uid = unsafe { libc::getuid() };
+    std::fs::read_dir("/proc").into_iter().flatten().flatten().any(|e| {
+        let dir = e.path();
+        let ours = std::fs::metadata(&dir).is_ok_and(|m| std::os::unix::fs::MetadataExt::uid(&m) == uid);
+        let args = std::fs::read(dir.join("cmdline")).unwrap_or_default();
+        let mut parts = args.split(|b| *b == 0);
+        let exe = parts.next().map(|a| String::from_utf8_lossy(a).into_owned()).unwrap_or_default();
+        let rashell = me.as_ref().is_some_and(|m| std::path::Path::new(&exe) == m.as_path()) || exe.ends_with("/rashell") || exe == "rashell";
+        ours && rashell && parts.next() == Some(b"lock".as_slice())
+    })
+}
+
 /// Finds the setuid password helper.
 pub(crate) fn helper() -> Option<PathBuf> {
     ["/run/wrappers/bin/unix_chkpwd", "/usr/bin/unix_chkpwd", "/usr/sbin/unix_chkpwd", "/sbin/unix_chkpwd", "/bin/unix_chkpwd"]

@@ -14,6 +14,7 @@ mod art;
 pub mod image;
 mod scenes;
 pub mod signals;
+pub mod slideshow;
 
 pub use signals::Signals;
 

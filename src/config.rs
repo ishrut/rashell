@@ -555,11 +555,29 @@ pub struct WallpaperConfig {
     pub font_size: Option<f32>,
     /// Settings of scenes: `[wallpaper.params.<scene>]`.
     pub params: toml::Table,
+    /// Wallpapers to rotate through: names, pictures, folders of pictures.
+    pub slideshow: Vec<String>,
+    /// Seconds between slideshow changes.
+    pub interval: u64,
+    pub shuffle: bool,
+    /// Wallpapers for the theme's dark and light modes, set when it switches.
+    pub dark: String,
+    pub light: String,
 }
 
 impl Default for WallpaperConfig {
     fn default() -> Self {
-        Self { name: "matrix".into(), fps: 15, font_size: None, params: toml::Table::new() }
+        Self {
+            name: "matrix".into(),
+            fps: 15,
+            font_size: None,
+            params: toml::Table::new(),
+            slideshow: Vec::new(),
+            interval: 600,
+            shuffle: false,
+            dark: String::new(),
+            light: String::new(),
+        }
     }
 }
 

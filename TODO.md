@@ -195,9 +195,9 @@ and `docs/decisions/0001`–`0003`.
 - [ ] `exec` source: any TUI program as a wallpaper via a PTY (cbonsai, asciiquarium, cava) (R).
 - [ ] Socket source for external scene clients (R).
 - [ ] Video → ASCII via ffmpeg (D has video wallpapers) (R).
-- [ ] Rotation / slideshow on an interval, random or ordered, paused on fullscreen and lock (N D).
+- [x] Rotation / slideshow on an interval, random or ordered, paused on fullscreen and lock (N D).
 - [ ] Per-monitor wallpaper and span mode (N D).
-- [ ] Separate light/dark wallpaper sets (N).
+- [x] Separate light/dark wallpaper sets (N): `[wallpaper] dark`, `light`.
 - [ ] Wallpaper picker popup with live previews (N D M).
 - [ ] Favorites (N).
 - [ ] Backdrop layer for the niri overview: blurred or tinted (N).
