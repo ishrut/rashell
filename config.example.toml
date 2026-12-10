@@ -8,6 +8,9 @@ icons = "unicode"                  # "ascii", "unicode" or "nerd" (needs a Nerd 
 screen_corners = 0                 # rounded screen corners, radius in pixels (bar color)
 # look = "pills"                   # a preset beneath these settings: `rashell look list`, or a file
 
+[polkit]                           # password prompts for pkexec and other admin actions
+enabled = true                     # used only while no other agent (polkit-gnome, another shell's) is registered
+
 [calendar]                         # events, read-only
 calendars = []                     # .ics files or directories of them (vdirsyncer), e.g. ["~/.calendars"]
 khal = false                       # also read `khal list`

@@ -436,6 +436,15 @@ extra static wallpapers, and so do pictures there (PNG, JPEG, SVG).
 `rashell wallpaper set ~/Pictures/beach.jpg` shows any picture, cropped to
 fill the screen.
 
+### Administrator prompts (polkit)
+
+When a program needs administrator rights through polkit (`pkexec`,
+disk tools, system settings), rashell asks for the password, but only
+while no other polkit agent is registered for the session; it retries
+while one is. The password goes straight to polkit's own helper, which
+checks it with PAM and answers polkit: rashell never decides, logs or
+keeps it. `[polkit] enabled = false` turns it off.
+
 ### Calendar
 
 `[calendar] calendars` lists `.ics` files or folders of them, such as

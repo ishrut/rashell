@@ -282,6 +282,8 @@ pub fn run(components: Vec<Component>) -> Result<(), String> {
 
     let services = components.contains(&Component::Bar).then(|| Services::start(bus.config().get().notifications.history_size));
     crate::dim::start(&bus);
+    let polkit_bus = bus.clone();
+    services::spawn("polkit", move || crate::polkit::run(&polkit_bus));
     let location_bus = bus.clone();
     services::spawn("location", move || crate::location::run(&location_bus));
     let profiles_bus = bus.clone();

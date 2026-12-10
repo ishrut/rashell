@@ -36,6 +36,7 @@ pub struct Config {
     pub display: DisplayConfig,
     pub location: LocationConfig,
     pub calendar: CalendarConfig,
+    pub polkit: PolkitConfig,
     pub battery: BatteryConfig,
     pub launcher: LauncherConfig,
     pub wallpaper: WallpaperConfig,
@@ -77,6 +78,7 @@ impl Default for Config {
             display: DisplayConfig::default(),
             location: LocationConfig::default(),
             calendar: CalendarConfig::default(),
+            polkit: PolkitConfig::default(),
             battery: BatteryConfig::default(),
             launcher: LauncherConfig::default(),
             wallpaper: WallpaperConfig::default(),
@@ -271,6 +273,20 @@ impl Default for NotificationConfig {
             persist: true,
             rules: Vec::new(),
         }
+    }
+}
+
+/// `[polkit]`: the authentication agent, used when no other agent holds
+/// the session.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct PolkitConfig {
+    pub enabled: bool,
+}
+
+impl Default for PolkitConfig {
+    fn default() -> Self {
+        Self { enabled: true }
     }
 }
 

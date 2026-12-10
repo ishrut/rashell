@@ -18,6 +18,7 @@ mod log;
 mod notifyd;
 mod osd;
 mod outputs;
+mod polkit;
 mod popup;
 mod profiles;
 mod services;

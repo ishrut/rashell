@@ -35,6 +35,8 @@ toml = "0.9"
 pipewire = "0.10"
 # notification sounds: Ogg Vorbis and WAV
 lewton = "0.10"
+# answering polkit from a zbus interface while a dialog runs
+async-channel = "2"
 hound = "3.5"
 # decoding icons and pictures for widgets
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }

@@ -324,7 +324,7 @@ and `docs/decisions/0001`–`0003`.
 - [x] Idle: ext-idle-notify (`[idle]`).
 - [x] PipeWire native.
 - [x] NetworkManager over D-Bus.
-- [ ] Polkit.
+- [x] Polkit: an authentication agent, used while no other agent is registered (`docs/design/polkit.md`).
 
 ## 18. Packaging and docs
 

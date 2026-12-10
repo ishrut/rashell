@@ -91,6 +91,7 @@ command table is `Daemon::handle` plus `COMMANDS` in `src/daemon.rs`.
 | `launcher/` | The launcher window over a `Backend`: the provider widgets of `[launcher] providers` (routed by prefix, merged by score), or stdin lines for `rashell dmenu`. List, grid and spotlight layouts, item action menus, icons decoded on a thread. `edit.rs` is the readline input line. Closes on a flag (daemon) or a pid file (standalone) |
 | `idle.rs` | Opt-in idle stages over ext-idle-notify (dim, lock, screens off, suspend), inhibition for media and fullscreen, lock before sleep through logind, battery alerts |
 | `profiles.rs` | Output profiles: applied through `compositor::Backend::configure_output` when the outputs change, or by hand with a keep-or-revert question |
+| `polkit.rs` | The polkit authentication agent: registers when no other agent holds the session, a native password dialog, the password handed to polkit's helper (socket-activated or setuid) |
 | `location.rs` | `[location]`, a city looked up once (open-meteo geocoding) or coordinates, shared through the Shell topic |
 | `dim.rs` | The dimming overlay, shared by idle dimming and `rashell msg dim` |
 | `osd.rs` | On-screen displays: a watcher of the services' state and a click-through overlay window; toasts from IPC and widgets |
