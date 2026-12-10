@@ -294,6 +294,35 @@ struct View<'a> {
     theme: &'a Theme,
     selected: usize,
     pointer: Option<(u16, u16)>,
+    /// Scroll to keep the selection in view (keyboard), rather than keep the
+    /// offset the wheel chose.
+    follow: bool,
+    /// The item under the pointer becomes the selection: the list scrolled
+    /// under it.
+    pick: bool,
+}
+
+/// What a list or grid showed: the selection (maybe picked by the pointer)
+/// and the grid's columns.
+struct Shown {
+    selected: usize,
+    columns: usize,
+}
+
+/// A scrollbar in a one-column `track`: the thumb shows which of `total`
+/// rows (`visible` of them from `first`) are in view.
+fn scrollbar(buf: &mut Buffer, track: Rect, first: usize, visible: usize, total: usize, theme: &Theme) {
+    let height = track.height as usize;
+    if height == 0 || track.width == 0 || total <= visible {
+        return;
+    }
+    let thumb = (height * visible).div_ceil(total).clamp(1, height);
+    let max_first = total - visible;
+    let at = (first.min(max_first) * (height - thumb) + max_first / 2) / max_first;
+    for row in 0..height {
+        let (symbol, color) = if (at..at + thumb).contains(&row) { ("┃", theme.accent) } else { ("│", theme.border) };
+        buf.set_string(track.x, track.y + row as u16, symbol, Style::new().fg(color));
+    }
 }
 
 impl View<'_> {
@@ -312,21 +341,34 @@ impl View<'_> {
         }
     }
 
-    fn list(&self, entries: &[Entry], offset: &mut usize, area: Rect, buf: &mut Buffer, icons: &mut Icons, hits: &mut Hitboxes<Hit>) {
+    fn list(&self, entries: &[Entry], offset: &mut usize, area: Rect, buf: &mut Buffer, icons: &mut Icons, hits: &mut Hitboxes<Hit>) -> Shown {
         let theme = self.theme;
         let rows = area.height as usize;
-        let first = ui::scroll_offset(offset, self.selected, rows);
+        let total = entries.len();
+        // a column for the scrollbar when not everything fits
+        let scrollable = total > rows && area.width > 2;
+        let content = Rect { width: area.width - u16::from(scrollable), ..area };
+        let first = if self.follow { ui::scroll_offset(offset, self.selected, rows) } else { *offset };
+        *offset = first.min(total.saturating_sub(rows));
+        let first = *offset;
+        let mut selected = self.selected;
+        if self.pick
+            && let Some((x, y)) = self.pointer
+            && content.contains((x, y).into())
+            && first + usize::from(y - area.y) < total
+        {
+            selected = first + usize::from(y - area.y);
+        }
         for (row, (i, entry)) in entries.iter().enumerate().skip(first).take(rows).enumerate() {
             let item = &entry.item;
-            let rect = Rect::new(area.x, area.y + row as u16, area.width, 1);
-            let is_selected = i == self.selected;
-            let hovered = self.pointer.is_some_and(|p| rect.contains(p.into()));
-            if is_selected || hovered {
+            let rect = Rect::new(content.x, content.y + row as u16, content.width, 1);
+            let is_selected = i == selected;
+            if is_selected {
                 buf.set_style(rect, Style::new().bg(theme.surface));
             }
             let marker = if is_selected { " ▌" } else { "  " };
             buf.set_stringn(rect.x, rect.y, marker, rect.width as usize, Style::new().fg(theme.accent));
-            self.icon(icons, item, Rect::new(rect.x + 2, rect.y, 2, 1).intersection(area), buf);
+            self.icon(icons, item, Rect::new(rect.x + 2, rect.y, 2, 1).intersection(content), buf);
             let title_style = Style::new().fg(if is_selected { theme.accent } else { theme.fg }).add_modifier(if is_selected { Modifier::BOLD } else { Modifier::empty() });
             let badge = item.badge.as_ref().map(|b| format!(" {b}")).unwrap_or_default();
             let pin = if item.pinned { " ★" } else { "" };
@@ -339,30 +381,52 @@ impl View<'_> {
                 Span::styled(badge, Style::new().fg(theme.blue)),
                 Span::styled(format!("  {}", ui::ellipsize(&item.subtitle, detail_w)), Style::new().fg(theme.dim)),
             ]);
-            let text_rect = Rect::new(rect.x + 5, rect.y, rect.width.saturating_sub(7), 1).intersection(area);
+            let text_rect = Rect::new(rect.x + 5, rect.y, rect.width.saturating_sub(7), 1).intersection(content);
             line.render(text_rect, buf);
             if is_selected && rect.width > 2 {
                 buf.set_string(rect.right() - 2, rect.y, more, Style::new().fg(theme.dim));
             }
             hits.push(rect, Hit::Item(i));
         }
+        if scrollable {
+            scrollbar(buf, Rect::new(area.right() - 1, area.y, 1, area.height), first, rows, total, theme);
+        }
+        Shown { selected, columns: 1 }
     }
 
-    fn grid(&self, entries: &[Entry], offset: &mut usize, area: Rect, buf: &mut Buffer, icons: &mut Icons, hits: &mut Hitboxes<Hit>) {
+    fn grid(&self, entries: &[Entry], offset: &mut usize, area: Rect, buf: &mut Buffer, icons: &mut Icons, hits: &mut Hitboxes<Hit>) -> Shown {
         let theme = self.theme;
-        let columns = grid_columns(area.width);
+        let total = entries.len();
         let rows = (area.height / TILE.1).max(1) as usize;
-        let first_row = ui::scroll_offset(offset, self.selected / columns, rows);
-        let left = area.x + (area.width.saturating_sub(columns as u16 * TILE.0)) / 2;
+        // a column for the scrollbar when not every row of tiles fits
+        let scrollable = total.div_ceil(grid_columns(area.width)) > rows && area.width > 2;
+        let content = Rect { width: area.width - u16::from(scrollable), ..area };
+        let columns = grid_columns(content.width);
+        let total_rows = total.div_ceil(columns);
+        let first_row = if self.follow { ui::scroll_offset(offset, self.selected / columns, rows) } else { *offset };
+        *offset = first_row.min(total_rows.saturating_sub(rows));
+        let first_row = *offset;
+        let left = content.x + (content.width.saturating_sub(columns as u16 * TILE.0)) / 2;
+        let mut selected = self.selected;
+        if self.pick
+            && let Some((x, y)) = self.pointer
+            && content.contains((x, y).into())
+            && x >= left
+        {
+            let (col, row) = (usize::from((x - left) / TILE.0), usize::from((y - content.y) / TILE.1));
+            let i = (first_row + row) * columns + col;
+            if col < columns && i < total {
+                selected = i;
+            }
+        }
         for (i, entry) in entries.iter().enumerate().skip(first_row * columns).take(rows * columns) {
             let (col, row) = ((i % columns) as u16, (i / columns - first_row) as u16);
-            let tile = Rect::new(left + col * TILE.0, area.y + row * TILE.1, TILE.0, TILE.1).intersection(area);
+            let tile = Rect::new(left + col * TILE.0, content.y + row * TILE.1, TILE.0, TILE.1).intersection(content);
             if tile.is_empty() {
                 continue;
             }
-            let is_selected = i == self.selected;
-            let hovered = self.pointer.is_some_and(|p| tile.contains(p.into()));
-            if is_selected || hovered {
+            let is_selected = i == selected;
+            if is_selected {
                 buf.set_style(Rect::new(tile.x + 1, tile.y, tile.width.saturating_sub(2), tile.height.saturating_sub(1)), Style::new().bg(theme.surface));
             }
             self.icon(icons, &entry.item, Rect::new(tile.x + (TILE.0 - 4) / 2, tile.y, 4, 2).intersection(tile), buf);
@@ -374,6 +438,10 @@ impl View<'_> {
             }
             hits.push(tile, Hit::Item(i));
         }
+        if scrollable {
+            scrollbar(buf, Rect::new(area.right() - 1, area.y, 1, area.height), first_row, rows, total_rows, theme);
+        }
+        Shown { selected, columns }
     }
 
     fn menu(&self, entry: &Entry, selected: usize, area: Rect, buf: &mut Buffer, hits: &mut Hitboxes<Hit>) {
@@ -440,6 +508,10 @@ pub fn show(config: &Config, close: &AtomicBool, options: &Options, backend: &mu
     let mut line = edit::Line::default();
     let mut selected = 0usize;
     let mut offset = 0usize;
+    // the view follows the selection (keys), or keeps the wheel's offset
+    let mut follow = true;
+    // the wheel scrolled: the item under the pointer becomes the selection
+    let mut pick = false;
     // the item whose actions are shown, and the selected action
     let mut menu: Option<(Entry, usize)> = None;
     let mut pointer = Pointer::default();
@@ -490,20 +562,28 @@ pub fn show(config: &Config, close: &AtomicBool, options: &Options, backend: &mu
                 let count = Span::styled(format!("{} ", entries.len()), Style::new().fg(theme.dim));
                 f.render_widget(Paragraph::new(count).right_aligned(), input);
 
-                let view = View { theme: &theme, selected, pointer: pointer.pos.map(|p| (p.x, p.y)) };
+                let view = View { theme: &theme, selected, pointer: pointer.pos.map(|p| (p.x, p.y)), follow, pick };
                 columns = grid_columns(list.width);
                 let buf = f.buffer_mut();
-                match &menu {
-                    Some((entry, action)) => view.menu(entry, *action, list, buf, &mut hits),
+                let shown = match &menu {
+                    Some((entry, action)) => {
+                        view.menu(entry, *action, list, buf, &mut hits);
+                        None
+                    }
                     None if entries.is_empty() => {
                         let message = if text.is_empty() { "   type to search" } else { "   no match" };
                         Paragraph::new(message).style(Style::new().fg(theme.dim)).render(list, buf);
+                        None
                     }
-                    None if layout == LauncherLayout::Grid => view.grid(&entries, &mut offset, list, buf, &mut icons, &mut hits),
-                    None => view.list(&entries, &mut offset, list, buf, &mut icons, &mut hits),
+                    None if layout == LauncherLayout::Grid => Some(view.grid(&entries, &mut offset, list, buf, &mut icons, &mut hits)),
+                    None => Some(view.list(&entries, &mut offset, list, buf, &mut icons, &mut hits)),
+                };
+                if let Some(shown) = shown {
+                    (selected, columns) = (shown.selected, shown.columns);
                 }
             })
             .map_err(|e| e.to_string())?;
+            pick = false;
         }
 
         // (entry, action) to run
@@ -546,10 +626,12 @@ pub fn show(config: &Config, close: &AtomicBool, options: &Options, backend: &mu
                         _ => {
                             if let Some(next) = navigate(layout, columns, &key, selected, entries.len()) {
                                 selected = next;
+                                follow = true;
                             } else if line.key(&key) == edit::Edited::Text {
                                 backend.query(&line.text());
                                 selected = 0;
                                 offset = 0;
+                                follow = true;
                             }
                         }
                     }
@@ -568,13 +650,19 @@ pub fn show(config: &Config, close: &AtomicBool, options: &Options, backend: &mu
                     _ => {}
                 },
                 Input::Hover(Some(pos)) => match (hits.at(pos).map(|(_, h)| h), &mut menu) {
-                    (Some(Hit::Item(i)), None) => selected = i,
+                    (Some(Hit::Item(i)), None) => {
+                        selected = i;
+                        follow = false;
+                    }
                     (Some(Hit::Action(i)), Some((_, action))) => *action = i,
                     _ => {}
                 },
+                // the wheel scrolls the view, the pointer keeps choosing
                 Input::Scroll(steps, _) if menu.is_none() => {
-                    let step = if layout == LauncherLayout::Grid { columns as i32 } else { 1 };
-                    selected = (selected as i32 + steps * step).clamp(0, entries.len().saturating_sub(1) as i32) as usize;
+                    let step = if layout == LauncherLayout::Grid { 1 } else { 3 };
+                    offset = (offset as i64 + i64::from(steps) * step).max(0) as usize;
+                    follow = false;
+                    pick = true;
                 }
                 Input::Closed => return Ok(()),
                 _ => {}
@@ -722,11 +810,44 @@ mod tests {
             let area = Rect::new(0, 0, w, h);
             let mut buf = Buffer::empty(area);
             let mut hits = Hitboxes::new();
-            let view = View { theme: &theme, selected: 7, pointer: Some((1, 1)) };
-            let mut offset = 0;
-            view.list(&entries, &mut offset, area, &mut buf, &mut icons, &mut hits);
-            view.grid(&entries, &mut offset, area, &mut buf, &mut icons, &mut hits);
-            view.menu(&entries[0], 1, area, &mut buf, &mut hits);
+            for (follow, pick) in [(true, false), (false, true)] {
+                let view = View { theme: &theme, selected: 7, pointer: Some((1, 1)), follow, pick };
+                let mut offset = 25;
+                view.list(&entries, &mut offset, area, &mut buf, &mut icons, &mut hits);
+                view.grid(&entries, &mut offset, area, &mut buf, &mut icons, &mut hits);
+                view.menu(&entries[0], 1, area, &mut buf, &mut hits);
+            }
         }
+    }
+
+    #[test]
+    fn the_wheel_scrolls_and_the_pointer_selects() {
+        let theme = Theme::default();
+        let entries: Vec<Entry> = (0..30).map(|i| Entry { provider: "apps".into(), item: Item::new(i.to_string(), format!("app {i}")) }).collect();
+        let mut icons = Icons::new(String::new(), (8, 16), false);
+        let area = Rect::new(0, 0, 40, 10);
+        let draw = |view: &View, offset: &mut usize, icons: &mut Icons| {
+            let mut buf = Buffer::empty(area);
+            let shown = view.list(&entries, offset, area, &mut buf, icons, &mut Hitboxes::new());
+            let highlighted: Vec<u16> = (0..area.height).filter(|y| buf[(1, *y)].symbol() == "▌").collect();
+            let thumb: Vec<u16> = (0..area.height).filter(|y| buf[(39, *y)].symbol() == "┃").collect();
+            (shown.selected, highlighted, thumb)
+        };
+        // scrolled by the wheel: the offset stays, the item under the
+        // pointer (row 2) is the one selection
+        let mut offset = 12;
+        let view = View { theme: &theme, selected: 0, pointer: Some((5, 2)), follow: false, pick: true };
+        let (selected, highlighted, thumb) = draw(&view, &mut offset, &mut icons);
+        assert_eq!((offset, selected, highlighted), (12, 14, vec![2]));
+        // the scrollbar's thumb: 10 of 30 rows, a third of the way down
+        assert_eq!(thumb, vec![4, 5, 6, 7]);
+        // past the end: clamped
+        let mut offset = 99;
+        draw(&View { pick: false, ..view }, &mut offset, &mut icons);
+        assert_eq!(offset, 20);
+        // keys: the view follows the selection
+        let mut offset = 0;
+        let (selected, highlighted, _) = draw(&View { theme: &theme, selected: 15, pointer: None, follow: true, pick: false }, &mut offset, &mut icons);
+        assert_eq!((selected, offset, highlighted), (15, 6, vec![9]));
     }
 }

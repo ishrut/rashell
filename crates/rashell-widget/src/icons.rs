@@ -58,6 +58,11 @@ pub struct Icons {
     pub calendar: &'static str,
     pub chart: &'static str,
     pub home: &'static str,
+    /// The processor, memory, graphics card and a thermometer (`sysmon`).
+    pub cpu: &'static str,
+    pub memory: &'static str,
+    pub gpu: &'static str,
+    pub temperature: &'static str,
 }
 
 const ASCII: Icons = Icons {
@@ -102,6 +107,10 @@ const ASCII: Icons = Icons {
     calendar: "CAL",
     chart: "SYS",
     home: "HOME",
+    cpu: "cpu",
+    memory: "mem",
+    gpu: "gpu",
+    temperature: "tmp",
 };
 
 const UNICODE: Icons = Icons {
@@ -146,6 +155,10 @@ const UNICODE: Icons = Icons {
     calendar: "▦",
     chart: "▁▃▅",
     home: "⌂",
+    cpu: "▦",
+    memory: "▤",
+    gpu: "▧",
+    temperature: "°",
 };
 
 const NERD: Icons = Icons {
@@ -190,6 +203,10 @@ const NERD: Icons = Icons {
     calendar: "\u{f073}",
     chart: "\u{f080}",
     home: "\u{f015}",
+    cpu: "\u{f061a}",
+    memory: "\u{f035b}",
+    gpu: "\u{f08ae}",
+    temperature: "\u{f050f}",
 };
 
 /// The glyphs of `set`.

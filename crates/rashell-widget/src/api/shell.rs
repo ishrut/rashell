@@ -24,6 +24,36 @@ pub struct Shell {
     pub dark: bool,
     /// Where the user is (`[location]`), for weather and the sun.
     pub location: Option<Place>,
+    /// The palettes to choose from, and the one in use (a palette or family
+    /// name, `wallpaper` for colors from the wallpaper).
+    pub palettes: Vec<PaletteInfo>,
+    pub palette: String,
+    /// `dark`, `light`, `auto`, or empty for the palette's own.
+    pub theme_mode: String,
+    /// The theme was chosen in the shell (`ShellAction::Theme`) rather than
+    /// set in the configuration.
+    pub theme_chosen: bool,
+}
+
+/// A palette: its name, family, whether it is dark, and its colors as
+/// `0xrrggbb`: bg, fg, accent, red, green, yellow, blue, magenta, cyan.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct PaletteInfo {
+    pub name: String,
+    pub family: String,
+    pub dark: bool,
+    pub colors: Vec<u32>,
+}
+
+/// A change of theme made in the shell, kept across restarts until reset.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ThemeChoice {
+    /// A palette or family by name, or `wallpaper`.
+    Palette(String),
+    /// `dark`, `light` or `auto` (by the configured schedule).
+    Mode(String),
+    /// Back to the configuration's `[theme]`.
+    Reset,
 }
 
 /// A place: its name and coordinates.
@@ -78,4 +108,6 @@ pub enum ShellAction {
     /// A short on-screen message (not a notification); a level when it
     /// ends in a percentage, e.g. `"volume 40%"`.
     Toast(String),
+    /// Changes the shell's palette or dark/light mode.
+    Theme(ThemeChoice),
 }

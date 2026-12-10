@@ -26,6 +26,8 @@ use serde_json::{Value, json};
 use crate::bus::{Bus, Command, Lifetime, Output};
 use crate::config::Config;
 use crate::services::{self, Services};
+use rashell_widget::api::audio::{AudioAction, Target};
+use rashell_widget::api::{Action, BrightnessAction, ShellAction, ThemeChoice};
 use crate::widgets::Host;
 use crate::{bar, ipc, launcher, notifyd, outputs, ui, wallpaper};
 
@@ -499,6 +501,15 @@ impl Daemon {
         });
     }
 
+    /// Performs a widget API action for the control socket: the same code
+    /// path as the widgets', so the OSD and the bar follow.
+    fn act(&self, action: Action) -> Result<Value, String> {
+        let services = self.services();
+        let activate = |name: &str| self.host().activate(name, None);
+        let ctx = crate::widgets::state::ActCtx { bus: &self.bus, services: &services, activate: &activate };
+        crate::widgets::state::act(&ctx, action).map(|_| Value::Null)
+    }
+
     /// Runs a command of the control socket.
     fn handle(&self, args: &[String]) -> Result<Value, String> {
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
@@ -604,6 +615,42 @@ impl Daemon {
                 crate::theme::set_dark(dark);
                 Ok(dark.into())
             }
+            ["theme", "palette", name] => self.act(Action::Shell(ShellAction::Theme(ThemeChoice::Palette(name.to_string())))),
+            ["theme", "mode", mode] => self.act(Action::Shell(ShellAction::Theme(ThemeChoice::Mode(mode.to_string())))),
+            ["theme", "reset"] => self.act(Action::Shell(ShellAction::Theme(ThemeChoice::Reset))),
+            ["volume"] => {
+                let audio = self.services().shared.lock().audio.clone();
+                let sink = audio.default_sink().ok_or("no audio output")?;
+                Ok(json!({ "percent": (sink.volume * 100.0).round(), "muted": sink.muted, "device": sink.description }))
+            }
+            ["volume" | "mic", "up" | "down", ..] | ["volume" | "mic", "mute" | "set", ..] => {
+                let target = if args[0] == "mic" { Target::DefaultSource } else { Target::DefaultSink };
+                let action = match args[1..] {
+                    ["mute"] => AudioAction::ToggleMute(target),
+                    ["set", value] => AudioAction::SetVolume(target, percent(value)? / 100.0),
+                    [dir @ ("up" | "down"), ref step @ ..] => {
+                        let step = step.first().map(|s| percent(s)).transpose()?.unwrap_or(5.0) / 100.0;
+                        AudioAction::ChangeVolume(target, if dir == "up" { step } else { -step })
+                    }
+                    _ => return Err(format!("usage: {} up|down [NN%] | set NN% | mute", args[0])),
+                };
+                self.act(Action::Audio(action))
+            }
+            ["brightness"] => Ok(self.services().shared.lock().brightness.displays.iter().map(|d| json!({ "id": d.id, "name": d.name, "percent": d.percent })).collect()),
+            ["brightness", rest @ ..] => {
+                if self.services().shared.lock().brightness.displays.is_empty() {
+                    return Err("no display with adjustable brightness (backlight or DDC/CI)".into());
+                }
+                let action = match rest {
+                    ["set", value] => BrightnessAction::Set(None, percent(value)?.round().clamp(0.0, 100.0) as u8),
+                    [dir @ ("up" | "down"), step @ ..] => {
+                        let step = step.first().map(|s| percent(s)).transpose()?.unwrap_or(5.0).round().clamp(0.0, 100.0) as i8;
+                        BrightnessAction::Change(None, if *dir == "up" { step } else { -step })
+                    }
+                    _ => return Err("usage: brightness [up|down [NN%] | set NN%]".into()),
+                };
+                self.act(Action::Brightness(action))
+            }
             ["notifications", "dismiss-last"] => {
                 let id = crate::services::notifications::dismiss_last()?;
                 if id == 0 { Err("no notification".into()) } else { Ok(id.into()) }
@@ -627,10 +674,14 @@ const COMMANDS: &[&str] = &[
     "wallpaper [get|list]",
     "wallpaper set <name>|next|prev",
     "wallpaper pick",
-    "theme dark|light|toggle",
+    "theme dark|light|toggle         until the schedule changes",
+    "theme palette <name> | theme mode dark|light|auto | theme reset   kept until reset",
     "display | display profiles | display apply <profile> | display show [name]",
     "dim [level]                     software dimming, 0 to 1 (or NN%)",
     "toast <text> [NN%]              a message, or a level when it ends in NN%",
+    "volume [up|down [NN%] | set NN% | mute]   the default output (5% steps)",
+    "mic up|down [NN%] | set NN% | mute        the default input",
+    "brightness [up|down [NN%] | set NN%]      every display (backlight, DDC/CI)",
     "notifications dnd [on|off|toggle]",
     "notifications dnd for <minutes> | dnd until <HH:MM>",
     "notifications clear",
@@ -641,6 +692,12 @@ const COMMANDS: &[&str] = &[
     "widget log <name>               a widget's output and build errors",
     "widget send <name> <json>       a message for the widget",
 ];
+
+/// `40`, `40%` or `0.4` as a percentage.
+fn percent(text: &str) -> Result<f32, String> {
+    let value: f32 = text.trim_end_matches('%').parse().map_err(|_| format!("`{text}` isn't a percentage"))?;
+    Ok(if !text.ends_with('%') && value > 0.0 && value <= 1.0 && text.contains('.') { value * 100.0 } else { value })
+}
 
 /// Reloads the configuration file. An invalid file is reported and the
 /// running configuration kept.
@@ -777,5 +834,8 @@ mod tests {
         assert!(call(&["wallpaper", "set", "no-such-wallpaper"]).is_err());
         assert!(call(&["status"]).unwrap()["components"].is_object());
         assert!(call(&["widget", "restart", "nothing"]).unwrap_err().contains("not running"));
+        assert!(call(&["volume", "sideways"]).is_err());
+        assert!(call(&["brightness", "set", "lots"]).is_err());
+        assert_eq!((percent("40"), percent("40%"), percent("0.4")), (Ok(40.0), Ok(40.0), Ok(40.0)));
     }
 }

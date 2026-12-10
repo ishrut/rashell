@@ -7,6 +7,9 @@
 //! - A daemon thread ([`run`]) re-resolves the theme as time passes and
 //!   publishes it as a configuration change, syncs GNOME's `color-scheme`,
 //!   and writes the app templates ([`templates`]).
+//! - A palette or mode chosen in the shell (the control center's theme tab)
+//!   is a [`Choice`], kept in the state directory: it goes over `[theme]`
+//!   until reset, like a wallpaper picked with `rashell wallpaper set`.
 
 pub mod generate;
 pub mod looks;
@@ -30,6 +33,135 @@ static OVERRIDE: Mutex<Option<(bool, Option<bool>)>> = Mutex::new(None);
 
 /// Palettes generated from the wallpaper: (dark, light).
 static GENERATED: Mutex<Option<(palettes::Colors, palettes::Colors)>> = Mutex::new(None);
+
+/// A palette and a mode chosen in the shell, over `[theme]`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Choice {
+    pub palette: Option<String>,
+    pub mode: Option<ThemeMode>,
+}
+
+/// The choice, read from its file on first use.
+static CHOICE: Mutex<Option<Choice>> = Mutex::new(None);
+
+fn choice_file() -> std::path::PathBuf {
+    crate::config::state_dir().join("theme")
+}
+
+fn mode_name(mode: ThemeMode) -> &'static str {
+    match mode {
+        ThemeMode::Dark => "dark",
+        ThemeMode::Light => "light",
+        ThemeMode::Auto => "auto",
+    }
+}
+
+fn parse_mode(name: &str) -> Option<ThemeMode> {
+    match name.trim() {
+        "dark" => Some(ThemeMode::Dark),
+        "light" => Some(ThemeMode::Light),
+        "auto" => Some(ThemeMode::Auto),
+        _ => None,
+    }
+}
+
+impl Choice {
+    /// `palette = …` and `mode = …` lines.
+    fn parse(text: &str) -> Self {
+        let mut choice = Choice::default();
+        for line in text.lines() {
+            match line.split_once('=').map(|(k, v)| (k.trim(), v.trim().trim_matches('"'))) {
+                Some(("palette", v)) if !v.is_empty() => choice.palette = Some(v.to_string()),
+                Some(("mode", v)) => choice.mode = parse_mode(v),
+                _ => {}
+            }
+        }
+        choice
+    }
+
+    fn to_text(&self) -> String {
+        let mut text = String::new();
+        if let Some(palette) = &self.palette {
+            text.push_str(&format!("palette = \"{palette}\"\n"));
+        }
+        if let Some(mode) = self.mode {
+            text.push_str(&format!("mode = \"{}\"\n", mode_name(mode)));
+        }
+        text
+    }
+
+    /// `settings` with this choice over them. A chosen palette replaces the
+    /// per-mode ones too, which would otherwise win.
+    pub fn apply(&self, settings: &ThemeSettings) -> ThemeSettings {
+        let mut settings = settings.clone();
+        if let Some(palette) = &self.palette {
+            settings.palette = Some(palette.clone());
+            settings.dark = None;
+            settings.light = None;
+        }
+        if let Some(mode) = self.mode {
+            settings.mode = Some(mode);
+        }
+        settings
+    }
+}
+
+/// The palette and mode chosen in the shell.
+pub fn choice() -> Choice {
+    let mut cached = CHOICE.lock().unwrap_or_else(|e| e.into_inner());
+    cached.get_or_insert_with(|| Choice::parse(&std::fs::read_to_string(choice_file()).unwrap_or_default())).clone()
+}
+
+/// Makes a choice in the shell, saved for the next start. Picking a palette
+/// while the mode is fixed to the other side switches the mode, so the
+/// palette clicked is the one shown.
+pub fn choose(change: &rashell_widget::api::ThemeChoice, settings: &ThemeSettings) -> Result<(), String> {
+    use rashell_widget::api::ThemeChoice;
+    let mut next = choice();
+    match change {
+        ThemeChoice::Reset => next = Choice::default(),
+        ThemeChoice::Mode(mode) => next.mode = Some(parse_mode(mode).ok_or_else(|| format!("unknown mode `{mode}`: dark, light or auto"))?),
+        ThemeChoice::Palette(name) => {
+            if name != "wallpaper" && palettes::is_dark(name).is_none() {
+                return Err(format!("no palette named `{name}`, see `rashell theme list`"));
+            }
+            let mode = next.mode.or(settings.mode);
+            let exact = palettes::PALETTES.iter().find(|p| p.name == name);
+            if let (Some(palette), Some(ThemeMode::Dark | ThemeMode::Light)) = (exact, mode) {
+                next.mode = Some(if palette.dark { ThemeMode::Dark } else { ThemeMode::Light });
+            }
+            next.palette = Some(name.clone());
+        }
+    }
+    // an explicit mode ends the dark-mode toggle's
+    if matches!(change, ThemeChoice::Mode(_) | ThemeChoice::Reset) {
+        *OVERRIDE.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+    let file = choice_file();
+    let written = if next == Choice::default() { std::fs::remove_file(&file).or_else(|e| if e.kind() == std::io::ErrorKind::NotFound { Ok(()) } else { Err(e) }) } else { std::fs::write(&file, next.to_text()) };
+    written.map_err(|e| format!("{}: {e}", file.display()))?;
+    *CHOICE.lock().unwrap_or_else(|e| e.into_inner()) = Some(next);
+    Ok(())
+}
+
+/// The palettes for the shell's `Shell` topic, the wallpaper's last.
+pub fn palette_list() -> Vec<rashell_widget::api::PaletteInfo> {
+    // bg, fg, accent, red, green, yellow, blue, magenta, cyan
+    let pick = |c: &palettes::Colors| vec![c[0], c[2], c[5], c[6], c[7], c[8], c[9], c[10], c[11]];
+    let mut list: Vec<_> = palettes::PALETTES
+        .iter()
+        .map(|p| rashell_widget::api::PaletteInfo { name: p.name.into(), family: p.family.into(), dark: p.dark, colors: pick(&p.colors) })
+        .collect();
+    let generated = *GENERATED.lock().unwrap_or_else(|e| e.into_inner());
+    list.push(rashell_widget::api::PaletteInfo { name: "wallpaper".into(), family: "generated".into(), dark: true, colors: generated.map(|(d, _)| pick(&d)).unwrap_or_default() });
+    list
+}
+
+/// The palette and mode in effect, for the `Shell` topic.
+pub fn current(settings: &ThemeSettings) -> (String, String) {
+    let settings = choice().apply(settings);
+    (settings.palette.unwrap_or_else(|| "gruvbox".into()), settings.mode.map(mode_name).unwrap_or_default().to_string())
+}
 
 /// Dark or light from now on, until the schedule switches.
 pub fn set_dark(dark: bool) {
@@ -181,6 +313,7 @@ fn choose_dark(chosen: &mut Option<(bool, Option<bool>)>, scheduled: bool, track
 /// The theme now: the schedule, or the dark-mode toggle while it holds.
 /// Changes nothing, so parsing a configuration has no side effect.
 pub fn resolve(settings: &ThemeSettings) -> Theme {
+    let settings = &choice().apply(settings);
     let scheduled = scheduled_dark(settings, Local::now());
     let mut chosen = *OVERRIDE.lock().unwrap_or_else(|e| e.into_inner());
     resolve_for(settings, choose_dark(&mut chosen, scheduled, false))
@@ -188,6 +321,7 @@ pub fn resolve(settings: &ThemeSettings) -> Theme {
 
 /// [`resolve`], keeping the toggle's state: for the theme thread only.
 fn resolve_tracking(settings: &ThemeSettings) -> Theme {
+    let settings = &choice().apply(settings);
     let scheduled = scheduled_dark(settings, Local::now());
     let dark = choose_dark(&mut OVERRIDE.lock().unwrap_or_else(|e| e.into_inner()), scheduled, true);
     resolve_for(settings, dark)
@@ -275,7 +409,7 @@ pub fn run(bus: &Bus) {
     let mut generated_for: Option<(String, Option<std::time::SystemTime>)> = None;
     while !bus.stopping() {
         let config = bus.config().get();
-        if uses_wallpaper(&config.theme_settings) {
+        if uses_wallpaper(&choice().apply(&config.theme_settings)) {
             let name = crate::wallpaper::selected(&config);
             let picture = crate::wallpaper::picture(&name);
             let key = (name.clone(), picture.as_ref().and_then(|p| std::fs::metadata(p).ok()?.modified().ok()));
@@ -292,7 +426,8 @@ pub fn run(bus: &Bus) {
             bus.config().set(next);
         }
         if last != Some(theme) {
-            if config.theme_settings.gnome.unwrap_or(config.theme_settings.mode == Some(ThemeMode::Auto))
+            let settings = choice().apply(&config.theme_settings);
+            if settings.gnome.unwrap_or(settings.mode == Some(ThemeMode::Auto))
                 && last.is_none_or(|l| l.dark != theme.dark)
                 && let Err(e) = crate::services::set_color_scheme(theme.dark)
             {
@@ -346,6 +481,21 @@ mod tests {
         let mut chosen = Some((false, Some(false)));
         assert!(choose_dark(&mut chosen, true, false));
         assert_eq!(chosen, Some((false, Some(false))));
+    }
+
+    #[test]
+    fn a_choice_goes_over_the_configuration() {
+        let configured = ThemeSettings { palette: Some("nord".into()), dark: Some("dracula".into()), mode: Some(ThemeMode::Dark), ..Default::default() };
+        let choice = Choice { palette: Some("catppuccin-latte".into()), mode: Some(ThemeMode::Light) };
+        let applied = choice.apply(&configured);
+        assert_eq!((applied.palette.as_deref(), applied.dark.as_deref(), applied.mode), (Some("catppuccin-latte"), None, Some(ThemeMode::Light)));
+        assert_eq!(resolve_for(&applied, false).bg, Color::Rgb(0xef, 0xf1, 0xf5));
+        // saved and read back
+        assert_eq!(Choice::parse(&choice.to_text()), choice);
+        assert_eq!(Choice::parse("mode = \"sideways\"\n"), Choice::default());
+        assert_eq!(Choice::default().apply(&configured).palette.as_deref(), Some("nord"));
+        let list = palette_list();
+        assert!(list.iter().any(|p| p.name == "nord" && p.colors.len() == 9) && list.last().is_some_and(|p| p.name == "wallpaper"));
     }
 
     #[test]

@@ -61,6 +61,17 @@ pub struct Source {
     pub prebuilt: Option<PathBuf>,
 }
 
+/// Copies a cell a widget drew into a window of the shell. A background
+/// the widget left unset shows the window's own (the bar's, a popup's)
+/// rather than replacing it with the terminal default.
+pub fn blit(dst: &mut ratatui::buffer::Cell, src: &ratatui::buffer::Cell) {
+    let bg = dst.bg;
+    *dst = src.clone();
+    if src.bg == ratatui::style::Color::Reset {
+        dst.bg = bg;
+    }
+}
+
 /// Finds the widget `name`.
 pub fn resolve(name: &str, config: &Config) -> Option<Source> {
     let entry = config.widgets.get(name);
@@ -210,6 +221,22 @@ pub fn new_widget(name: &str) -> Result<PathBuf, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unset_backgrounds_show_the_window() {
+        use ratatui::buffer::Cell;
+        use ratatui::style::Color;
+        let mut dst = Cell::new("x");
+        dst.bg = Color::Rgb(1, 2, 3);
+        let mut src = Cell::new("a");
+        src.fg = Color::Red;
+        blit(&mut dst, &src);
+        assert_eq!((dst.symbol(), dst.fg, dst.bg), ("a", Color::Red, Color::Rgb(1, 2, 3)));
+        // a background the widget chose wins
+        src.bg = Color::Blue;
+        blit(&mut dst, &src);
+        assert_eq!(dst.bg, Color::Blue);
+    }
 
     #[test]
     fn bundled_widgets_resolve() {

@@ -98,12 +98,17 @@ impl Topics {
             let status = self.services.shared.lock();
             return api::Shell { caffeine: status.caffeine, caffeine_until: status.caffeine_until, night_light: status.night_light, dark: status.dark, location: crate::location::current(), ..value.clone() };
         }
+        let (palette, theme_mode) = crate::theme::current(&self.bus.config().get().theme_settings);
         let value = api::Shell {
             version: env!("CARGO_PKG_VERSION").into(),
             wallpaper: crate::wallpaper::selected(&self.bus.config().get()),
             wallpapers: crate::wallpaper::all_names(),
             user: std::env::var("USER").unwrap_or_default(),
             host: std::fs::read_to_string("/proc/sys/kernel/hostname").map(|h| h.trim().to_string()).unwrap_or_default(),
+            palettes: crate::theme::palette_list(),
+            palette,
+            theme_mode,
+            theme_chosen: crate::theme::choice() != crate::theme::Choice::default(),
             ..Default::default()
         };
         *cache = Some((key, value.clone()));
@@ -285,9 +290,10 @@ pub fn act(ctx: &ActCtx, action: Action) -> Result<Reply, String> {
                 Ok(Reply::Done)
             }
             ShellAction::Wallpaper(arg) => {
-                let mut parts = arg.split_whitespace();
-                let verb = parts.next().unwrap_or("next");
-                let name = crate::wallpaper::select(&ctx.bus.config().get(), verb, parts.next())?;
+                // the name may have spaces (a picture's file)
+                let (verb, name) = arg.trim().split_once(' ').map_or((arg.trim(), None), |(v, n)| (v, Some(n.trim())));
+                let verb = if verb.is_empty() { "next" } else { verb };
+                let name = crate::wallpaper::select(&ctx.bus.config().get(), verb, name)?;
                 ctx.bus.wallpaper_changed();
                 Ok(Reply::Message(name))
             }
@@ -295,6 +301,15 @@ pub fn act(ctx: &ActCtx, action: Action) -> Result<Reply, String> {
             ShellAction::Caffeine(on) => done(s.set_caffeine(on.then_some(None))),
             ShellAction::CaffeineFor(minutes) => done(s.set_caffeine(Some(Some(chrono::Local::now().timestamp() + i64::from(minutes) * 60)))),
             ShellAction::NightLight(kelvin) => done(s.display.send(crate::services::display::Request::NightLight(kelvin))),
+            ShellAction::Theme(change) => {
+                let config = ctx.bus.config().get();
+                crate::theme::choose(&change, &config.theme_settings)?;
+                // at once rather than at the theme thread's next look
+                let mut next = (*config).clone();
+                next.theme = crate::theme::resolve(&next.theme_settings);
+                ctx.bus.config().set(next);
+                Ok(Reply::Done)
+            }
             ShellAction::ColorScheme { dark } => {
                 // the shell follows, until its schedule changes
                 crate::theme::set_dark(dark);

@@ -115,7 +115,7 @@ pub fn run(instance: &Instance, host: Host) -> Result<(), String> {
                         for y in 0..frame.area.height.min(area.height) {
                             for x in 0..frame.area.width.min(area.width) {
                                 if let (Some(src), Some(dst)) = (frame.cell((x, y)), buf.cell_mut((x, y))) {
-                                    *dst = src.clone();
+                                    crate::widgets::blit(dst, src);
                                 }
                             }
                         }

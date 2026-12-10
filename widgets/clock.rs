@@ -1,5 +1,6 @@
 #!/usr/bin/env -S rashell widget run
-//! The date and time. A click opens a calendar: arrows, `hjkl` or the
+//! The date and time: a calendar icon, the date, and the time in a bright
+//! pill (or one plain line with `format`). A click opens a calendar: arrows, `hjkl` or the
 //! wheel change the month, `t` or a click on the date goes back to today.
 //! Days with events (`[calendar]`) are marked, and the next ones listed.
 //!
@@ -13,7 +14,9 @@
 //! api = 1
 //! surfaces = ["bar", "popup"]
 //! [params]
-//! format = "%a %d %b  %H:%M"   # strftime
+//! date = "%a %d %b"   # strftime
+//! time = "%H:%M"
+//! # format = "%a %d %b  %H:%M"   # one plain line instead
 //! ```
 
 use std::time::Duration;
@@ -22,14 +25,30 @@ use chrono::{Datelike, Local, NaiveDate, TimeZone};
 use rashell_widget::api::Calendar;
 use rashell_widget::prelude::*;
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone)]
+#[serde(default)]
 struct Params {
-    #[serde(default = "default_format")]
-    format: String,
+    /// One plain line, instead of the date and the time apart.
+    format: Option<String>,
+    date: String,
+    time: String,
 }
 
-fn default_format() -> String {
-    "%a %d %b  %H:%M".into()
+impl Default for Params {
+    fn default() -> Self {
+        Self { format: None, date: "%a %d %b".into(), time: "%H:%M".into() }
+    }
+}
+
+/// `now` in a strftime `format`; an invalid format makes chrono's Display
+/// fail instead of panicking.
+fn strftime(now: &chrono::DateTime<Local>, format: &str) -> String {
+    use std::fmt::Write;
+    let mut text = String::new();
+    if write!(text, "{}", now.format(format)).is_err() {
+        text = "invalid format".into();
+    }
+    text
 }
 
 /// Hit ids of the calendar.
@@ -38,8 +57,11 @@ const NEXT: u64 = 2;
 const TODAY: u64 = 3;
 
 struct Clock {
-    format: String,
+    params: Params,
+    /// The plain line (`format`), or the date and the time.
     now: String,
+    date: String,
+    time: String,
     /// The month the calendar shows.
     year: i32,
     month: u32,
@@ -47,15 +69,31 @@ struct Clock {
 
 impl Clock {
     fn tick(&mut self) -> Redraw {
-        use std::fmt::Write;
-        let mut now = String::new();
-        // an invalid format makes chrono's Display fail instead of panicking
-        if write!(now, "{}", Local::now().format(&self.format)).is_err() {
-            now = "invalid format".into();
-        }
-        let changed = now != self.now;
-        self.now = now;
+        let now = Local::now();
+        let shown = (
+            self.params.format.as_deref().map(|f| strftime(&now, f)).unwrap_or_default(),
+            strftime(&now, &self.params.date),
+            strftime(&now, &self.params.time),
+        );
+        let changed = shown != (self.now.clone(), self.date.clone(), self.time.clone());
+        (self.now, self.date, self.time) = shown;
         changed.into()
+    }
+
+    /// What the bar shows: the plain line, or the icon, the date and the
+    /// time in a pill of the accent color.
+    fn spans(&self, theme: &Theme) -> Vec<Span<'static>> {
+        if self.params.format.is_some() {
+            return vec![Span::styled(format!(" {} ", self.now), theme.text())];
+        }
+        let mut spans = vec![Span::styled(format!(" {} ", theme.icons().calendar), Style::new().fg(theme.accent))];
+        if !self.date.is_empty() {
+            spans.push(Span::styled(format!("{} ", self.date), Style::new().fg(theme.fg).add_modifier(Modifier::BOLD)));
+        }
+        if !self.time.is_empty() {
+            spans.push(Span::styled(format!(" {} ", self.time), Style::new().fg(theme.bg).bg(theme.accent).add_modifier(Modifier::BOLD)));
+        }
+        spans
     }
 
     fn today(&mut self) {
@@ -148,10 +186,10 @@ impl RashellWidget for Clock {
     type Message = ();
 
     fn new(ctx: &mut Ctx<Self>) -> Self {
-        let format = ctx.params::<Params>().map(|p| p.format).unwrap_or_else(|_| default_format());
+        let params = ctx.params().unwrap_or_default();
         ctx.every(Duration::from_secs(1));
         ctx.subscribe::<Calendar>();
-        let mut clock = Clock { format, now: String::new(), year: 0, month: 1 };
+        let mut clock = Clock { params, now: String::new(), date: String::new(), time: String::new(), year: 0, month: 1 };
         clock.today();
         clock.tick();
         clock
@@ -162,7 +200,7 @@ impl RashellWidget for Clock {
         match event {
             Event::Timer(_) => self.tick(),
             Event::Params => {
-                self.format = ctx.params::<Params>().map(|p| p.format).unwrap_or_else(|_| default_format());
+                self.params = ctx.params().unwrap_or_default();
                 self.tick();
                 Redraw::Yes
             }
@@ -201,11 +239,11 @@ impl RashellWidget for Clock {
         }
     }
 
-    fn size(&self, _ctx: &Ctx<Self>, surface: &SurfaceInfo) -> (u16, u16) {
+    fn size(&self, ctx: &Ctx<Self>, surface: &SurfaceInfo) -> (u16, u16) {
         if surface.is_popup() {
             return surface.max;
         }
-        surface.extent(&[Span::raw(format!(" {} ", self.now))])
+        surface.extent(&self.spans(ctx.theme()))
     }
 
     fn render(&mut self, ctx: &Ctx<Self>, surface: &SurfaceInfo, buf: &mut Buffer, ui: &mut Ui) {
@@ -213,8 +251,8 @@ impl RashellWidget for Clock {
             self.calendar(ctx, buf, ui);
             return;
         }
-        let span = ui.text(format!(" {} ", self.now));
-        ui.segment(buf, 0, 0, &[span], Some(0));
+        let spans = self.spans(ui.theme());
+        ui.segment(buf, 0, 0, &spans, Some(0));
     }
 }
 
@@ -238,6 +276,19 @@ mod tests {
         let mut h = Harness::<Clock>::new(r#"{"format":"[%Y]"}"#);
         let row = &text(&h.render_bar((40, 1)))[0];
         assert!(row.starts_with(" [20") && row.ends_with("] "), "{row:?}");
+    }
+
+    #[test]
+    fn date_and_time_in_a_pill() {
+        let mut h = Harness::<Clock>::new(r#"{"date":"[%Y]","time":"<%H>"}"#);
+        let bar = h.render_bar((40, 1));
+        let row = &text(&bar)[0];
+        assert!(row.contains("[20") && row.contains("] ") && row.ends_with("> "), "{row:?}");
+        // the time stands out: the accent behind it
+        let theme = Theme::default();
+        let x = row.chars().position(|c| c == '<').unwrap() as u16;
+        assert_eq!(bar[(x, 0)].bg, theme.accent);
+        Harness::<Clock>::new(r#"{"date":"","time":""}"#).assert_any_size();
     }
 
     #[test]

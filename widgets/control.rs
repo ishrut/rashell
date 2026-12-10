@@ -1,7 +1,7 @@
 #!/usr/bin/env -S rashell widget run
-//! The control center: quick settings, sliders and tabs for media, audio,
-//! the system, network, bluetooth, weather, calendar, notifications and
-//! power. Click the bar button (or `rashell popup control`) to open it, as
+//! The control center: quick settings, sliders and tabs for audio, a
+//! neofetch-style summary of the system, the theme (palette and dark or
+//! light), the wallpaper, network, bluetooth, weather and power. Click the bar button (or `rashell popup control`) to open it, as
 //! a popup or, with `sidebar`, a full-height side panel.
 //!
 //! In the panel: Tab / Shift+Tab or the number keys switch tabs, arrows and
@@ -20,7 +20,7 @@
 //! sidebar = ""            # "left" or "right": a side panel instead of a popup
 //! width = 62
 //! height = 30
-//! tabs = ["home", "media", "audio", "system", "network", "bluetooth", "weather", "calendar", "notifications", "power"]
+//! tabs = ["home", "audio", "fetch", "theme", "wallpaper", "network", "bluetooth", "weather", "power"]
 //! city = ""              # weather: empty for the shell's `[location]`
 //! latitude = 0.0
 //! longitude = 0.0
@@ -29,16 +29,15 @@
 //! hotspot_password = ""   # 8 characters or more to offer the hotspot
 //! ```
 
-use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
-use chrono::{Datelike, Local, NaiveDate, NaiveDateTime};
+use chrono::{Local, NaiveDate, NaiveDateTime};
 use rashell_widget::api::audio::{Audio, AudioAction, Direction, Target};
 use rashell_widget::api::bluetooth::{Bluetooth, BluetoothAction};
 use rashell_widget::api::media::{Control as MediaControl, Media, MediaAction};
 use rashell_widget::api::network::{Enterprise, HotspotConfig, Network, NetworkAction};
 use rashell_widget::api::notifications::{NotificationAction, Notifications};
-use rashell_widget::api::{Brightness, BrightnessAction, BluetoothScan, Calendar, NetworkScan, Power, PowerAction, Session, Shell, ShellAction};
+use rashell_widget::api::{Brightness, BrightnessAction, BluetoothScan, Calendar, Compositor, NetworkScan, Outputs, Power, PowerAction, Session, Shell, ShellAction, ThemeChoice};
 use rashell_widget::prelude::*;
 use rashell_widget::ui::ellipsize;
 use rashell_widget::weather::{Location, Report, describe};
@@ -79,31 +78,29 @@ impl Default for Params {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Tab {
     Home,
-    Media,
     Audio,
-    System,
+    Fetch,
+    Theme,
+    Wallpaper,
     Network,
     Bluetooth,
     Weather,
-    Calendar,
-    Notifications,
     Power,
 }
 
-const TABS: [Tab; 10] = [Tab::Home, Tab::Media, Tab::Audio, Tab::System, Tab::Network, Tab::Bluetooth, Tab::Weather, Tab::Calendar, Tab::Notifications, Tab::Power];
+const TABS: [Tab; 9] = [Tab::Home, Tab::Audio, Tab::Fetch, Tab::Theme, Tab::Wallpaper, Tab::Network, Tab::Bluetooth, Tab::Weather, Tab::Power];
 
 impl Tab {
     fn name(self) -> &'static str {
         match self {
             Tab::Home => "home",
-            Tab::Media => "media",
             Tab::Audio => "audio",
-            Tab::System => "system",
+            Tab::Fetch => "fetch",
+            Tab::Theme => "theme",
+            Tab::Wallpaper => "wallpaper",
             Tab::Network => "network",
             Tab::Bluetooth => "bluetooth",
             Tab::Weather => "weather",
-            Tab::Calendar => "calendar",
-            Tab::Notifications => "notifications",
             Tab::Power => "power",
         }
     }
@@ -112,14 +109,13 @@ impl Tab {
         let i = theme.icons();
         match self {
             Tab::Home => i.home,
-            Tab::Media => i.music,
             Tab::Audio => i.volume,
-            Tab::System => i.chart,
+            Tab::Fetch => i.cpu,
+            Tab::Theme => i.picker,
+            Tab::Wallpaper => i.screen,
             Tab::Network => i.wifi,
             Tab::Bluetooth => i.bluetooth,
             Tab::Weather => i.sun,
-            Tab::Calendar => i.calendar,
-            Tab::Notifications => i.bell,
             Tab::Power => i.power,
         }
     }
@@ -140,14 +136,18 @@ const BT: u64 = 10;
 const BT_PAIR: u64 = 11;
 const BT_TRUST: u64 = 12;
 const BT_FORGET: u64 = 13;
-const NOTE: u64 = 14;
-const NOTE_DISMISS: u64 = 15;
-const NOTE_CLEAR: u64 = 16;
-const DND_FOR: u64 = 17;
 const PROFILE: u64 = 18;
 const SESSION: u64 = 19;
-const CAL: u64 = 20;
 const MUTE: u64 = 21;
+const THEME_MODE: u64 = 22;
+const PALETTE: u64 = 23;
+const THEME_RESET: u64 = 24;
+const WALLPAPER: u64 = 25;
+/// Previous, next, the picker.
+const WALLPAPER_NAV: u64 = 26;
+
+/// The modes the theme tab offers.
+const MODES: [&str; 3] = ["dark", "light", "auto"];
 
 fn id(kind: u64, index: usize) -> u64 {
     kind << 32 | index as u64
@@ -193,85 +193,102 @@ struct CalEvent {
     summary: String,
 }
 
-fn days_in_month(year: i32, month: u32) -> u32 {
-    let (ny, nm) = if month == 12 { (year + 1, 1) } else { (year, month + 1) };
-    NaiveDate::from_ymd_opt(ny, nm, 1).and_then(|d| d.pred_opt()).map(|d| d.day()).unwrap_or(30)
-}
+// ---- fetch ----
 
-// ---- system stats ----
-
+/// What the fetch tab shows, neofetch style: read once when the tab
+/// opens, the changing values on each tick.
 #[derive(Default)]
-struct System {
-    cpu: VecDeque<f32>,
-    mem: VecDeque<f32>,
-    last_cpu: Option<(u64, u64)>,
-    mem_used: (u64, u64),
-    load: String,
-    uptime: u64,
+struct Fetch {
+    /// `ID` of `/etc/os-release`, for the logo.
+    os_id: String,
+    os: String,
+    host: String,
     kernel: String,
-    disk: Option<(u64, u64)>,
-    sampled: Option<Instant>,
+    shell: String,
+    cpu: String,
+    gpu: String,
+    /// Seconds.
+    uptime: u64,
+    /// Used and total bytes.
+    memory: (u64, u64),
+    swap: (u64, u64),
+    read: bool,
 }
 
-const HISTORY: usize = 120;
+/// A `KEY=value` of `/etc/os-release`, unquoted.
+fn os_release(text: &str, key: &str) -> Option<String> {
+    let line = text.lines().find(|l| l.split_once('=').is_some_and(|(k, _)| k == key))?;
+    Some(line.split_once('=')?.1.trim_matches('"').to_string())
+}
 
-impl System {
+fn read_file(path: &str) -> String {
+    std::fs::read_to_string(path).map(|s| s.trim().to_string()).unwrap_or_default()
+}
+
+impl Fetch {
     fn sample(&mut self) {
-        let read = |p: &str| std::fs::read_to_string(p).unwrap_or_default();
-        if let Some(line) = read("/proc/stat").lines().next() {
-            let v: Vec<u64> = line.split_whitespace().skip(1).filter_map(|n| n.parse().ok()).collect();
-            let (idle, total) = (v.get(3).copied().unwrap_or(0) + v.get(4).copied().unwrap_or(0), v.iter().sum::<u64>());
-            if let Some((last_idle, last_total)) = self.last_cpu {
-                let (di, dt) = (idle.saturating_sub(last_idle), total.saturating_sub(last_total));
-                if dt > 0 {
-                    push(&mut self.cpu, 1.0 - di as f32 / dt as f32);
-                }
-            }
-            self.last_cpu = Some((idle, total));
+        if !self.read {
+            self.read = true;
+            let release = read_file("/etc/os-release");
+            self.os_id = os_release(&release, "ID").unwrap_or_default();
+            let name = os_release(&release, "PRETTY_NAME").or_else(|| os_release(&release, "NAME")).unwrap_or_else(|| "Linux".into());
+            self.os = format!("{name} {}", std::env::consts::ARCH);
+            // a laptop's model, or a desktop's motherboard
+            let product = read_file("/sys/devices/virtual/dmi/id/product_name");
+            let board = read_file("/sys/devices/virtual/dmi/id/board_name");
+            let vendor = read_file("/sys/devices/virtual/dmi/id/board_vendor");
+            let filler = |s: &str| s.is_empty() || s.to_lowercase().contains("to be filled") || s.to_lowercase().contains("default string");
+            self.host = if filler(&product) { format!("{vendor} {board}").trim().to_string() } else { product };
+            self.kernel = format!("Linux {}", read_file("/proc/sys/kernel/osrelease"));
+            self.shell = std::env::var("SHELL").ok().and_then(|s| s.rsplit('/').next().map(String::from)).unwrap_or_default();
+            let cpuinfo = read_file("/proc/cpuinfo");
+            let model = cpuinfo.lines().find(|l| l.starts_with("model name")).and_then(|l| l.split_once(':')).map(|(_, m)| m.trim().to_string()).unwrap_or_default();
+            let threads = cpuinfo.lines().filter(|l| l.starts_with("processor")).count();
+            let mhz: f64 = read_file("/sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq").parse::<f64>().unwrap_or(0.0) / 1000.0;
+            // an APU names its graphics after `w/`
+            let (cpu, integrated) = match model.split_once(" w/ ") {
+                Some((cpu, gpu)) => (cpu.to_string(), Some(gpu.to_string())),
+                None => (model.clone(), None),
+            };
+            let clock = if mhz > 0.0 { format!(" @ {:.2} GHz", mhz / 1000.0) } else { String::new() };
+            self.cpu = format!("{cpu} ({threads}){clock}");
+            self.gpu = gpu_name(integrated);
         }
-        let meminfo = read("/proc/meminfo");
-        let field = |name: &str| meminfo.lines().find(|l| l.starts_with(name)).and_then(|l| l.split_whitespace().nth(1)?.parse::<u64>().ok()).unwrap_or(0);
-        let (total, available) = (field("MemTotal:"), field("MemAvailable:"));
-        self.mem_used = (total.saturating_sub(available), total);
-        if total > 0 {
-            push(&mut self.mem, self.mem_used.0 as f32 / total as f32);
-        }
-        self.load = read("/proc/loadavg").split_whitespace().take(3).collect::<Vec<_>>().join(" ");
-        self.uptime = read("/proc/uptime").split('.').next().and_then(|s| s.parse().ok()).unwrap_or(0);
-        if self.kernel.is_empty() {
-            self.kernel = read("/proc/sys/kernel/osrelease").trim().to_string();
-        }
-        // the disk changes slowly
-        if self.sampled.is_none_or(|t| t.elapsed() > Duration::from_secs(30)) {
-            self.sampled = Some(Instant::now());
-            self.disk = std::process::Command::new("df").args(["-Pk", "/"]).output().ok().and_then(|o| {
-                let text = String::from_utf8_lossy(&o.stdout).into_owned();
-                let line = text.lines().nth(1)?.to_string();
-                let v: Vec<u64> = line.split_whitespace().skip(1).take(2).filter_map(|n| n.parse().ok()).collect();
-                Some((*v.get(1)?, *v.first()?))
-            });
-        }
+        self.uptime = read_file("/proc/uptime").split('.').next().and_then(|s| s.parse().ok()).unwrap_or(0);
+        let meminfo = read_file("/proc/meminfo");
+        let field = |name: &str| meminfo.lines().find(|l| l.starts_with(name)).and_then(|l| l.split_whitespace().nth(1)?.parse::<u64>().ok()).unwrap_or(0) * 1024;
+        self.memory = (field("MemTotal:").saturating_sub(field("MemAvailable:")), field("MemTotal:"));
+        self.swap = (field("SwapTotal:").saturating_sub(field("SwapFree:")), field("SwapTotal:"));
     }
 }
 
-fn push(history: &mut VecDeque<f32>, value: f32) {
-    history.push_back(value.clamp(0.0, 1.0));
-    while history.len() > HISTORY {
-        history.pop_front();
+/// The graphics card: the name an APU gives, else its driver, with its
+/// video memory.
+fn gpu_name(integrated: Option<String>) -> String {
+    for card in 0..8 {
+        let dir = format!("/sys/class/drm/card{card}/device");
+        let Ok(driver) = std::fs::read_link(format!("{dir}/driver")) else { continue };
+        let driver = driver.file_name().map(|d| d.to_string_lossy().into_owned()).unwrap_or_default();
+        let vram = read_file(&format!("{dir}/mem_info_vram_total")).parse::<u64>().ok().filter(|v| *v > 0).map(|v| format!(", {}", bytes(v))).unwrap_or_default();
+        return match &integrated {
+            Some(name) => format!("{name} ({driver}{vram})"),
+            None => format!("{driver}{vram}"),
+        };
     }
+    integrated.unwrap_or_default()
 }
 
-/// A sparkline of the last `width` values.
-fn sparkline(values: &VecDeque<f32>, width: usize) -> String {
-    const BLOCKS: [char; 8] = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
-    let skip = values.len().saturating_sub(width);
-    let line: String = values.iter().skip(skip).map(|v| BLOCKS[((v * 7.0).round() as usize).min(7)]).collect();
-    format!("{}{line}", " ".repeat(width.saturating_sub(line.chars().count())))
+fn bytes(n: u64) -> String {
+    let gib = n as f64 / (1024.0 * 1024.0 * 1024.0);
+    if gib >= 1.0 { format!("{gib:.1}G") } else { format!("{:.0}M", n as f64 / (1024.0 * 1024.0)) }
 }
 
-fn kib(kib: u64) -> String {
-    let gib = kib as f64 / 1024.0 / 1024.0;
-    if gib >= 1.0 { format!("{gib:.1}G") } else { format!("{:.0}M", kib as f64 / 1024.0) }
+/// A distribution's logo: its lines and their two colors (neofetch's small
+/// logos). Tux for the others.
+fn logo(os_id: &str) -> (&'static [&'static str], bool) {
+    const NIXOS: [&str; 7] = ["  \\\\  \\\\ //", " ==\\\\__\\\\/ //", "   //   \\\\//", "==//     //==", " //\\\\___//", "// /\\\\  \\\\==", "  // \\\\  \\\\"];
+    const TUX: [&str; 7] = ["    ___", "   (.. |", "   (<> |", "  / __  \\", " ( /  \\ /|", "_/\\ __)/_)", "\\/-____\\/"];
+    if os_id == "nixos" { (&NIXOS, true) } else { (&TUX, false) }
 }
 
 fn duration(secs: u64) -> String {
@@ -306,9 +323,7 @@ struct ControlCenter {
     weather_at: Option<Instant>,
     /// Events of the `Calendar` topic, in local time.
     events: Vec<CalEvent>,
-    calendar_configured: bool,
-    month: (i32, u32),
-    system: System,
+    fetch: Fetch,
     prompt: Option<Prompt>,
     /// A session button waiting for a second click.
     armed: Option<usize>,
@@ -317,7 +332,8 @@ struct ControlCenter {
 
 impl ControlCenter {
     fn tabs(&self) -> Vec<Tab> {
-        let tabs: Vec<Tab> = self.params.tabs.iter().filter_map(|n| TABS.iter().copied().find(|t| t.name() == n)).collect();
+        // `system` is the fetch tab's old name
+        let tabs: Vec<Tab> = self.params.tabs.iter().filter_map(|n| TABS.iter().copied().find(|t| t.name() == n || (n == "system" && *t == Tab::Fetch))).collect();
         if tabs.is_empty() { vec![Tab::Home] } else { tabs }
     }
 
@@ -450,7 +466,6 @@ impl ControlCenter {
     /// The events of the `Calendar` topic, in local time.
     fn take_events(&mut self, ctx: &Ctx<Self>) {
         let Some(calendar) = ctx.state::<Calendar>() else { return };
-        self.calendar_configured = calendar.configured;
         self.events = calendar
             .events
             .iter()
@@ -469,8 +484,9 @@ impl ControlCenter {
         match self.current() {
             Tab::Network => ctx.state::<Network>().map_or(0, |n| n.access_points.len()),
             Tab::Bluetooth => ctx.state::<Bluetooth>().map_or(0, |b| b.devices.len()),
-            Tab::Notifications => ctx.state::<Notifications>().map_or(0, |n| n.history.len()),
             Tab::Audio => ctx.state::<Audio>().map_or(0, |a| a.sinks.len() + a.sources.len()),
+            Tab::Theme => ctx.state::<Shell>().map_or(0, |s| s.palettes.len()),
+            Tab::Wallpaper => ctx.state::<Shell>().map_or(0, |s| s.wallpapers.len()),
             _ => 0,
         }
     }
@@ -480,7 +496,8 @@ impl ControlCenter {
         let kind = match self.current() {
             Tab::Network => AP,
             Tab::Bluetooth => BT,
-            Tab::Notifications => NOTE,
+            Tab::Theme => PALETTE,
+            Tab::Wallpaper => WALLPAPER,
             Tab::Audio => {
                 let sinks = ctx.state::<Audio>().map_or(0, |a| a.sinks.len());
                 if self.selected < sinks { SINK } else { SOURCE }
@@ -562,17 +579,29 @@ impl ControlCenter {
                 };
                 ctx.act_or_log(action);
             }
-            NOTE | NOTE_DISMISS => {
-                let Some(note) = ctx.state::<Notifications>().and_then(|n| n.history.get(index)).cloned() else { return };
-                if kind == NOTE && button == Button::Left && note.actions.iter().any(|(k, _)| k == "default") {
-                    ctx.act_or_log(NotificationAction::Invoke(note.id, "default".into()));
-                } else {
-                    ctx.act_or_log(NotificationAction::Dismiss(note.id));
+            THEME_MODE => {
+                if let Some(mode) = MODES.get(index) {
+                    ctx.act_or_log(ShellAction::Theme(ThemeChoice::Mode(mode.to_string())));
                 }
             }
-            NOTE_CLEAR => ctx.act_or_log(NotificationAction::Clear),
-            DND_FOR if index == 0 => ctx.act_or_log(NotificationAction::DndFor(60)),
-            DND_FOR => ctx.act_or_log(NotificationAction::DndUntil { hour: 7, minute: 0 }),
+            PALETTE => {
+                self.selected = index;
+                if let Some(palette) = ctx.state::<Shell>().and_then(|s| s.palettes.get(index)).map(|p| p.name.clone()) {
+                    ctx.act_or_log(ShellAction::Theme(ThemeChoice::Palette(palette)));
+                }
+            }
+            THEME_RESET => ctx.act_or_log(ShellAction::Theme(ThemeChoice::Reset)),
+            WALLPAPER => {
+                self.selected = index;
+                if let Some(name) = ctx.state::<Shell>().and_then(|s| s.wallpapers.get(index)).cloned() {
+                    ctx.act_or_log(ShellAction::Wallpaper(format!("set {name}")));
+                }
+            }
+            WALLPAPER_NAV => match index {
+                0 => ctx.act_or_log(ShellAction::Wallpaper("prev".into())),
+                1 => ctx.act_or_log(ShellAction::Wallpaper("next".into())),
+                _ => ctx.act_or_log(ShellAction::WallpaperPicker),
+            },
             PROFILE => {
                 if let Some(profile) = ctx.state::<Power>().and_then(|p| p.profiles.get(index)).cloned() {
                     ctx.act_or_log(PowerAction::SetProfile(profile));
@@ -588,23 +617,8 @@ impl ControlCenter {
                 self.armed = None;
                 ctx.act_or_log(ShellAction::Session(session));
             }
-            CAL => match index {
-                0 => self.shift_month(-1),
-                1 => self.shift_month(1),
-                _ => self.month_today(),
-            },
             _ => {}
         }
-    }
-
-    fn shift_month(&mut self, months: i32) {
-        let index = self.month.0 * 12 + self.month.1 as i32 - 1 + months;
-        self.month = (index.div_euclid(12), index.rem_euclid(12) as u32 + 1);
-    }
-
-    fn month_today(&mut self) {
-        let today = Local::now().date_naive();
-        self.month = (today.year(), today.month());
     }
 
     /// Keys while the password prompt shows.
@@ -787,51 +801,6 @@ impl ControlCenter {
         }
     }
 
-    fn draw_media(&self, ctx: &Ctx<Self>, buf: &mut Buffer, ui: &mut Ui) {
-        let theme = *ui.theme();
-        let area = buf.area;
-        let Some(media) = ctx.state::<Media>() else { return };
-        let Some(player) = media.players.iter().find(|p| Some(&p.id) == media.current.as_ref()).or(media.players.first()) else {
-            heading(buf, 3, "nothing plays", &theme);
-            return;
-        };
-        let w = area.width as usize;
-        let mut y = 3;
-        for (text, style) in [
-            (player.title.clone(), theme.text().add_modifier(Modifier::BOLD)),
-            (player.artist.clone(), theme.text()),
-            (player.album.clone(), theme.dimmed()),
-            (format!("{} · {}", player.identity, player.status.to_lowercase()), theme.dimmed()),
-        ] {
-            if y < area.height {
-                buf.set_stringn(1, y, ellipsize(&text, w.saturating_sub(2)), w, style);
-            }
-            y += 1;
-        }
-        y += 1;
-        if let (Some(position), Some(length)) = (player.position, player.length.filter(|l| *l > 0))
-            && y < area.height
-        {
-            let bar_w = area.width.saturating_sub(16);
-            let filled = (position as f64 / length as f64 * f64::from(bar_w)).round() as u16;
-            let time = |us: u64| format!("{}:{:02}", us / 60_000_000, us / 1_000_000 % 60);
-            buf.set_stringn(1, y, time(position), 6, theme.dimmed());
-            for x in 0..bar_w {
-                buf.set_string(8 + x, y, if x < filled { "━" } else { "─" }, Style::new().fg(if x < filled { theme.accent } else { theme.border }));
-            }
-            buf.set_stringn(9 + bar_w, y, time(length), 6, theme.dimmed());
-            y += 2;
-        }
-        let icons = theme.icons();
-        let mut x = area.width.saturating_sub(15) / 2;
-        for (i, glyph) in [icons.prev, if player.status == "Playing" { icons.pause } else { icons.play }, icons.next].iter().enumerate() {
-            x += ui.button(buf, x, y, &format!(" {glyph} "), id(MEDIA, i), false);
-        }
-        if media.players.len() > 1 && y + 2 < area.height {
-            buf.set_stringn(1, y + 2, format!("{} players: the bar's player widget cycles them", media.players.len()), w, theme.dimmed());
-        }
-    }
-
     fn draw_audio(&self, ctx: &Ctx<Self>, buf: &mut Buffer, ui: &mut Ui) {
         let theme = *ui.theme();
         let area = buf.area;
@@ -872,38 +841,6 @@ impl ControlCenter {
         }
         if audio.streams.is_empty() && y < area.height {
             buf.set_stringn(1, y, "no application plays or records", area.width as usize, theme.dimmed());
-        }
-    }
-
-    fn draw_system(&self, buf: &mut Buffer, ui: &mut Ui) {
-        let theme = *ui.theme();
-        let area = buf.area;
-        let s = &self.system;
-        let graph_w = area.width.saturating_sub(14) as usize;
-        let mut y = 3;
-        let cpu = s.cpu.back().copied().unwrap_or(0.0);
-        let mem = s.mem.back().copied().unwrap_or(0.0);
-        for (label, value, history, color) in [("cpu", cpu, &s.cpu, theme.yellow), ("mem", mem, &s.mem, theme.blue)] {
-            if y + 1 >= area.height {
-                break;
-            }
-            buf.set_stringn(1, y, format!("{label} {:>4.0}%", value * 100.0), 10, theme.text());
-            buf.set_stringn(12, y, sparkline(history, graph_w), graph_w, Style::new().fg(color));
-            y += 2;
-        }
-        let rows = [
-            ("memory", format!("{} / {}", kib(s.mem_used.0), kib(s.mem_used.1))),
-            ("disk /", s.disk.map(|(u, t)| format!("{} / {} ({:.0}%)", kib(u), kib(t), u as f64 / t.max(1) as f64 * 100.0)).unwrap_or_else(|| "?".into())),
-            ("load", s.load.clone()),
-            ("uptime", duration(s.uptime)),
-            ("kernel", s.kernel.clone()),
-        ];
-        for (label, value) in rows {
-            if y >= area.height {
-                break;
-            }
-            buf.set_line(1, y, &Line::from(vec![ui.dim(format!("{label:<8}")), ui.text(value)]), area.width.saturating_sub(1));
-            y += 1;
         }
     }
 
@@ -1042,89 +979,159 @@ impl ControlCenter {
         }
     }
 
-    fn draw_calendar(&self, buf: &mut Buffer, ui: &mut Ui) {
+    /// neofetch: the distribution's logo beside `user@host` and the facts,
+    /// with the theme's colors below.
+    fn draw_fetch(&self, ctx: &Ctx<Self>, buf: &mut Buffer, ui: &mut Ui) {
         let theme = *ui.theme();
         let area = buf.area;
-        let Some(first) = NaiveDate::from_ymd_opt(self.month.0, self.month.1, 1) else { return };
-        let today = Local::now().date_naive();
-        let header = first.format("%B %Y").to_string();
-        if area.height > 2 {
-            ui.button(buf, 1, 2, "<", id(CAL, 0), false);
-            buf.set_stringn(5, 2, &header, area.width as usize, theme.text().add_modifier(Modifier::BOLD));
-            ui.button(buf, 6 + header.chars().count() as u16, 2, ">", id(CAL, 1), false);
-            ui.button(buf, 10 + header.chars().count() as u16, 2, "today", id(CAL, 2), false);
-        }
-        for (i, day) in ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"].iter().enumerate() {
-            if area.height > 4 {
-                buf.set_stringn(1 + i as u16 * 3, 4, day, area.width.saturating_sub(1 + i as u16 * 3) as usize, Style::new().fg(if i >= 5 { theme.dim } else { theme.accent }));
+        let f = &self.fetch;
+        let (lines, nixos) = logo(&f.os_id);
+        let logo_w = lines.iter().map(|l| l.chars().count()).max().unwrap_or(0) as u16;
+        // the logo beside the facts when both fit, else the facts alone
+        let beside = area.width >= logo_w + 34;
+        let top = 3;
+        if beside {
+            for (i, line) in lines.iter().enumerate() {
+                let y = top + i as u16;
+                if y >= area.height {
+                    break;
+                }
+                // neofetch draws NixOS in two blues, alternating lambdas
+                let spans: Vec<Span> = if nixos {
+                    line.chars().map(|c| Span::styled(c.to_string(), Style::new().fg(if c == '/' { theme.blue } else { theme.cyan }).add_modifier(Modifier::BOLD))).collect()
+                } else {
+                    vec![Span::styled(line.to_string(), Style::new().fg(theme.fg).add_modifier(Modifier::BOLD))]
+                };
+                buf.set_line(2, y, &Line::from(spans), area.width.saturating_sub(2));
             }
         }
-        let offset = first.weekday().num_days_from_monday();
-        let in_month: Vec<&CalEvent> = self.events.iter().filter(|e| e.start.year() == self.month.0 && e.start.month() == self.month.1).collect();
-        for day in 1..=days_in_month(self.month.0, self.month.1) {
-            let cell = offset + day - 1;
-            let (x, y) = (1 + (cell % 7) as u16 * 3, 5 + (cell / 7) as u16);
-            if y >= area.height || x + 2 > area.width {
-                continue;
-            }
-            let date = NaiveDate::from_ymd_opt(self.month.0, self.month.1, day);
-            let busy = in_month.iter().any(|e| Some(e.start.date()) == date);
-            let style = if date == Some(today) {
-                theme.highlight()
-            } else if busy {
-                Style::new().fg(theme.yellow).add_modifier(Modifier::BOLD)
-            } else if cell % 7 >= 5 {
-                theme.dimmed()
-            } else {
-                theme.text()
-            };
-            buf.set_stringn(x, y, format!("{day:>2}"), 2, style);
+        let x = if beside { logo_w + 5 } else { 1 };
+        let w = area.width.saturating_sub(x);
+        let shell = ctx.state::<Shell>();
+        let who = shell.map(|s| format!("{}@{}", s.user, s.host)).unwrap_or_default();
+        let wm = ctx.state::<Compositor>().map(|c| c.name.clone()).unwrap_or_default();
+        let resolution = ctx.state::<Outputs>().map(|o| o.0.iter().map(|o| format!("{}x{}", o.width, o.height)).collect::<Vec<_>>().join(", ")).unwrap_or_default();
+        let percent = |(used, total): (u64, u64)| (used * 100).checked_div(total).unwrap_or(0);
+        let rows: Vec<(&str, String)> = vec![
+            ("OS", f.os.clone()),
+            ("Host", f.host.clone()),
+            ("Kernel", f.kernel.clone()),
+            ("Uptime", duration(f.uptime)),
+            ("Shell", f.shell.clone()),
+            ("WM", wm),
+            ("Resolution", resolution),
+            ("CPU", f.cpu.clone()),
+            ("GPU", f.gpu.clone()),
+            ("Memory", format!("{} / {} ({}%)", bytes(f.memory.0), bytes(f.memory.1), percent(f.memory))),
+            ("Swap", if f.swap.1 > 0 { format!("{} / {} ({}%)", bytes(f.swap.0), bytes(f.swap.1), percent(f.swap)) } else { String::new() }),
+        ];
+        let mut y = top;
+        if y < area.height {
+            buf.set_stringn(x, y, &who, w as usize, Style::new().fg(theme.accent).add_modifier(Modifier::BOLD));
+            y += 1;
         }
-        // events of the month beside the grid, or below it when narrow
-        let (ex, mut ey) = if area.width >= 50 { (24u16, 4u16) } else { (1, 12) };
-        let list: Vec<&CalEvent> = if in_month.is_empty() { self.upcoming().take(10).collect() } else { in_month };
-        if list.is_empty() && ey < area.height {
-            let hint = if self.calendar_configured { "no events" } else { "no calendars: set `[calendar]`" };
-            buf.set_stringn(ex, ey, hint, area.width.saturating_sub(ex) as usize, theme.dimmed());
+        if y < area.height {
+            buf.set_stringn(x, y, "─".repeat(who.chars().count()), w as usize, Style::new().fg(theme.border));
+            y += 1;
         }
-        for event in list {
-            if ey >= area.height {
-                break;
+        for (label, value) in rows.into_iter().filter(|(_, v)| !v.is_empty()) {
+            if y >= area.height {
+                return;
             }
-            let when = if event.all_day { event.start.format("%a %d").to_string() } else { event.start.format("%a %d %H:%M").to_string() };
-            let past = event.start.date() < today;
-            let line = Line::from(vec![ui.dim(format!("{when}  ")), Span::styled(event.summary.clone(), if past { theme.dimmed() } else { theme.text() })]);
-            buf.set_line(ex, ey, &line, area.width.saturating_sub(ex));
-            ey += 1;
+            let line = Line::from(vec![Span::styled(format!("{label}: "), Style::new().fg(theme.accent).add_modifier(Modifier::BOLD)), ui.text(ellipsize(&value, (w as usize).saturating_sub(label.len() + 2)))]);
+            buf.set_line(x, y, &line, w);
+            y += 1;
+        }
+        // the palette, as neofetch ends
+        y += 1;
+        for (row, colors) in [[theme.bg, theme.red, theme.green, theme.yellow, theme.blue, theme.magenta, theme.cyan, theme.fg], [theme.surface, theme.accent, theme.border, theme.dim, theme.blue, theme.magenta, theme.cyan, theme.fg]].iter().enumerate() {
+            let y = y + row as u16;
+            if y >= area.height {
+                return;
+            }
+            for (i, color) in colors.iter().enumerate() {
+                let cx = x + i as u16 * 3;
+                if cx + 3 > area.width {
+                    break;
+                }
+                buf.set_string(cx, y, "   ", Style::new().bg(*color));
+            }
         }
     }
 
-    fn draw_notifications(&self, ctx: &Ctx<Self>, buf: &mut Buffer, ui: &mut Ui) {
+    /// Dark, light or by the schedule, and the palettes with their colors.
+    fn draw_theme(&self, ctx: &Ctx<Self>, buf: &mut Buffer, ui: &mut Ui) {
         let theme = *ui.theme();
         let area = buf.area;
-        let Some(notes) = ctx.state::<Notifications>() else { return };
-        let mut x = 1;
-        x += ui.button(buf, x, 2, if notes.dnd { "silent" } else { "not silent" }, id(TOGGLE, 2), notes.dnd) + 1;
-        x += ui.button(buf, x, 2, "1 hour", id(DND_FOR, 0), false) + 1;
-        x += ui.button(buf, x, 2, "until morning", id(DND_FOR, 1), false) + 1;
-        if !notes.history.is_empty() {
-            ui.button(buf, x.max(area.width.saturating_sub(12)), 2, "clear all", id(NOTE_CLEAR, 0), false);
-        }
-        let mut y = 4;
-        for (i, note) in notes.history.iter().enumerate() {
-            if y + 1 >= area.height {
-                break;
+        let Some(shell) = ctx.state::<Shell>() else { return };
+        let mut y = 2;
+        if y < area.height {
+            buf.set_stringn(1, y, "mode", 6, theme.dimmed());
+            let mut x = 7;
+            for (i, mode) in MODES.iter().enumerate() {
+                x += ui.button(buf, x, y, mode, id(THEME_MODE, i), shell.theme_mode == *mode) + 1;
             }
-            let color = if note.urgency >= 2 { theme.red } else { theme.accent };
-            let line = Line::from(vec![Span::styled(format!(" {}  ", note.app), Style::new().fg(color)), ui.text(ellipsize(&note.summary, (area.width as usize).saturating_sub(note.app.chars().count() + 8)))]);
-            ui.row(buf, Rect::new(0, y, area.width.saturating_sub(4), 1), line, id(NOTE, i), i == self.selected);
-            ui.button(buf, area.width.saturating_sub(3), y, "x", id(NOTE_DISMISS, i), false);
-            let body = note.body.split_whitespace().collect::<Vec<_>>().join(" ");
-            buf.set_stringn(3, y + 1, ellipsize(&body, area.width.saturating_sub(4) as usize), area.width as usize, theme.dimmed());
-            y += 2;
+            if shell.theme_chosen {
+                let label = "back to config";
+                ui.button(buf, area.width.saturating_sub(label.len() as u16 + 3), y, label, id(THEME_RESET, 0), false);
+            }
         }
-        if notes.history.is_empty() && y < area.height {
-            buf.set_stringn(1, y, "no notifications", area.width as usize, theme.dimmed());
+        y += 2;
+        heading(buf, y, "palettes", &theme);
+        y += 1;
+        let rows = area.height.saturating_sub(y) as usize;
+        let first = self.selected.saturating_sub(rows.saturating_sub(1)).min(shell.palettes.len().saturating_sub(rows));
+        let swatches = 9 * 2;
+        for (i, palette) in shell.palettes.iter().enumerate().skip(first).take(rows) {
+            let in_use = palette.name == shell.palette || palette.family == shell.palette;
+            let mark = if in_use { Span::styled(" ● ", Style::new().fg(theme.green)) } else { ui.dim(" ○ ") };
+            let kind = if palette.name == "wallpaper" { "from the wallpaper" } else if palette.dark { "" } else { "light" };
+            let name_w = (area.width as usize).saturating_sub(swatches + 6);
+            let line = Line::from(vec![mark, ui.text(format!("{:<w$}", ellipsize(&palette.name, name_w.saturating_sub(kind.len() + 1)), w = name_w.saturating_sub(kind.len()))), ui.dim(kind.to_string())]);
+            let rect = Rect::new(0, y, area.width, 1);
+            ui.row(buf, rect, line, id(PALETTE, i), i == self.selected);
+            // the colors, as blocks
+            let x0 = area.width.saturating_sub(swatches as u16 + 1);
+            for (k, color) in palette.colors.iter().enumerate() {
+                let x = x0 + k as u16 * 2;
+                if x + 2 <= area.width {
+                    let c = Color::Rgb((color >> 16) as u8, (color >> 8) as u8, *color as u8);
+                    buf.set_string(x, y, "██", Style::new().fg(c));
+                }
+            }
+            y += 1;
+        }
+    }
+
+    /// The wallpaper in use, previous and next, the picker, and every
+    /// wallpaper to choose from.
+    fn draw_wallpaper(&self, ctx: &Ctx<Self>, buf: &mut Buffer, ui: &mut Ui) {
+        let theme = *ui.theme();
+        let area = buf.area;
+        let Some(shell) = ctx.state::<Shell>() else { return };
+        let mut y = 2;
+        if y < area.height {
+            let buttons = ["◀ prev", "next ▶", "picker"];
+            let width: u16 = buttons.iter().map(|b| b.chars().count() as u16 + 3).sum();
+            buf.set_line(1, y, &Line::from(vec![ui.dim("now  "), Span::styled(shell.wallpaper.clone(), theme.text().add_modifier(Modifier::BOLD))]), area.width.saturating_sub(width + 2));
+            let mut x = area.width.saturating_sub(width);
+            for (i, label) in buttons.iter().enumerate() {
+                x += ui.button(buf, x, y, label, id(WALLPAPER_NAV, i), false) + 1;
+            }
+        }
+        y += 2;
+        heading(buf, y, "wallpapers", &theme);
+        y += 1;
+        let rows = area.height.saturating_sub(y) as usize;
+        let first = self.selected.saturating_sub(rows.saturating_sub(1)).min(shell.wallpapers.len().saturating_sub(rows));
+        for (i, name) in shell.wallpapers.iter().enumerate().skip(first).take(rows) {
+            let mark = if *name == shell.wallpaper { Span::styled(" ● ", Style::new().fg(theme.green)) } else { ui.dim(" ○ ") };
+            let line = Line::from(vec![mark, ui.text(ellipsize(name, (area.width as usize).saturating_sub(4)))]);
+            ui.row(buf, Rect::new(0, y, area.width, 1), line, id(WALLPAPER, i), i == self.selected);
+            y += 1;
+        }
+        if shell.wallpapers.is_empty() && y < area.height {
+            buf.set_stringn(1, y, "no wallpapers", area.width as usize, theme.dimmed());
         }
     }
 
@@ -1190,8 +1197,10 @@ impl RashellWidget for ControlCenter {
         ctx.subscribe::<Brightness>();
         ctx.subscribe::<Shell>();
         ctx.subscribe::<Calendar>();
+        ctx.subscribe::<Compositor>();
+        ctx.subscribe::<Outputs>();
         ctx.every(Duration::from_secs(1));
-        let mut widget = ControlCenter {
+        ControlCenter {
             params: ctx.params().unwrap_or_default(),
             tab: 0,
             selected: 0,
@@ -1199,15 +1208,11 @@ impl RashellWidget for ControlCenter {
             weather: None,
             weather_at: None,
             events: Vec::new(),
-            calendar_configured: false,
-            month: (2000, 1),
-            system: System::default(),
+            fetch: Fetch::default(),
             prompt: None,
             armed: None,
             scanning: (false, false),
-        };
-        widget.month_today();
-        widget
+        }
     }
 
     fn update(&mut self, ctx: &mut Ctx<Self>, event: Event<Message>) -> Redraw {
@@ -1218,10 +1223,10 @@ impl RashellWidget for ControlCenter {
                 Redraw::Yes
             }
             Event::Timer(_) => {
-                if !self.open(ctx) {
+                if !self.open(ctx) || self.current() != Tab::Fetch {
                     return Redraw::No;
                 }
-                self.system.sample();
+                self.fetch.sample();
                 Redraw::Yes
             }
             Event::State(_) => {
@@ -1236,7 +1241,7 @@ impl RashellWidget for ControlCenter {
             }
             Event::SurfaceOpened(s) if popup(ctx, s) => {
                 self.refresh(ctx);
-                self.system.sample();
+                self.fetch.sample();
                 self.follow_scans(ctx);
                 Redraw::Yes
             }
@@ -1274,8 +1279,6 @@ impl RashellWidget for ControlCenter {
                             ctx.act_or_log(AudioAction::ChangeVolume(Target::Node(device.id), -steps as f32 * 0.05));
                         }
                     }
-                    Some((CAL, _)) => self.shift_month(steps.signum()),
-                    _ if self.current() == Tab::Calendar => self.shift_month(steps.signum()),
                     _ => {
                         let len = self.list_len(ctx);
                         self.selected = (self.selected as i32 + steps).clamp(0, len.saturating_sub(1) as i32) as usize;
@@ -1305,16 +1308,11 @@ impl RashellWidget for ControlCenter {
                     }
                     KeyCode::Up | KeyCode::Char('k') => self.selected = self.selected.saturating_sub(1),
                     KeyCode::Down | KeyCode::Char('j') => self.selected = (self.selected + 1).min(len.saturating_sub(1)),
-                    KeyCode::Left | KeyCode::Char('h') if self.current() == Tab::Calendar => self.shift_month(-1),
-                    KeyCode::Right | KeyCode::Char('l') if self.current() == Tab::Calendar => self.shift_month(1),
                     KeyCode::Enter => self.choose(ctx),
                     KeyCode::Char('p') if self.current() == Tab::Bluetooth => self.click(ctx, id(BT_PAIR, self.selected), Button::Left, Position::default()),
                     KeyCode::Char('t') if self.current() == Tab::Bluetooth => self.click(ctx, id(BT_TRUST, self.selected), Button::Left, Position::default()),
                     KeyCode::Char('x') | KeyCode::Delete if self.current() == Tab::Bluetooth => {
                         self.click(ctx, id(BT_FORGET, self.selected), Button::Left, Position::default())
-                    }
-                    KeyCode::Char('x') | KeyCode::Delete if self.current() == Tab::Notifications => {
-                        self.click(ctx, id(NOTE_DISMISS, self.selected), Button::Left, Position::default())
                     }
                     _ => return Redraw::No,
                 }
@@ -1348,14 +1346,13 @@ impl RashellWidget for ControlCenter {
         self.draw_tabs(buf, ui);
         match self.current() {
             Tab::Home => self.draw_home(ctx, buf, ui),
-            Tab::Media => self.draw_media(ctx, buf, ui),
             Tab::Audio => self.draw_audio(ctx, buf, ui),
-            Tab::System => self.draw_system(buf, ui),
+            Tab::Fetch => self.draw_fetch(ctx, buf, ui),
+            Tab::Theme => self.draw_theme(ctx, buf, ui),
+            Tab::Wallpaper => self.draw_wallpaper(ctx, buf, ui),
             Tab::Network => self.draw_network(ctx, buf, ui),
             Tab::Bluetooth => self.draw_bluetooth(ctx, buf, ui),
             Tab::Weather => self.draw_weather(buf, ui),
-            Tab::Calendar => self.draw_calendar(buf, ui),
-            Tab::Notifications => self.draw_notifications(ctx, buf, ui),
             Tab::Power => self.draw_power(ctx, buf, ui),
         }
     }
@@ -1379,7 +1376,6 @@ mod tests {
     #[test]
     fn hit_ids_round_trip() {
         assert_eq!(split_id(id(BT_TRUST, 7)), (BT_TRUST, 7));
-        assert_eq!(sparkline(&VecDeque::from([0.0, 1.0]), 4), "  ▁█");
         assert_eq!(duration(3 * 3600 + 120), "3h 02m");
     }
 
@@ -1400,7 +1396,8 @@ mod tests {
         if std::env::var_os("SHOW").is_some() {
             println!("{}", rows.join("\n"));
         }
-        assert!(rows[0].contains("home") && rows[0].contains(theme_icons().music), "{}", rows[0]);
+        assert!(rows[0].contains("home") && rows[0].contains(theme_icons().volume), "{}", rows[0]);
+        assert!(!rows[0].contains("calendar") && !rows[0].contains("notifications"), "{}", rows[0]);
         assert!(rows.iter().any(|r| r.contains("Wi-Fi")) && rows.iter().any(|r| r.contains("Awake")));
         assert!(rows.iter().any(|r| r.contains("50%")) && rows.iter().any(|r| r.contains("100%")));
         // clicks on a bar map to values
@@ -1428,7 +1425,64 @@ mod tests {
             h.widget_mut().tab = tab;
             h.widget_mut().events = events();
             h.widget_mut().weather = Some(Err("offline".into()));
+            h.widget_mut().fetch.sample();
             h.assert_any_size().assert_popup_any_size();
         }
+    }
+
+    #[test]
+    fn fetch_tab_reads_the_system() {
+        let release = "NAME=NixOS\nID=nixos\nPRETTY_NAME=\"NixOS 26.05 (Yarara)\"\n";
+        assert_eq!(os_release(release, "ID").as_deref(), Some("nixos"));
+        assert_eq!(os_release(release, "PRETTY_NAME").as_deref(), Some("NixOS 26.05 (Yarara)"));
+        assert_eq!(os_release(release, "VERSION"), None);
+        assert!(logo("nixos").1 && !logo("arch").1);
+        assert_eq!(bytes(3 * 1024 * 1024 * 1024 / 2), "1.5G");
+        // the real system: something for each fact this machine has
+        let mut h = Harness::<ControlCenter>::new(r#"{"tabs":["system"]}"#);
+        h.state(StateUpdate::Shell(Shell { user: "me".into(), host: "box".into(), ..Default::default() }));
+        assert_eq!(h.widget().current(), Tab::Fetch, "`system` still names it");
+        h.widget_mut().fetch.sample();
+        let popup = h.open(SurfaceKind::Popup { parent: None, output: None }, (62, 30));
+        let shown = rashell_widget::testing::text(&h.render(popup)).join("\n");
+        if std::env::var_os("SHOW").is_some() {
+            println!("{shown}");
+        }
+        assert!(shown.contains("me@box") && shown.contains("Kernel: Linux") && shown.contains("Memory:"), "{shown}");
+    }
+
+    #[test]
+    fn theme_and_wallpaper_tabs() {
+        use rashell_widget::api::PaletteInfo;
+        use rashell_widget::testing::text;
+        let palette = |name: &str, dark| PaletteInfo { name: name.into(), family: name.into(), dark, colors: vec![0x112233; 9] };
+        let shell = Shell {
+            palettes: (0..30).map(|i| palette(&format!("palette-{i}"), i % 2 == 0)).collect(),
+            palette: "palette-3".into(),
+            theme_mode: "light".into(),
+            theme_chosen: true,
+            wallpaper: "fire".into(),
+            wallpapers: vec!["matrix".into(), "fire".into(), "Screenshot from 12-30.png".into()],
+            ..Default::default()
+        };
+        let mut h = Harness::<ControlCenter>::new(r#"{"tabs":["theme","wallpaper"]}"#);
+        h.state(StateUpdate::Shell(shell));
+        let popup = h.open(SurfaceKind::Popup { parent: None, output: None }, (62, 20));
+        let rows = text(&h.render(popup));
+        if std::env::var_os("SHOW").is_some() {
+            println!("{}", rows.join("\n"));
+        }
+        assert!(rows.iter().any(|r| r.contains("[light]") && r.contains("back to config")), "{rows:?}");
+        assert!(rows.iter().any(|r| r.contains("●") && r.contains("palette-3")));
+        // the selection scrolls the list
+        h.widget_mut().selected = 29;
+        let rows = text(&h.render(popup));
+        assert!(rows.iter().any(|r| r.contains("palette-29")) && !rows.iter().any(|r| r.contains("palette-0 ")));
+        h.assert_popup_any_size();
+        h.widget_mut().tab = 1;
+        h.widget_mut().selected = 0;
+        let rows = text(&h.render(popup));
+        assert!(rows.iter().any(|r| r.contains("now  fire")) && rows.iter().any(|r| r.contains("Screenshot from 12-30.png")), "{rows:?}");
+        h.assert_popup_any_size();
     }
 }

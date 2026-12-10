@@ -139,7 +139,7 @@ pub fn show(handle: &SurfaceHandle, spec: &PopupSpec, place: Option<Place>, conf
                 for y in 0..frame.area.height.min(inner.height) {
                     for x in 0..frame.area.width.min(inner.width) {
                         if let (Some(src), Some(dst)) = (frame.cell((x, y)), buf.cell_mut((inner.x + x, inner.y + y))) {
-                            *dst = src.clone();
+                            crate::widgets::blit(dst, src);
                         }
                     }
                 }

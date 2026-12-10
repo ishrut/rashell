@@ -136,6 +136,9 @@ rashell msg notifications dnd until 07:00      (or: dnd for 30)
 rashell msg notifications invoke-last          run the latest one's default action
 rashell msg notifications dismiss-last
 rashell msg toast "build finished"             an on-screen message (`volume 40%` shows "volume" and a level)
+rashell msg theme palette nord | mode auto | reset   a theme chosen in the shell, over `[theme]` until reset
+rashell msg volume up|down [5%] | set 40% | mute   the default output, for media keys (`mic` for the input)
+rashell msg brightness up|down [5%] | set 40%      every display: backlight or DDC/CI
 rashell msg dim 30%                            dim below the lowest brightness (0 to undo)
 rashell msg display apply docked               an output profile, kept only if confirmed
 rashell msg widget list|restart|log <name>
@@ -207,7 +210,7 @@ The names in `left`, `center` and `right` are widgets (see
 | recorder | | | |
 | visualizer | spectrum popup | | |
 | window | | | |
-| sysmon | graphs | | |
+| sysmon | a dashboard like `bottom`: CPU and cores, memory, GPU, temperatures, network, disks, processes | | |
 | text, spacer | `on_click` | | |
 
 Bars can sit on any edge (`position = "left"` makes a vertical bar), and
@@ -359,11 +362,13 @@ they were made, media keys included. Scripts show their own with
 
 The `control` widget is a button that opens the control center: quick
 toggles (wifi, bluetooth, silence, night light, keep awake, dark mode,
-power profile), volume, microphone and brightness sliders, and tabs for
-media, audio devices and per-app streams, system graphs, networks (with
-802.1X passwords, VPNs and a hotspot), bluetooth pairing, the weather
-forecast, a calendar with events from `.ics` files or khal,
-notifications, and batteries with their health. `sidebar = "right"`
+power profile), volume, microphone and brightness sliders, what plays and
+the next events, and tabs for audio devices and per-app streams, a
+neofetch-style summary of the system (`fetch`), the theme (dark, light
+or by the schedule, and every palette with its colors), the wallpaper
+(previous, next, the picker, every wallpaper), networks (with 802.1X
+passwords, VPNs and a hotspot), bluetooth pairing, the weather forecast,
+and batteries with their health. `tabs` picks and orders them. `sidebar = "right"`
 makes it a full-height side panel; `rashell popup control` opens it
 from a key binding.
 
@@ -419,7 +424,7 @@ Any widget can also sit on the desktop, below the windows:
 
 ```toml
 [[desktop]]
-widget = "sysmon"          # CPU, memory, temperature, GPU and network graphs
+widget = "sysmon"          # the same dashboard: CPU, memory, GPU, temperatures, network, disks, processes
 anchor = "bottom-right"
 size = [44, 12]            # cells
 ```
@@ -481,7 +486,8 @@ what vdirsyncer keeps in sync with Nextcloud, Fastmail or Google, and
 `khal = true` adds khal's events. Repeating events (`BYDAY` rules like
 "the second Tuesday", minus cancelled occurrences) are expanded. The
 clock's calendar marks days with events and lists the next ones; the
-control center has a calendar tab; widgets read the `Calendar` topic.
+control center's home tab shows the next three; widgets read the
+`Calendar` topic.
 rashell only reads calendars; sync and editing stay with vdirsyncer and
 khal.
 

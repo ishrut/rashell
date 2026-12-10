@@ -34,7 +34,7 @@ pub use media::{Media, MediaAction};
 pub use network::{Network, NetworkAction};
 pub use notifications::{NotificationAction, Notifications};
 pub use outputs::{Output, Outputs};
-pub use shell::{Session, Shell, ShellAction};
+pub use shell::{PaletteInfo, Session, Shell, ShellAction, ThemeChoice};
 pub use tray::{Tray, TrayAction};
 
 /// Major version of the API. The shell refuses widgets built for another one.

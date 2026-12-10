@@ -113,7 +113,7 @@ pub fn run(arg: &str) -> Result<(), String> {
                 handle.frame(|frame| {
                     for x in 0..frame.area.width.min(slot.width) {
                         if let (Some(src), Some(dst)) = (frame.cell((x, 0)), buf.cell_mut((slot.x + x, slot.y))) {
-                            *dst = src.clone();
+                            crate::widgets::blit(dst, src);
                         }
                     }
                 });

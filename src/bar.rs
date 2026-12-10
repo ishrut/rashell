@@ -363,7 +363,7 @@ impl Bar<'_> {
                             for dy in 0..frame.area.height.min(rect.height) {
                                 for dx in 0..frame.area.width.min(rect.width) {
                                     if let (Some(src), Some(dst)) = (frame.cell((dx, dy)), buf.cell_mut((rect.x + dx, rect.y + dy))) {
-                                        *dst = src.clone();
+                                        crate::widgets::blit(dst, src);
                                     }
                                 }
                             }

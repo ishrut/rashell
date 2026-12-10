@@ -72,7 +72,9 @@ popup_autoclose_ms = 1500          # 0 keeps popups open until Esc
 # `on_scroll_down` replace the widget's own handling: "popup",
 # "popup:<widget>", "launcher", "default" or a shell command.
 [widgets.clock]
-format = "%a %d %b  %H:%M"         # strftime
+date = "%a %d %b"                  # strftime
+time = "%H:%M"                     # shown in a pill of the accent color
+# format = "%a %d %b  %H:%M"       # one plain line instead
 
 [widgets.windows]
 title_width = 40                   # cells of the focused window's title

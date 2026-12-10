@@ -17,6 +17,8 @@ use crate::widget::RashellWidget;
 const ACTION_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// What the widget's loop receives.
+// messages wait in a channel one at a time: their size doesn't matter
+#[allow(clippy::large_enum_variant)]
 pub(crate) enum Incoming<M> {
     Host(HostMsg),
     Message(M),

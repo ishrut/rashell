@@ -34,6 +34,8 @@ const DISMISS: u64 = 1 << 40;
 const GROUP: u64 = 1 << 41;
 /// Rows of a notification: summary, body, spacing.
 const NOTE_ROWS: u16 = 3;
+/// Rows of the preview of a notification's picture file (a screenshot).
+const PREVIEW_ROWS: u16 = 8;
 
 #[derive(Deserialize)]
 #[serde(default)]
@@ -56,12 +58,26 @@ enum Row {
 }
 
 impl Row {
-    fn height(&self) -> u16 {
+    /// Rows it takes: a notification with a loaded preview takes more.
+    fn height(&self, ctx: &Ctx<Center>) -> u16 {
         match self {
             Row::Group { .. } => 1,
-            Row::Note(_) => NOTE_ROWS,
+            Row::Note(n) => NOTE_ROWS + if preview(ctx, n).is_some() { PREVIEW_ROWS } else { 0 },
         }
     }
+}
+
+/// Whether a notification's picture is an image file, like a screenshot,
+/// rather than an application icon.
+fn is_picture_file(icon: &str) -> bool {
+    let lower = icon.to_ascii_lowercase();
+    icon.starts_with('/') && [".png", ".jpg", ".jpeg"].iter().any(|e| lower.ends_with(e))
+}
+
+/// The loaded picture file of a notification, shown as a preview.
+fn preview(ctx: &Ctx<Center>, n: &Notification) -> Option<ImageId> {
+    let icon = n.icon.as_deref().filter(|i| is_picture_file(i))?;
+    ctx.images_for_source(&source(icon)).filter(|id| ctx.image_ready(*id) == Some(true))
 }
 
 /// The rows: applications in the order of their latest notification.
@@ -204,7 +220,7 @@ impl Center {
         if self.selected < self.offset {
             self.offset = self.selected;
         }
-        while self.offset < self.selected && rows[self.offset..=self.selected].iter().map(Row::height).sum::<u16>() > room {
+        while self.offset < self.selected && rows[self.offset..=self.selected].iter().map(|r| r.height(ctx)).sum::<u16>() > room {
             self.offset += 1;
         }
         let w = area.width as usize;
@@ -226,8 +242,15 @@ impl Center {
                     if selected {
                         buf.set_style(rect, theme.hover());
                     }
-                    // the picture, when there is one
-                    let picture = n.icon.as_ref().and_then(|i| ctx.images_for_source(&source(i))).filter(|id| ctx.image_ready(*id) == Some(true));
+                    // the picture, when there is one: a preview below for
+                    // picture files, an icon beside the text otherwise
+                    let preview = preview(ctx, n);
+                    let picture = n
+                        .icon
+                        .as_ref()
+                        .filter(|_| preview.is_none())
+                        .and_then(|i| ctx.images_for_source(&source(i)))
+                        .filter(|id| ctx.image_ready(*id) == Some(true));
                     let text_x = match picture {
                         Some(id) => {
                             ui.image(buf, Rect::new(2, y, 4, 2).intersection(area), id);
@@ -245,10 +268,16 @@ impl Center {
                         let body = n.body.split_whitespace().collect::<Vec<_>>().join(" ");
                         buf.set_stringn(text_x, y + 1, ellipsize(&body, text_w), text_w, theme.dimmed());
                     }
+                    if let Some(id) = preview {
+                        let shown = Rect::new(2, y + 2, area.width.saturating_sub(5), PREVIEW_ROWS).intersection(area);
+                        if !shown.is_empty() {
+                            ui.image(buf, shown, id);
+                        }
+                    }
                     ui.hit(rect, u64::from(n.id));
                 }
             }
-            y += row.height();
+            y += row.height(ctx);
         }
         if center.history.is_empty() && area.height > 2 {
             buf.set_stringn(0, 2, "no notifications", w, theme.dimmed());
@@ -385,6 +414,19 @@ mod tests {
     fn draws_at_any_size() {
         Harness::<Center>::new("{}").assert_any_size().assert_popup_any_size();
         Harness::<Center>::new("{}").state(state()).assert_any_size().assert_popup_any_size();
+    }
+
+    #[test]
+    fn picture_files_get_a_preview() {
+        assert!(is_picture_file("/home/a/Screenshot from 12-30.png"));
+        assert!(is_picture_file("/tmp/x.JPG"));
+        assert!(!is_picture_file("firefox"));
+        assert!(!is_picture_file("/usr/share/icons/x.svg"));
+        // a preview that isn't loaded takes no room, and drawing works at any size
+        let shot = Notification { icon: Some("/nonexistent/shot.png".into()), ..note(9, "niri") };
+        let mut h = Harness::<Center>::new("{}");
+        h.state(StateUpdate::Notifications(Notifications { available: true, dnd: false, dnd_until: None, history: vec![shot] }));
+        h.assert_popup_any_size();
     }
 
     #[test]

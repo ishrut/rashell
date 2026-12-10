@@ -139,9 +139,34 @@ fn picture(app_icon: &str, hints: &HashMap<String, OwnedValue>) -> Option<(Image
     if name.is_empty() {
         return None;
     }
-    let name = name.strip_prefix("file://").unwrap_or(&name).to_string();
+    let name = match name.strip_prefix("file://") {
+        // a URI: maybe `localhost`, and escaped (`%20` for a space)
+        Some(rest) => percent_decode(rest.strip_prefix("localhost").unwrap_or(rest)),
+        None => name,
+    };
     let source = if name.starts_with('/') { ImageSource::File(name.clone()) } else { ImageSource::Icon(name.clone()) };
     Some((source, Some(name)))
+}
+
+/// Decodes `%XX` escapes, as in the path of a `file://` URI. Invalid
+/// escapes stay as they are.
+fn percent_decode(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let hex = |b: u8| (b as char).to_digit(16);
+        if bytes[i] == b'%'
+            && let (Some(h), Some(l)) = (bytes.get(i + 1).and_then(|b| hex(*b)), bytes.get(i + 2).and_then(|b| hex(*b)))
+        {
+            out.push((h * 16 + l) as u8);
+            i += 3;
+            continue;
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 /// `image-data`: `(width, height, rowstride, has_alpha, bits, channels, data)`.
@@ -881,6 +906,12 @@ mod tests {
         hints.insert("image-path".to_string(), OwnedValue::try_from(zbus::zvariant::Value::from("file:///tmp/x.png")).unwrap());
         assert_eq!(picture("firefox", &hints), Some((ImageSource::File("/tmp/x.png".into()), Some("/tmp/x.png".into()))));
         assert_eq!(picture("firefox", &HashMap::new()), Some((ImageSource::Icon("firefox".into()), Some("firefox".into()))));
+        // niri's screenshots: an escaped file URI
+        let mut shot = HashMap::new();
+        shot.insert("image-path".to_string(), OwnedValue::try_from(zbus::zvariant::Value::from("file:///home/a/Screenshot%20from%2012-30.png")).unwrap());
+        assert_eq!(picture("", &shot), Some((ImageSource::File("/home/a/Screenshot from 12-30.png".into()), Some("/home/a/Screenshot from 12-30.png".into()))));
+        assert_eq!(percent_decode("a%2"), "a%2");
+        assert_eq!(percent_decode("%C3%A9t%C3%A9"), "été");
         assert_eq!(picture("", &HashMap::new()), None);
     }
 

@@ -266,16 +266,12 @@ and `docs/decisions/0001`–`0003`.
 - [x] Clipboard history (in memory).
 - [ ] Persistent clipboard history, image previews, search, pinning (D M).
 - [~] Screenshots: region, window, or output, with annotation (N D M). The `screenshot` widget takes all three through the compositor; no annotation yet.
-- [ ] Screen recording (M).
-- [ ] OCR on a capture (M).
 - [x] Color picker / eyedropper (N D): the `color-picker` widget.
 - [x] Polkit authentication agent (M): see section 17.
-- [ ] Process list / system monitor popup with kill (D).
-- [ ] Window switcher (alt-tab) (N).
+- [~] Process list / system monitor popup with kill (D). The `sysmon` dashboard lists the busiest processes; no kill yet.
 - [ ] Hot corners (N).
 - [ ] Keybind cheatsheet popup, read from the niri config (D).
 - [x] Emoji picker (N D M): the launcher's `:` provider.
-- [ ] QR code generator (from wifi or text) (D).
 - [ ] Notes / scratchpad (D).
 - [ ] Browser picker for URLs (D).
 - [ ] Session switching (D).
