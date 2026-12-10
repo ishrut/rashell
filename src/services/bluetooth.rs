@@ -34,20 +34,31 @@ pub struct Device {
 pub fn run(shared: Shared, kick: Kick) {
     // discovery this service started, stopped when nobody scans anymore
     let mut discovering = false;
+    // one connection for the service's life: BlueZ stops a discovery when
+    // the connection that started it closes
+    let mut conn: Option<Connection> = None;
     loop {
-        let bluetooth = Connection::system().ok().and_then(|c| read(&c)).unwrap_or_default();
+        if conn.is_none() {
+            conn = Connection::system().ok();
+            discovering = false;
+        }
+        let read = conn.as_ref().and_then(read);
+        if read.is_none() {
+            // BlueZ restarted, or isn't there: connect again next time
+            conn = None;
+        }
+        let bluetooth = read.unwrap_or_default();
         let scan = {
             let scan = shared.wanted(super::Want::BluetoothScan);
             let mut status = shared.lock();
             status.bluetooth = bluetooth.clone();
             scan
         };
-        if let Some(adapter) = &bluetooth.adapter {
+        if let (Some(adapter), Some(conn)) = (&bluetooth.adapter, &conn) {
             if scan && bluetooth.powered && !bluetooth.discovering {
-                set_discovering(adapter, true);
-                discovering = true;
+                discovering = set_discovering(conn, adapter, true);
             } else if !scan && discovering {
-                set_discovering(adapter, false);
+                set_discovering(conn, adapter, false);
                 discovering = false;
             }
         }
@@ -80,6 +91,11 @@ fn read(conn: &Connection) -> Option<Bluetooth> {
     for (path, interfaces) in &objects {
         let Some(props) = interfaces.get("org.bluez.Device1") else { continue };
         let Some(name) = get_string(props, "Alias").or_else(|| get_string(props, "Name")) else { continue };
+        // nearby devices that never said their name (beacons, phones in
+        // passing) are only an address: not worth showing
+        if !get_bool(props, "Paired") && get_string(props, "Name").is_none() {
+            continue;
+        }
         let battery = interfaces
             .get("org.bluez.Battery1")
             .and_then(|b| b.get("Percentage"))
@@ -100,17 +116,6 @@ fn read(conn: &Connection) -> Option<Bluetooth> {
     Some(bluetooth)
 }
 
-fn call(path: &str, interface: &str, method: &str) {
-    let result = Connection::system().and_then(|conn| {
-        let proxy = Proxy::new(&conn, "org.bluez", path, interface)?;
-        proxy.call_method(method, &())?;
-        Ok(())
-    });
-    if let Err(e) = result {
-        crate::core::log::warn!("bluetooth {method} failed: {e}");
-    }
-}
-
 pub fn set_powered(adapter: &str, powered: bool) {
     let result = Connection::system().and_then(|conn| {
         let proxy = Proxy::new(&conn, "org.bluez", adapter, "org.freedesktop.DBus.Properties")?;
@@ -122,8 +127,15 @@ pub fn set_powered(adapter: &str, powered: bool) {
     }
 }
 
-pub fn set_discovering(adapter: &str, discovering: bool) {
-    call(adapter, "org.bluez.Adapter1", if discovering { "StartDiscovery" } else { "StopDiscovery" });
+/// Starts or stops looking for devices, on `conn`: the discovery lasts as
+/// long as that connection. Returns whether it worked.
+fn set_discovering(conn: &Connection, adapter: &str, discovering: bool) -> bool {
+    let method = if discovering { "StartDiscovery" } else { "StopDiscovery" };
+    let result = Proxy::new(conn, "org.bluez", adapter, "org.bluez.Adapter1").and_then(|proxy| proxy.call_method(method, &()).map(drop));
+    if let Err(e) = &result {
+        crate::core::log::warn!("bluetooth {method} failed: {e}");
+    }
+    result.is_ok()
 }
 
 /// Calls a method of a device, returning the error.
@@ -160,4 +172,24 @@ pub fn remove(adapter: &str, path: &str) -> Result<(), String> {
     let proxy = Proxy::new(&conn, "org.bluez", adapter, "org.bluez.Adapter1").map_err(|e| e.to_string())?;
     let device = zbus::zvariant::ObjectPath::try_from(path).map_err(|e| e.to_string())?;
     proxy.call_method("RemoveDevice", &(device,)).map(drop).map_err(|e| e.to_string())
+}
+
+/// Scans for 20 s with the running BlueZ and prints what it finds:
+/// `cargo test scans_for_nearby_devices -- --ignored --nocapture`.
+#[cfg(test)]
+#[test]
+#[ignore = "scans with the running BlueZ"]
+fn scans_for_nearby_devices() {
+    let shared = Shared::default();
+    let (service, kick) = (shared.clone(), Kick::default());
+    std::thread::spawn(move || run(service, kick));
+    let start = std::time::Instant::now();
+    while start.elapsed() < Duration::from_secs(20) {
+        shared.ask(super::Want::BluetoothScan);
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    let bt = shared.lock().bluetooth.clone();
+    let nearby: Vec<_> = bt.devices.iter().filter(|d| !d.paired).map(|d| d.name.clone()).collect();
+    println!("discovering {}, {} devices, nearby and unpaired: {nearby:?}", bt.discovering, bt.devices.len());
+    assert!(bt.discovering, "the adapter should be discovering");
 }
