@@ -56,6 +56,8 @@ logging: RASHELL_LOG=error|warn|info|debug
 ";
 
 fn main() {
+    // before any thread: lavapipe stays unloaded on machines with a GPU
+    raclettui::prefer_hardware_vulkan();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let command = args.first().map(String::as_str).unwrap_or("start");
     let result = match command {
