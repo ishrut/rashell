@@ -288,7 +288,7 @@ and `docs/decisions/0001`–`0003`.
   - [x] weather
   - [ ] media
   - [x] sysmon
-  - [ ] notes / todo
+  - [x] notes: the `notes` widget, edited in a popup, kept in a file
   - [ ] countdown
 - [ ] Shared with the lock screen (passive widgets only) (M).
 - [ ] Rendered as wallpaper layers, so they composite with scenes (R).

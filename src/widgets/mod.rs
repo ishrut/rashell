@@ -38,6 +38,7 @@ pub mod launcher;
 pub mod lyrics;
 pub mod network;
 pub mod night_light;
+pub mod notes;
 pub mod notifications;
 pub mod player;
 pub mod pomodoro;
@@ -116,6 +117,7 @@ pub const WIDGETS: &[Entry] = &[
     Entry { meta: lyrics::META, start: runtime::start::<lyrics::LyricsWidget> },
     Entry { meta: network::META, start: runtime::start::<network::NetworkWidget> },
     Entry { meta: night_light::META, start: runtime::start::<night_light::NightLight> },
+    Entry { meta: notes::META, start: runtime::start::<notes::Notes> },
     Entry { meta: notifications::META, start: runtime::start::<notifications::Center> },
     Entry { meta: player::META, start: runtime::start::<player::Player> },
     Entry { meta: pomodoro::META, start: runtime::start::<pomodoro::Pomodoro> },

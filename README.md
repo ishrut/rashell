@@ -205,6 +205,7 @@ The names in `left`, `center` and `right` are widgets (see
 | screenshot | an area | the screen | (middle) a window |
 | color-picker | pick and copy a color | forget it | |
 | taskbar | focus a window, start a pinned app | | |
+| notes | an editor for the notes it shows (desktop) | | |
 | pomodoro | start/pause | reset | minutes |
 | vpn | (status only: a closed padlock through a VPN, open otherwise) | | |
 | recorder | | | |
@@ -396,6 +397,12 @@ widget = "sysmon"          # the same dashboard: CPU, memory, GPU, temperatures,
 anchor = "bottom-right"
 size = [44, 12]            # cells
 ```
+
+`notes` shows notes you write: click the panel to open an editor (the
+desktop gets no keyboard, the editor does), Esc to close. They're saved
+as you type to `~/.local/state/rashell/widgets/notes/notes.txt` (or
+`file = "…"`), so they survive reboots, and edits made to that file
+elsewhere show up.
 
 See `config.example.toml` for every key. `rashell desktop` runs only the
 desktop widgets.
