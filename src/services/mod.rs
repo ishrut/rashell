@@ -27,16 +27,16 @@ use crate::compositor;
 #[derive(Default)]
 pub struct Status {
     pub compositor: compositor::State,
-    pub audio: rashell_widget::api::Audio,
+    pub audio: crate::widgets::sdk::api::Audio,
     pub network: network::Network,
     pub bluetooth: bluetooth::Bluetooth,
     pub player: mpris::Players,
     pub clipboard: Vec<String>,
     pub notifications: notifications::Center,
-    pub tray: rashell_widget::api::Tray,
-    pub power: rashell_widget::api::Power,
-    pub brightness: rashell_widget::api::Brightness,
-    pub calendar: rashell_widget::api::Calendar,
+    pub tray: crate::widgets::sdk::api::Tray,
+    pub power: crate::widgets::sdk::api::Power,
+    pub brightness: crate::widgets::sdk::api::Brightness,
+    pub calendar: crate::widgets::sdk::api::Calendar,
     /// Spectrum levels while a visualizer asks, see `spectrum_wanted`.
     pub spectrum: Vec<f32>,
     pub spectrum_asked: Option<Instant>,

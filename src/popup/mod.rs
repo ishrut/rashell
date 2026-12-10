@@ -12,8 +12,8 @@ use std::time::Duration;
 
 use raclettui::event::{KeyCode, KeyEvent, KeyModifiers};
 use raclettui::{Anchor, KeyboardInteractivity, Layer};
-use rashell_widget::proto::{Button, Input as WidgetInput, Key, KeyCode as WidgetKey};
-use rashell_widget::PopupSpec;
+use crate::widgets::sdk::messages::{Button, Input as WidgetInput, Key, KeyCode as WidgetKey};
+use crate::widgets::sdk::PopupSpec;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::Span;
@@ -90,7 +90,7 @@ pub fn show(handle: &SurfaceHandle, spec: &PopupSpec, place: Option<Place>, conf
     let builder = match spec.side {
         // a full-height panel at the side, the keyboard on demand
         Some(side) => {
-            let side = if side == rashell_widget::Side::Left { Anchor::Left } else { Anchor::Right };
+            let side = if side == crate::widgets::sdk::Side::Left { Anchor::Left } else { Anchor::Right };
             builder.set_anchor(Anchor::Top).set_anchor(Anchor::Bottom).set_anchor(side).set_margin(4, 4, 4, 4).set_keyboard_interactivity(KeyboardInteractivity::OnDemand)
         }
         None => builder.set_height(height).set_anchor(edge),

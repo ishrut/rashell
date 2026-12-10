@@ -7,7 +7,7 @@
 use std::sync::Mutex;
 use std::time::Duration;
 
-use rashell_widget::api::shell::Place;
+use crate::widgets::sdk::api::shell::Place;
 
 use crate::bus::Bus;
 use crate::config::LocationConfig;
@@ -44,7 +44,7 @@ pub fn run(bus: &Bus) {
             } else if let Some(place) = known(&config) {
                 Some(Some(place))
             } else {
-                match rashell_widget::weather::geocode(&config.city) {
+                match crate::widgets::sdk::weather::geocode(&config.city) {
                     Ok((latitude, longitude, name)) => {
                         let place = Place { name, latitude, longitude };
                         if let Ok(text) = serde_json::to_string(&(&config.city, &place)) {

@@ -8,8 +8,8 @@ use std::time::Duration;
 
 use raclettui::event::EventReader;
 use raclettui::{Anchor, KeyboardInteractivity, Layer};
-use rashell_widget::SurfaceKind;
-use rashell_widget::proto::Input as WidgetInput;
+use crate::widgets::sdk::SurfaceKind;
+use crate::widgets::sdk::messages::Input as WidgetInput;
 use ratatui::layout::Position;
 use ratatui::style::Style;
 

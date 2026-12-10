@@ -27,7 +27,7 @@ use image::DynamicImage;
 use raclettui::event::KeyCode;
 use raclettui::widgets::image::{FontSize, Image, Picker, Protocol, Resize};
 use raclettui::{Anchor, KeyboardInteractivity, Layer};
-use rashell_widget::image::ImageSource;
+use crate::widgets::sdk::image::ImageSource;
 use ratatui::layout::{Rect, Size};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};

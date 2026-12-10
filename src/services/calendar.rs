@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use chrono::{Datelike, Local, NaiveDate, NaiveDateTime, NaiveTime, TimeZone, Weekday};
-use rashell_widget::api::calendar::{Calendar, Event};
+use crate::widgets::sdk::api::calendar::{Calendar, Event};
 
 use super::Shared;
 use crate::bus::Bus;

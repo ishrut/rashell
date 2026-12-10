@@ -45,7 +45,7 @@ struct Snapshot {
 
 fn snapshot(shared: &Shared) -> Snapshot {
     let status = shared.lock();
-    let device = |d: Option<&rashell_widget::api::audio::Device>| d.map(|d| (d.id, d.volume, d.muted));
+    let device = |d: Option<&crate::widgets::sdk::api::audio::Device>| d.map(|d| (d.id, d.volume, d.muted));
     Snapshot {
         sink: device(status.audio.default_sink()),
         source: device(status.audio.default_source()),
@@ -60,7 +60,7 @@ fn snapshot(shared: &Shared) -> Snapshot {
 fn changes(old: &Snapshot, new: &Snapshot, config: &Config) -> Option<Show> {
     let wants = |name: &str| config.osd.show.iter().any(|s| s == name);
     let icons = config.icons;
-    let set = rashell_widget::icons::get(icons);
+    let set = crate::widgets::sdk::icons::get(icons);
     match (old.sink, new.sink) {
         // the same device louder, quieter or muted
         (Some((a, v0, m0)), Some((b, v1, m1))) if a == b && ((v0 - v1).abs() > 0.004 || m0 != m1) && wants("volume") => {
@@ -109,7 +109,7 @@ pub fn show(show: Show) -> bool {
 /// A toast from text: `text`, or a level when it ends in a percentage
 /// (`"volume 40%"`).
 pub fn toast(text: &str) -> Show {
-    let icon = rashell_widget::icons::get(crate::config::IconSet::Unicode).bell.to_string();
+    let icon = crate::widgets::sdk::icons::get(crate::config::IconSet::Unicode).bell.to_string();
     if let Some((label, last)) = text.trim().rsplit_once(' ')
         && let Some(Ok(percent)) = last.strip_suffix('%').map(str::parse::<f32>)
     {

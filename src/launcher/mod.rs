@@ -1,6 +1,6 @@
 //! The launcher: a search field over the results of launcher providers.
 //!
-//! Providers are widgets (see `rashell_widget::launcher`) listed in
+//! Providers are widgets (see `crate::widgets::sdk::launcher`) listed in
 //! `[launcher] providers`: `apps` for applications, `calc` for arithmetic,
 //! and so on. Every keystroke is a query. A query starting with a
 //! provider's prefix (`=` for calc) goes to that provider only, others go
@@ -28,8 +28,8 @@ use image::DynamicImage;
 use raclettui::event::KeyCode;
 use raclettui::widgets::image::{FontSize, Image, Picker, Protocol, Resize};
 use raclettui::{KeyboardInteractivity, Layer};
-use rashell_widget::image::ImageSource;
-use rashell_widget::launcher::{Item, fuzzy};
+use crate::widgets::sdk::image::ImageSource;
+use crate::widgets::sdk::launcher::{Item, fuzzy};
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Constraint, Layout, Rect, Size};
 use ratatui::style::{Modifier, Style};
@@ -803,7 +803,7 @@ mod tests {
         let theme = Theme::default();
         let mut item = Item::new("a", "Firefox Web Browser").subtitle("browse").icon("firefox");
         item.badge = Some("flatpak".into());
-        item.actions.push(rashell_widget::launcher::ItemAction { id: "new".into(), label: "New window".into() });
+        item.actions.push(crate::widgets::sdk::launcher::ItemAction { id: "new".into(), label: "New window".into() });
         let entries: Vec<Entry> = (0..30).map(|i| Entry { provider: "apps".into(), item: Item { id: i.to_string(), ..item.clone() } }).collect();
         let mut icons = Icons::new(String::new(), (8, 16), false);
         for (w, h) in [(0, 0), (1, 1), (3, 2), (20, 5), (80, 20)] {

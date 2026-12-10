@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
-use rashell_widget::api::hardware::{Battery, Power};
+use crate::widgets::sdk::api::hardware::{Battery, Power};
 use zbus::blocking::{Connection, Proxy};
 use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
 

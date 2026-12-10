@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use rashell_widget::api::hardware::{Brightness, Display};
+use crate::widgets::sdk::api::hardware::{Brightness, Display};
 use zbus::blocking::{Connection, Proxy};
 
 use super::{Kick, Shared};
@@ -32,7 +32,7 @@ mod ddc {
     use std::sync::Mutex;
     use std::time::{Duration, Instant};
 
-    use rashell_widget::api::hardware::Display;
+    use crate::widgets::sdk::api::hardware::Display;
     use zbus::blocking::{Connection, Proxy};
 
     use super::super::Kick;

@@ -13,8 +13,8 @@
 use std::time::{Duration, Instant};
 
 use raclettui::{Anchor, Layer};
-use rashell_widget::SurfaceKind;
-use rashell_widget::proto::Input as WidgetInput;
+use crate::widgets::sdk::SurfaceKind;
+use crate::widgets::sdk::messages::Input as WidgetInput;
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Position as Pos, Rect};
 use ratatui::style::{Color, Style};
@@ -247,7 +247,8 @@ impl Bar<'_> {
             Piece::Placeholder { slot, span: Span::styled(text, Style::new().fg(color)) }
         };
         match handle.status() {
-            widgets::Status::Running => {
+            // a widget not responding keeps its last frame
+            widgets::Status::Running | widgets::Status::NotResponding => {
                 let len = handle.frame(|f| {
                     if f.area.is_empty() {
                         0
@@ -268,7 +269,6 @@ impl Bar<'_> {
                 handle.set_max(self.room(handle.name(), along, across));
                 None
             }
-            widgets::Status::Building => Some(placeholder(format!(" ⟳ {} ", handle.name()), theme.dim)),
             widgets::Status::Failed(_) => Some(placeholder(format!(" ⚠ {} ", handle.name()), theme.red)),
         }
     }

@@ -1,19 +1,19 @@
-//! `rashell widget run <file|name>`: a window showing one widget, for
-//! writing widgets. The widget is rebuilt and restarted when its script is
-//! saved. Shell actions go to the running daemon if there is one.
+//! `rashell widget run <name>`: a window showing one widget, to work on it
+//! (its popup opens from a click, as on the bar). Shell actions go to the
+//! running daemon if there is one.
 
 use std::time::Duration;
 
 use raclettui::{KeyboardInteractivity, Layer};
 use raclettui::event::KeyCode;
-use rashell_widget::SurfaceKind;
-use rashell_widget::proto::{Button, Input as WidgetInput};
+use crate::widgets::sdk::SurfaceKind;
+use crate::widgets::sdk::messages::{Button, Input as WidgetInput};
 use ratatui::layout::{Position, Rect};
 use ratatui::style::Style;
 use ratatui::text::Line;
 use ratatui::widgets::{Paragraph, Widget};
 
-use super::{Host, Status, resolve_arg};
+use super::{Host, Status};
 use crate::bus::{Bus, Command};
 use crate::config::Config;
 use crate::services::Services;
@@ -69,12 +69,11 @@ pub fn popup(name: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Shows widget `arg` (a name or an instance) until Esc.
 pub fn run(arg: &str) -> Result<(), String> {
     let config = Config::load();
-    let source = resolve_arg(arg, &config)?;
-    let name = source.name.clone();
+    let name = super::resolve(arg, &config).ok_or_else(|| format!("no widget named `{arg}`, see `rashell widget list`"))?.name;
     let (bus, host) = standalone_host(&config);
-    host.add_source(source);
     let handle = host.open(&name, SurfaceKind::bar(None), (COLUMNS - 2, 1));
 
     let builder = ui::builder(&config, "rashell-widget-preview", config.bar.font_size.unwrap_or(config.font_size))
@@ -99,7 +98,7 @@ pub fn run(arg: &str) -> Result<(), String> {
             let state = match &status {
                 Status::Running => "running".to_string(),
                 Status::Starting => "starting".to_string(),
-                Status::Building => "building…".to_string(),
+                Status::NotResponding => "not responding".to_string(),
                 Status::Failed(e) => format!("failed: {}", e.lines().next().unwrap_or_default()),
             };
             theme
@@ -109,7 +108,7 @@ pub fn run(arg: &str) -> Result<(), String> {
                 .title_bottom(Line::from(" Esc to close ").right_aligned())
                 .render(area, buf);
             let slot = slot.intersection(area);
-            if status == Status::Running {
+            if matches!(status, Status::Running | Status::NotResponding) {
                 handle.frame(|frame| {
                     for x in 0..frame.area.width.min(slot.width) {
                         if let (Some(src), Some(dst)) = (frame.cell((x, 0)), buf.cell_mut((slot.x + x, slot.y))) {

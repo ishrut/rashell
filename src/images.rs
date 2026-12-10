@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use image::{DynamicImage, RgbaImage};
-use rashell_widget::image::ImageSource;
+use crate::widgets::sdk::image::ImageSource;
 
 use crate::config;
 

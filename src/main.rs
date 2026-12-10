@@ -56,10 +56,8 @@ commands:
   popup <widget>         toggle a widget's popup: clock, player, clipboard,
                          bluetooth, network, volume, notifications, power, …
   lock [--off]           lock the session (and turn the screens off)
-  widget list            the widgets: bundled, yours and configured ones
-  widget new <name>      start a widget in ~/.config/rashell/widgets/<name>.rs
-  widget build <w>       compile a widget (a name or a .rs file), showing errors
-  widget run <w>         show a widget in a window, rebuilt when it is saved
+  widget list            the widgets, and configured instances of them
+  widget run <name>      show a widget in a window, to work on it
   msg <command> [--json] send a command to the daemon, `rashell msg help`
   outputs                list the outputs (monitors)
   doctor                 check what rashell needs
@@ -167,26 +165,14 @@ fn widget_command(args: &[String]) -> Result<(), String> {
                 running.as_array().and_then(|list| list.iter().find(|w| w["name"] == name)).map(|w| w["status"].as_str().unwrap_or("").to_string())
             };
             for source in widgets::all(&config) {
-                let state = status(&source.name).unwrap_or_default();
-                println!("{:<16} {:<8} {:<9} {}", source.name, source.origin.name(), state, source.script.display());
+                let meta = &source.entry.meta;
+                let kind = if meta.surfaces.is_empty() { "launcher".to_string() } else { meta.surfaces.join(",") };
+                let instance = if source.name != meta.name { format!("instance of {}", meta.name) } else { String::new() };
+                println!("{:<16} {:<20} {:<9} {instance}", source.name, kind, status(&source.name).unwrap_or_default());
             }
             Ok(())
         }
-        Some("new") => {
-            let path = widgets::new_widget(arg(1, "new <name>")?)?;
-            println!("{}", path.display());
-            Ok(())
-        }
-        Some("build") => {
-            let config = Config::load();
-            let source = widgets::resolve_arg(arg(1, "build <name|file.rs>")?, &config)?;
-            let script = widgets::script::Script::load(&source.script)?;
-            let sdk = widgets::sdk_dir().ok_or("the widget SDK is not installed (set RASHELL_SDK)")?;
-            let binary = widgets::script::build(&script, &sdk, &widgets::script::cache_dir(), widgets::script::Output::Inherit)?;
-            println!("{}", binary.display());
-            Ok(())
-        }
-        Some("run") => widgets::preview::run(arg(1, "run <name|file.rs>")?),
+        Some("run") => widgets::preview::run(arg(1, "run <name>")?),
         Some(other) => Err(format!("unknown widget command `{other}`, see `rashell help`")),
     }
 }

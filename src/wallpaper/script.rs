@@ -6,8 +6,8 @@
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
-use rashell_widget::SurfaceKind;
-use rashell_widget::proto::{Button, Input};
+use crate::widgets::sdk::SurfaceKind;
+use crate::widgets::sdk::messages::{Button, Input};
 
 use super::{Ctx, Scene};
 use crate::widgets::{Host, SurfaceHandle};

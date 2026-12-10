@@ -1,64 +1,175 @@
-//! Widgets: Rust scripts drawing into the shell, each in its own process.
+//! Widgets: what the bar, popups, the desktop and the launcher show.
 //!
-//! See `docs/design/widgets.md`. This module finds widgets by name
-//! ([`resolve`]); [`script`] compiles them, [`host`] runs them and
-//! [`state`] serves them the shell's state and actions.
+//! Each widget is a module here, written with the toolkit in [`sdk`]: a type
+//! implementing [`sdk::RashellWidget`] and its [`Meta`] (name, surfaces,
+//! params defaults). [`WIDGETS`] lists them all. To add one, write the module,
+//! add it to the list, and give it a `draws_at_any_size` test with
+//! [`sdk::testing::Harness`].
 //!
-//! A name is looked up in order:
+//! The [`host`] runs every widget instance on its own thread: a widget that
+//! panics restarts, one that hangs keeps its last frame on the bar and is
+//! marked by a watchdog. [`state`] serves the widgets the shell's state and
+//! performs their actions.
 //!
-//! 1. `script = "<path>"` under `[widgets.<name>]` in the configuration;
-//! 2. `$XDG_CONFIG_HOME/rashell/widgets/<name>.rs` (user widgets, they
-//!    override bundled ones);
-//! 3. the bundled `widgets/<name>.rs`, with its prebuilt binary.
-//!
-//! `widget = "<other>"` under `[widgets.<name>]` makes `<name>` an instance
-//! of another widget (e.g. several `command` widgets with their own params).
+//! In the configuration, `[widgets.<name>]` sets a widget's params, and
+//! `widget = "<other>"` there makes `<name>` an instance of another widget
+//! (e.g. several `command` widgets with their own params).
 
 pub mod host;
 pub mod preview;
-pub mod script;
+pub mod sdk;
 pub mod state;
 pub use state::lock_led;
 
-use std::path::{Path, PathBuf};
+pub mod apps;
+pub mod battery;
+pub mod big_clock;
+pub mod bluetooth;
+pub mod brightness;
+pub mod caffeine;
+pub mod calc;
+pub mod clipboard;
+pub mod clock;
+pub mod color_picker;
+pub mod command;
+pub mod control;
+pub mod dark_mode;
+pub mod emoji;
+pub mod files;
+pub mod keyboard;
+pub mod launcher;
+pub mod list;
+pub mod lyrics;
+pub mod network;
+pub mod night_light;
+pub mod notifications;
+pub mod player;
+pub mod pomodoro;
+pub mod power_profile;
+pub mod power;
+pub mod privacy;
+pub mod recorder;
+pub mod run;
+pub mod screenshot;
+pub mod spacer;
+pub mod ssh;
+pub mod sysmon;
+pub mod taskbar;
+pub mod text;
+pub mod tray;
+pub mod visualizer;
+pub mod volume;
+pub mod vpn;
+pub mod wallpapers;
+pub mod weather;
+pub mod web;
+pub mod window;
+pub mod windows;
+pub mod workspaces;
 
 use serde_json::Value;
 
-use crate::config::{self, Config};
+use crate::config::Config;
+use sdk::runtime::{self, Setup, Started};
 
 pub use host::{Host, Provider, Results, Status, SurfaceHandle};
 
+/// What the shell knows of a widget before running it.
+pub struct Meta {
+    /// The name it has in the configuration (`left = ["clock"]`).
+    pub name: &'static str,
+    /// Where it can be shown: `"bar"`, `"popup"`, `"desktop"`; none for a
+    /// launcher provider only.
+    pub surfaces: &'static [&'static str],
+    /// Set for launcher providers.
+    pub launcher: Option<LauncherMeta>,
+    /// Its params' defaults, as TOML; `[widgets.<name>]` overrides them.
+    pub params: &'static str,
+}
+
+/// A launcher provider's prefix (`=` for calc) and whether it answers
+/// queries without it; `[widgets.<name>] prefix`/`global` override them.
+pub struct LauncherMeta {
+    pub prefix: Option<&'static str>,
+    pub global: Option<bool>,
+}
+
+/// A widget of [`WIDGETS`].
+pub struct Entry {
+    pub meta: Meta,
+    pub start: fn(Setup) -> Result<Started, String>,
+}
+
+/// Every widget.
+pub const WIDGETS: &[Entry] = &[
+    Entry { meta: apps::META, start: runtime::start::<apps::Apps> },
+    Entry { meta: battery::META, start: runtime::start::<battery::BatteryWidget> },
+    Entry { meta: big_clock::META, start: runtime::start::<big_clock::BigClock> },
+    Entry { meta: bluetooth::META, start: runtime::start::<bluetooth::BluetoothWidget> },
+    Entry { meta: brightness::META, start: runtime::start::<brightness::BrightnessWidget> },
+    Entry { meta: caffeine::META, start: runtime::start::<caffeine::Caffeine> },
+    Entry { meta: calc::META, start: runtime::start::<calc::Calc> },
+    Entry { meta: clipboard::META, start: runtime::start::<clipboard::ClipboardWidget> },
+    Entry { meta: clock::META, start: runtime::start::<clock::Clock> },
+    Entry { meta: color_picker::META, start: runtime::start::<color_picker::ColorPicker> },
+    Entry { meta: command::META, start: runtime::start::<command::CommandWidget> },
+    Entry { meta: control::META, start: runtime::start::<control::ControlCenter> },
+    Entry { meta: dark_mode::META, start: runtime::start::<dark_mode::DarkMode> },
+    Entry { meta: emoji::META, start: runtime::start::<emoji::Emoji> },
+    Entry { meta: files::META, start: runtime::start::<files::Files> },
+    Entry { meta: keyboard::META, start: runtime::start::<keyboard::KeyboardWidget> },
+    Entry { meta: launcher::META, start: runtime::start::<launcher::Launcher> },
+    Entry { meta: list::META, start: runtime::start::<list::List> },
+    Entry { meta: lyrics::META, start: runtime::start::<lyrics::LyricsWidget> },
+    Entry { meta: network::META, start: runtime::start::<network::NetworkWidget> },
+    Entry { meta: night_light::META, start: runtime::start::<night_light::NightLight> },
+    Entry { meta: notifications::META, start: runtime::start::<notifications::Center> },
+    Entry { meta: player::META, start: runtime::start::<player::Player> },
+    Entry { meta: pomodoro::META, start: runtime::start::<pomodoro::Pomodoro> },
+    Entry { meta: power_profile::META, start: runtime::start::<power_profile::PowerProfile> },
+    Entry { meta: power::META, start: runtime::start::<power::Power> },
+    Entry { meta: privacy::META, start: runtime::start::<privacy::Privacy> },
+    Entry { meta: recorder::META, start: runtime::start::<recorder::Recorder> },
+    Entry { meta: run::META, start: runtime::start::<run::Run> },
+    Entry { meta: screenshot::META, start: runtime::start::<screenshot::Screenshot> },
+    Entry { meta: spacer::META, start: runtime::start::<spacer::Spacer> },
+    Entry { meta: ssh::META, start: runtime::start::<ssh::Ssh> },
+    Entry { meta: sysmon::META, start: runtime::start::<sysmon::Sysmon> },
+    Entry { meta: taskbar::META, start: runtime::start::<taskbar::Taskbar> },
+    Entry { meta: text::META, start: runtime::start::<text::Text> },
+    Entry { meta: tray::META, start: runtime::start::<tray::TrayWidget> },
+    Entry { meta: visualizer::META, start: runtime::start::<visualizer::Visualizer> },
+    Entry { meta: volume::META, start: runtime::start::<volume::Volume> },
+    Entry { meta: vpn::META, start: runtime::start::<vpn::Vpn> },
+    Entry { meta: wallpapers::META, start: runtime::start::<wallpapers::Wallpapers> },
+    Entry { meta: weather::META, start: runtime::start::<weather::Weather> },
+    Entry { meta: web::META, start: runtime::start::<web::Web> },
+    Entry { meta: window::META, start: runtime::start::<window::Window> },
+    Entry { meta: windows::META, start: runtime::start::<windows::Windows> },
+    Entry { meta: workspaces::META, start: runtime::start::<workspaces::Workspaces> },
+];
+
 /// Keys of `[widgets.<name>]` that are not params.
-pub const RESERVED_KEYS: [&str; 10] = ["script", "widget", "max_width", "on_click", "on_right_click", "on_middle_click", "on_scroll_up", "on_scroll_down", "prefix", "global"];
+pub const RESERVED_KEYS: [&str; 9] = ["widget", "max_width", "on_click", "on_right_click", "on_middle_click", "on_scroll_up", "on_scroll_down", "prefix", "global"];
 
-/// Where a widget comes from.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Origin {
-    /// A `script = "..."` path in the configuration.
-    Config,
-    User,
-    Bundled,
-}
-
-impl Origin {
-    pub fn name(&self) -> &'static str {
-        match self {
-            Origin::Config => "config",
-            Origin::User => "user",
-            Origin::Bundled => "bundled",
-        }
-    }
-}
-
-/// A widget instance found by name.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// A widget instance found by name: `name` runs widget `entry`.
+#[derive(Clone)]
 pub struct Source {
     /// The instance's name (the key in the bar's module lists).
     pub name: String,
-    pub script: PathBuf,
-    pub origin: Origin,
-    /// A binary built with the shell, used while it is newer than the script.
-    pub prebuilt: Option<PathBuf>,
+    pub entry: &'static Entry,
+}
+
+impl PartialEq for Source {
+    fn eq(&self, other: &Self) -> bool {
+        self.name == other.name && std::ptr::eq(self.entry, other.entry)
+    }
+}
+
+impl std::fmt::Debug for Source {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} ({})", self.name, self.entry.meta.name)
+    }
 }
 
 /// Copies a cell a widget drew into a window of the shell. A background
@@ -72,65 +183,30 @@ pub fn blit(dst: &mut ratatui::buffer::Cell, src: &ratatui::buffer::Cell) {
     }
 }
 
-/// Finds the widget `name`.
+/// The widget of [`WIDGETS`] called `name`.
+pub fn entry(name: &str) -> Option<&'static Entry> {
+    WIDGETS.iter().find(|e| e.meta.name == name)
+}
+
+/// Finds the widget instance `name`: a widget, or an instance of one
+/// (`widget = "<other>"`).
 pub fn resolve(name: &str, config: &Config) -> Option<Source> {
-    let entry = config.widgets.get(name);
-    if let Some(path) = entry.and_then(|e| e.script.as_deref()) {
-        return Some(Source { name: name.into(), script: expand(path), origin: Origin::Config, prebuilt: None });
-    }
-    let base = entry.and_then(|e| e.widget.as_deref()).unwrap_or(name);
-    if base.is_empty() || base.contains('/') || base.starts_with('.') {
-        return None;
-    }
-    let user = user_dir().join(format!("{base}.rs"));
-    if user.is_file() {
-        return Some(Source { name: name.into(), script: user, origin: Origin::User, prebuilt: None });
-    }
-    let bundled = bundled_dir()?.join(format!("{base}.rs"));
-    if bundled.is_file() {
-        let prebuilt = prebuilt(base, &bundled);
-        return Some(Source { name: name.into(), script: bundled, origin: Origin::Bundled, prebuilt });
-    }
-    None
+    let base = config.widgets.get(name).and_then(|e| e.widget.as_deref()).unwrap_or(name);
+    Some(Source { name: name.into(), entry: entry(base)? })
 }
 
-/// A widget given on the command line: a path to a script, or a name.
-pub fn resolve_arg(arg: &str, config: &Config) -> Result<Source, String> {
-    if arg.ends_with(".rs") || arg.contains('/') {
-        let script = expand(arg);
-        if !script.is_file() {
-            return Err(format!("{}: no such file", script.display()));
-        }
-        let name = script::Script::load(&script)?.name();
-        return Ok(Source { name, script, origin: Origin::Config, prebuilt: None });
-    }
-    resolve(arg, config).ok_or_else(|| format!("no widget named `{arg}`, see `rashell widget list`"))
-}
-
-/// Every widget name that resolves: configured instances, user widgets and
-/// bundled widgets.
+/// Every widget and configured instance, by name.
 pub fn all(config: &Config) -> Vec<Source> {
-    let mut names: Vec<String> = config.widgets.keys().cloned().collect();
-    for dir in [Some(user_dir()), bundled_dir()].into_iter().flatten() {
-        let Ok(entries) = std::fs::read_dir(dir) else { continue };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.extension().is_some_and(|e| e == "rs")
-                && let Some(stem) = path.file_stem()
-            {
-                names.push(stem.to_string_lossy().into_owned());
-            }
-        }
-    }
+    let mut names: Vec<String> = config.widgets.keys().cloned().chain(WIDGETS.iter().map(|e| e.meta.name.to_string())).collect();
     names.sort();
     names.dedup();
-    names.into_iter().filter(|n| n != "template").filter_map(|n| resolve(&n, config)).collect()
+    names.into_iter().filter_map(|n| resolve(&n, config)).collect()
 }
 
-/// The params of a widget as JSON: its script's defaults, overridden by
-/// `[widgets.<name>]` (without the reserved keys).
-pub fn params(name: &str, script: &script::Script, config: &Config) -> String {
-    let mut params = script.meta.params.clone();
+/// The params of a widget instance as JSON: its widget's defaults,
+/// overridden by `[widgets.<name>]` (without the reserved keys).
+pub fn params(name: &str, meta: &Meta, config: &Config) -> String {
+    let mut params: toml::Table = toml::from_str(meta.params).unwrap_or_default();
     if let Some(entry) = config.widgets.get(name) {
         for (key, value) in &entry.params {
             if !RESERVED_KEYS.contains(&key.as_str()) {
@@ -139,83 +215,6 @@ pub fn params(name: &str, script: &script::Script, config: &Config) -> String {
         }
     }
     serde_json::to_string(&serde_json::to_value(params).unwrap_or(Value::Null)).unwrap_or_else(|_| "{}".into())
-}
-
-/// `~/.config/rashell/widgets`.
-pub fn user_dir() -> PathBuf {
-    config::config_dir().join("widgets")
-}
-
-/// Installed next to the binary (`<prefix>/bin/rashell`), or this checkout
-/// for development builds.
-fn installed(relative: &str) -> Option<PathBuf> {
-    let exe = std::env::current_exe().ok()?;
-    let prefix = exe.parent()?.parent()?;
-    let dir = prefix.join(relative);
-    dir.is_dir().then_some(dir)
-}
-
-/// The bundled scripts.
-pub fn bundled_dir() -> Option<PathBuf> {
-    if let Some(dir) = std::env::var_os("RASHELL_WIDGETS_DIR") {
-        return Some(PathBuf::from(dir));
-    }
-    installed("share/rashell/widgets").or_else(|| {
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("widgets");
-        dir.is_dir().then_some(dir)
-    })
-}
-
-/// The SDK sources widget scripts build against.
-pub fn sdk_dir() -> Option<PathBuf> {
-    if let Some(dir) = std::env::var_os("RASHELL_SDK") {
-        return Some(PathBuf::from(dir));
-    }
-    installed("share/rashell/sdk").or_else(|| {
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("crates/rashell-widget");
-        dir.is_dir().then_some(dir)
-    })
-}
-
-/// The prebuilt binary of bundled widget `name`, if it is at least as new
-/// as its script: in `<prefix>/libexec/rashell/widgets`, or next to the
-/// rashell binary (cargo builds them into the same target directory).
-fn prebuilt(name: &str, script: &Path) -> Option<PathBuf> {
-    let exe = std::env::current_exe().ok()?;
-    let file = script::binary_name(name);
-    let candidates = [
-        exe.parent()?.parent()?.join("libexec/rashell/widgets").join(&file),
-        exe.parent()?.join(&file),
-    ];
-    let modified = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
-    let script_time = modified(script)?;
-    candidates.into_iter().find(|p| p.is_file() && modified(p).is_some_and(|t| t >= script_time))
-}
-
-/// Expands a leading `~/`.
-fn expand(path: &str) -> PathBuf {
-    match path.strip_prefix("~/") {
-        Some(rest) => config::home().join(rest),
-        None => PathBuf::from(path),
-    }
-}
-
-/// `rashell widget new <name>`: copies the template into the user's widgets.
-pub fn new_widget(name: &str) -> Result<PathBuf, String> {
-    if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
-        return Err("a widget name uses letters, digits, `-` and `_`".into());
-    }
-    let template = bundled_dir().map(|d| d.join("template.rs")).filter(|p| p.is_file()).ok_or("the widget template is not installed")?;
-    let text = std::fs::read_to_string(&template).map_err(|e| e.to_string())?;
-    let text = text.replace("name = \"template\"", &format!("name = \"{name}\""));
-    let dir = user_dir();
-    std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    let path = dir.join(format!("{name}.rs"));
-    if path.exists() {
-        return Err(format!("{} exists already", path.display()));
-    }
-    std::fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))?;
-    Ok(path)
 }
 
 #[cfg(test)]
@@ -239,15 +238,28 @@ mod tests {
     }
 
     #[test]
-    fn bundled_widgets_resolve() {
+    fn widgets_resolve() {
         let config = Config::default();
         for name in ["clock", "workspaces", "windows", "launcher", "command", "volume", "network", "bluetooth", "player", "clipboard", "notifications", "power"] {
             let source = resolve(name, &config).unwrap_or_else(|| panic!("{name}"));
-            assert_eq!(source.origin, Origin::Bundled);
-            assert!(source.script.ends_with(format!("widgets/{name}.rs")));
+            assert_eq!(source.entry.meta.name, name);
         }
-        assert_eq!(resolve("no-such-widget", &config), None);
-        assert_eq!(resolve("../etc", &config), None);
+        assert!(resolve("no-such-widget", &config).is_none());
+    }
+
+    #[test]
+    fn every_widget_is_listed_once_with_valid_defaults() {
+        let mut names: Vec<&str> = WIDGETS.iter().map(|e| e.meta.name).collect();
+        let count = names.len();
+        names.sort();
+        names.dedup();
+        assert_eq!(names.len(), count, "a name is listed twice");
+        for entry in WIDGETS {
+            assert!(toml::from_str::<toml::Table>(entry.meta.params).is_ok(), "params of {}", entry.meta.name);
+            for surface in entry.meta.surfaces {
+                assert!(["bar", "popup", "desktop"].contains(surface), "{}: {surface}", entry.meta.name);
+            }
+        }
     }
 
     #[test]
@@ -258,37 +270,14 @@ mod tests {
             widget = "command"
             command = "uptime"
             max_width = 20
-            [widgets.mine]
-            script = "/tmp/mine.rs"
             "#,
         )
         .unwrap();
         let uptime = resolve("uptime", &config).unwrap();
-        assert_eq!(uptime.name, "uptime");
-        assert!(uptime.script.ends_with("widgets/command.rs"));
-        assert_eq!(resolve("mine", &config).unwrap().script, PathBuf::from("/tmp/mine.rs"));
-
-        let script = script::Script::load(&uptime.script).unwrap();
-        let params: Value = serde_json::from_str(&params("uptime", &script, &config)).unwrap();
+        assert_eq!((uptime.name.as_str(), uptime.entry.meta.name), ("uptime", "command"));
+        let params: Value = serde_json::from_str(&params("uptime", &uptime.entry.meta, &config)).unwrap();
         assert_eq!(params["command"], "uptime");
-        assert_eq!(params["interval"], 5, "the script's default");
+        assert_eq!(params["interval"], 5, "the widget's default");
         assert!(params.get("max_width").is_none() && params.get("widget").is_none());
-    }
-
-    #[test]
-    fn bundled_scripts_parse_and_their_dependencies_are_prebuilt() {
-        let manifest: toml::Table = toml::from_str(include_str!("../../crates/rashell-bundled/Cargo.toml")).unwrap();
-        let deps = manifest["dependencies"].as_table().unwrap();
-        let bins: Vec<&str> = manifest["bin"].as_array().unwrap().iter().filter_map(|b| b["name"].as_str()).collect();
-        let dir = bundled_dir().unwrap();
-        for entry in std::fs::read_dir(&dir).unwrap().flatten() {
-            let script = script::Script::load(&entry.path()).unwrap();
-            let name = script.name();
-            assert_eq!(Some(name.as_str()), entry.path().file_stem().and_then(|s| s.to_str()), "name of {}", entry.path().display());
-            assert!(bins.contains(&script::binary_name(&name).as_str()), "{name} is not a [[bin]] of rashell-bundled");
-            for dep in script.dependencies.keys() {
-                assert!(deps.contains_key(dep), "{name} needs `{dep}`, add it to rashell-bundled");
-            }
-        }
     }
 }

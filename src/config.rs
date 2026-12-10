@@ -41,7 +41,7 @@ pub struct Config {
     pub launcher: LauncherConfig,
     pub wallpaper: WallpaperConfig,
     pub lock: LockConfig,
-    /// Widgets by name (`[widgets.<name>]`): params and where the script is.
+    /// Widgets by name (`[widgets.<name>]`): params, or an instance of another widget.
     pub widgets: BTreeMap<String, WidgetConfig>,
     /// Widgets on the desktop (`[[desktop]]`).
     pub desktop: Vec<DesktopConfig>,
@@ -90,8 +90,8 @@ impl Default for Config {
     }
 }
 
-/// Glyphs used for icons, see [`rashell_widget::icons::IconSet`].
-pub use rashell_widget::icons::IconSet;
+/// Glyphs used for icons, see [`crate::widgets::sdk::icons::IconSet`].
+pub use crate::widgets::sdk::icons::IconSet;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -214,8 +214,6 @@ impl BarConfig {
 /// widget's params.
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 pub struct WidgetConfig {
-    /// Path of the script, instead of looking it up by name.
-    pub script: Option<String>,
     /// Another widget this one is an instance of, e.g. `"command"`.
     pub widget: Option<String>,
     /// Caps the width of its bar slot, in cells.

@@ -22,7 +22,7 @@ use std::time::Duration;
 use chrono::{Datelike, Local, Timelike};
 use ratatui::style::Color;
 
-use rashell_widget::sun;
+use crate::widgets::sdk::sun;
 
 use crate::bus::Bus;
 use crate::config::{Schedule, Theme, ThemeMode, ThemeSettings};
@@ -115,8 +115,8 @@ pub fn choice() -> Choice {
 /// Makes a choice in the shell, saved for the next start. Picking a palette
 /// while the mode is fixed to the other side switches the mode, so the
 /// palette clicked is the one shown.
-pub fn choose(change: &rashell_widget::api::ThemeChoice, settings: &ThemeSettings) -> Result<(), String> {
-    use rashell_widget::api::ThemeChoice;
+pub fn choose(change: &crate::widgets::sdk::api::ThemeChoice, settings: &ThemeSettings) -> Result<(), String> {
+    use crate::widgets::sdk::api::ThemeChoice;
     let mut next = choice();
     match change {
         ThemeChoice::Reset => next = Choice::default(),
@@ -145,15 +145,15 @@ pub fn choose(change: &rashell_widget::api::ThemeChoice, settings: &ThemeSetting
 }
 
 /// The palettes for the shell's `Shell` topic, the wallpaper's last.
-pub fn palette_list() -> Vec<rashell_widget::api::PaletteInfo> {
+pub fn palette_list() -> Vec<crate::widgets::sdk::api::PaletteInfo> {
     // bg, fg, accent, red, green, yellow, blue, magenta, cyan
     let pick = |c: &palettes::Colors| vec![c[0], c[2], c[5], c[6], c[7], c[8], c[9], c[10], c[11]];
     let mut list: Vec<_> = palettes::PALETTES
         .iter()
-        .map(|p| rashell_widget::api::PaletteInfo { name: p.name.into(), family: p.family.into(), dark: p.dark, colors: pick(&p.colors) })
+        .map(|p| crate::widgets::sdk::api::PaletteInfo { name: p.name.into(), family: p.family.into(), dark: p.dark, colors: pick(&p.colors) })
         .collect();
     let generated = *GENERATED.lock().unwrap_or_else(|e| e.into_inner());
-    list.push(rashell_widget::api::PaletteInfo { name: "wallpaper".into(), family: "generated".into(), dark: true, colors: generated.map(|(d, _)| pick(&d)).unwrap_or_default() });
+    list.push(crate::widgets::sdk::api::PaletteInfo { name: "wallpaper".into(), family: "generated".into(), dark: true, colors: generated.map(|(d, _)| pick(&d)).unwrap_or_default() });
     list
 }
 

@@ -208,23 +208,15 @@ pub fn run() -> Result<(), String> {
         Level::Warn,
     );
     report.check("systemctl (power)", on_path("systemctl"), Level::Warn);
+    // every widget the configuration names exists
+    let named = config.bars_on(None).into_iter().filter_map(|i| config.bar_at(i)).flat_map(|b| b.left.iter().chain(&b.center).chain(&b.right).cloned());
+    let named: Vec<String> = named.chain(config.desktop.iter().map(|d| d.widget.clone())).chain(config.launcher.providers.iter().cloned()).collect();
+    let unknown: Vec<String> = named.into_iter().filter(|n| crate::widgets::resolve(n, &config).is_none()).collect();
     report.check(
-        "widget sdk",
-        crate::widgets::sdk_dir().filter(|d| d.join("Cargo.toml").is_file()).map(|d| d.display().to_string()).ok_or_else(|| "not found, set RASHELL_SDK (needed to build your own widgets)".to_string()),
+        "widgets",
+        if unknown.is_empty() { Ok(format!("{} built in", crate::widgets::WIDGETS.len())) } else { Err(format!("unknown: {}, see `rashell widget list`", unknown.join(", "))) },
         Level::Warn,
     );
-    report.check("cargo (widgets)", on_path("cargo").map_err(|e| format!("{e}: your own widgets can't be built")), Level::Warn);
-    let cache = crate::widgets::script::cache_dir();
-    report.check(
-        "widget cache",
-        std::fs::create_dir_all(&cache).map(|()| cache.display().to_string()).map_err(|e| format!("{}: {e}", cache.display())),
-        Level::Warn,
-    );
-    let broken: Vec<String> = crate::widgets::all(&config)
-        .into_iter()
-        .filter_map(|source| crate::widgets::script::Script::load(&source.script).err())
-        .collect();
-    report.check("widget scripts", if broken.is_empty() { Ok("all parse".into()) } else { Err(broken.join("; ")) }, Level::Warn);
 
     println!();
     match (report.failed, report.warned) {

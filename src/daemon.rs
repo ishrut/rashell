@@ -26,8 +26,8 @@ use serde_json::{Value, json};
 use crate::bus::{Bus, Command, Lifetime, Output};
 use crate::config::Config;
 use crate::services::{self, Services};
-use rashell_widget::api::audio::{AudioAction, Target};
-use rashell_widget::api::{Action, BrightnessAction, ShellAction, ThemeChoice};
+use crate::widgets::sdk::api::audio::{AudioAction, Target};
+use crate::widgets::sdk::api::{Action, BrightnessAction, ShellAction, ThemeChoice};
 use crate::widgets::Host;
 use crate::{bar, ipc, launcher, notifyd, outputs, ui, wallpaper};
 

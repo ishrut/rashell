@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use rashell_widget::api::tray::{MenuEntry, Tray, TrayIcon, TrayItem};
+use crate::widgets::sdk::api::tray::{MenuEntry, Tray, TrayIcon, TrayItem};
 use zbus::blocking::{Connection, Proxy};
 use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
 

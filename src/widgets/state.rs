@@ -4,7 +4,7 @@
 use std::sync::Mutex;
 use std::time::Instant;
 
-use rashell_widget::api::{
+use crate::widgets::sdk::api::{
     self, Action, BluetoothAction, ClipboardAction, CompositorAction, MediaAction, NetworkAction, NotificationAction, Reply,
     Session, ShellAction, StateUpdate, TopicKind, TrayAction, BrightnessAction, PowerAction,
 };

@@ -10,27 +10,15 @@ keywords = ["wayland", "niri", "shell", "ratatui", "bar"]
 categories = ["gui"]
 authors = ["Ishrut"]
 
-[workspace]
-members = ["crates/rashell-widget", "crates/rashell-bundled"]
-# `cargo build` also builds the SDK and the bundled widgets
-default-members = [".", "crates/rashell-widget", "crates/rashell-bundled"]
-
-[workspace.dependencies]
-ratatui = { version = "0.30", default-features = false }
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-postcard = { version = "1", default-features = false, features = ["use-std"] }
-chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
-
 [dependencies]
-rashell-widget = { path = "crates/rashell-widget" }
-postcard.workspace = true
 # path dependency until the next raclettui release, see CLAUDE.md
 raclettui = { path = "../raclettui", features = ["image"] }
-ratatui.workspace = true
-chrono.workspace = true
-serde.workspace = true
-serde_json.workspace = true
+ratatui = { version = "0.30", default-features = false }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# the launcher's emoji provider
+emojis = "0.6"
 toml = "0.9"
 pipewire = "0.10"
 # notification sounds: Ogg Vorbis and WAV
@@ -38,7 +26,7 @@ lewton = "0.10"
 # answering polkit from a zbus interface while a dialog runs
 async-channel = "2"
 hound = "3.5"
-# decoding icons and pictures for widgets
+# decoding icons and pictures
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 resvg = { version = "0.51", default-features = false }
 zbus = { version = "5", default-features = false, features = ["blocking-api", "async-io"] }

@@ -1,46 +1,41 @@
-//! Runs widget processes and connects them to the shell's surfaces.
+//! Runs the widgets and connects them to the shell's surfaces.
 //!
-//! Each widget instance (by name) is one process, started when its first
-//! surface opens and stopped [`IDLE`] after its last one closed (bars come
-//! and go on every configuration reload, the process survives them). A
+//! Each widget instance (by name) runs on its own thread, started when its
+//! first surface opens and stopped [`IDLE`] after its last one closed (bars
+//! come and go on every configuration reload, the widget survives them). A
 //! supervisor thread per widget:
 //!
-//! - builds the script when needed ([`super::script`]), or uses the binary
-//!   prebuilt with the shell;
-//! - starts the process with its end of a socket pair on fd 3 and says
-//!   hello; a widget that doesn't answer within [`HELLO_TIMEOUT`] is killed;
+//! - starts the widget's thread ([`runtime::start`]) with its params and the
+//!   theme;
 //! - pushes the topics it subscribed to when they change, and new params or
 //!   theme after a configuration reload;
-//! - restarts it when the script changes, and when it exits, with the
-//!   daemon's crash backoff (1, 2, 4, 8 s, given up after 5 failures in a
-//!   minute until the script or the configuration changes).
+//! - restarts it when it panics, with the daemon's crash backoff (1, 2, 4,
+//!   8 s, given up after 5 failures in a minute until the configuration
+//!   changes);
+//! - marks it as not responding while it is stuck in its own code for more
+//!   than [`HUNG`]: the bar keeps its last frame meanwhile.
 //!
-//! Messages to a widget go through a writer thread, so a widget that stops
-//! reading can't block the bar.
+//! The widget reaches the shell through a [`Link`]: its messages (frames,
+//! popups, images) and actions are handled on the widget's own thread, so
+//! a slow one never blocks the bar.
 
-use std::collections::hash_map::Entry;
+use std::collections::hash_map::Entry as MapEntry;
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
-use std::io::{BufRead, BufReader};
-use std::os::fd::AsRawFd;
-use std::os::unix::net::UnixStream;
-use std::os::unix::process::CommandExt;
-use std::path::PathBuf;
-use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::mpsc::{self, Sender};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use ratatui::buffer::Buffer;
-use rashell_widget::api::{API_VERSION, StateUpdate, TopicKind};
-use rashell_widget::proto::{self, HostMsg, Input, Level, WidgetMsg};
-use rashell_widget::launcher::{Item, Query};
-use rashell_widget::{PopupSpec, SurfaceId, SurfaceInfo, SurfaceKind, Theme, cells};
 use serde_json::{Value, json};
 
-use super::script::{self, LauncherMeta, Script};
+use super::sdk::api::{Action, Reply, StateUpdate, TopicKind};
+use super::sdk::launcher::{Item, Query};
+use super::sdk::messages::{HostMsg, Input, Level, WidgetMsg};
+use super::sdk::runtime::{self, Setup};
+use super::sdk::{Link, PopupSpec, SurfaceId, SurfaceInfo, SurfaceKind, Theme, cells};
 use super::state::{self, Topics};
-use super::{Source, params, resolve};
+use super::{Entry, Source, WIDGETS, params};
 use crate::bus::Bus;
 use crate::config::Config;
 use crate::daemon::{CRASH_LIMIT, Crashes};
@@ -49,19 +44,20 @@ use crate::services::Services;
 
 /// A widget without surfaces is stopped after this long.
 const IDLE: Duration = Duration::from_secs(30);
-/// A widget must answer the hello within this long.
-const HELLO_TIMEOUT: Duration = Duration::from_secs(5);
+/// A widget stuck in its own code this long is marked as not responding.
+const HUNG: Duration = Duration::from_secs(5);
 /// How often the supervisor pushes state and checks for changes.
 const TICK: Duration = Duration::from_millis(50);
-/// Lines of output kept per widget for `rashell msg widget log`.
+/// Lines of log kept per widget for `rashell msg widget log`.
 const LOG_LINES: usize = 200;
 
 /// What a widget is doing, shown in its bar slot until it draws.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Status {
     Starting,
-    Building,
     Running,
+    /// Busy in its own code for more than [`HUNG`]; its last frame stays.
+    NotResponding,
     Failed(String),
 }
 
@@ -69,8 +65,8 @@ impl Status {
     fn name(&self) -> &'static str {
         match self {
             Status::Starting => "starting",
-            Status::Building => "building",
             Status::Running => "running",
+            Status::NotResponding => "not responding",
             Status::Failed(_) => "failed",
         }
     }
@@ -83,9 +79,9 @@ pub struct Host(Arc<HostInner>);
 struct HostInner {
     bus: Bus,
     topics: Topics,
+    /// The widgets it can run: [`WIDGETS`], or a test's.
+    registry: &'static [Entry],
     widgets: Mutex<HashMap<String, Arc<Widget>>>,
-    /// Sources given explicitly (`rashell widget run <file>`), by name.
-    overrides: Mutex<HashMap<String, Source>>,
     next_surface: AtomicU32,
     /// The popup shown, one at a time across widgets.
     popup: Mutex<Option<PopupWindow>>,
@@ -112,15 +108,16 @@ struct PopupWindow {
     done: Arc<AtomicBool>,
 }
 
-/// The process side of a widget.
+/// A running widget, as the host reaches it.
 struct Conn {
-    tx: Sender<HostMsg>,
+    send: Box<dyn Fn(HostMsg) -> bool + Send + Sync>,
+    /// Set once the widget was created.
     ready: AtomicBool,
 }
 
 impl Conn {
     fn send(&self, msg: HostMsg) {
-        let _ = self.tx.send(msg);
+        let _ = (self.send)(msg);
     }
 }
 
@@ -134,8 +131,8 @@ struct Widget {
 struct WidgetInner {
     status: Option<Status>,
     conn: Option<Arc<Conn>>,
-    pid: Option<u32>,
-    script: Option<PathBuf>,
+    /// The widget it runs (an instance may run another widget).
+    runs: Option<&'static str>,
     surfaces: BTreeMap<SurfaceId, Arc<Surface>>,
     subscriptions: BTreeSet<TopicKind>,
     /// Last value of each topic sent to the current process.
@@ -143,13 +140,11 @@ struct WidgetInner {
     log: VecDeque<String>,
     idle_since: Option<Instant>,
     restart: bool,
-    /// The API version the process answered with, when it was wrong.
-    api_mismatch: Option<u32>,
     /// Decoded images by the widget's id.
     images: HashMap<u32, Arc<image::DynamicImage>>,
-    /// `Activate` waiting for the process to be ready, with its output.
+    /// `Activate` waiting for the widget to be ready, with its output.
     pending_activate: Option<Option<String>>,
-    /// The latest launcher query, waiting for the process to be ready.
+    /// The latest launcher query, waiting for the widget to be ready.
     pending_query: Option<Query>,
 }
 
@@ -280,11 +275,16 @@ impl Drop for SurfaceHandle {
 
 impl Host {
     pub fn new(bus: Bus, services: Services) -> Self {
+        Self::with_registry(bus, services, WIDGETS)
+    }
+
+    /// A host running the widgets of `registry` instead of [`WIDGETS`].
+    pub fn with_registry(bus: Bus, services: Services, registry: &'static [Entry]) -> Self {
         Self(Arc::new(HostInner {
             topics: Topics::new(bus.clone(), services),
             bus,
+            registry,
             widgets: Mutex::new(HashMap::new()),
-            overrides: Mutex::new(HashMap::new()),
             next_surface: AtomicU32::new(1),
             popup: Mutex::new(None),
             results: Mutex::new(None),
@@ -300,12 +300,12 @@ impl Host {
             .iter()
             .filter_map(|name| {
                 let source = self.0.source(name, config)?;
-                let meta: LauncherMeta = Script::load(&source.script).ok()?.meta.launcher?;
-                // `prefix` and `global` in `[widgets.<name>]` override the script's
+                let meta = source.entry.meta.launcher.as_ref()?;
+                // `prefix` and `global` in `[widgets.<name>]` override the widget's
                 let params = config.widgets.get(name).map(|w| &w.params);
                 let prefix = match params.and_then(|p| p.get("prefix")) {
                     Some(toml::Value::String(p)) => Some(p.clone()).filter(|p| !p.is_empty()),
-                    _ => meta.prefix,
+                    _ => meta.prefix.map(String::from),
                 };
                 let global = params.and_then(|p| p.get("global")).and_then(toml::Value::as_bool).or(meta.global).unwrap_or(prefix.is_none());
                 Some(Provider { name: name.clone(), prefix, global })
@@ -393,14 +393,9 @@ impl Host {
         }
     }
 
-    /// Whether `name` is a widget (it may still fail to build).
+    /// Whether `name` is a widget or an instance of one.
     pub fn exists(&self, name: &str, config: &Config) -> bool {
         self.0.source(name, config).is_some()
-    }
-
-    /// Uses `source` for its name instead of looking it up.
-    pub fn add_source(&self, source: Source) {
-        self.0.overrides.lock().unwrap_or_else(|e| e.into_inner()).insert(source.name.clone(), source);
     }
 
     /// Opens a surface of widget `name`, starting the widget if needed.
@@ -443,7 +438,7 @@ impl Host {
             .ok_or_else(|| format!("widget `{name}` is not running"))
     }
 
-    /// Restarts a widget (rebuilding it if its script changed).
+    /// Restarts a widget.
     pub fn restart(&self, name: &str) -> Result<(), String> {
         let widget = self.widget(name)?;
         widget.lock().restart = true;
@@ -463,7 +458,7 @@ impl Host {
         }
     }
 
-    /// The last lines a widget printed or logged, and its build errors.
+    /// The last lines a widget logged, and its error.
     pub fn log(&self, name: &str) -> Result<Vec<String>, String> {
         let widget = self.widget(name)?;
         let inner = widget.lock();
@@ -485,10 +480,9 @@ impl Host {
                 let status = inner.status.clone().unwrap_or(Status::Starting);
                 let mut value = json!({
                     "name": w.name,
+                    "widget": inner.runs,
                     "status": status.name(),
                     "surfaces": inner.surfaces.len(),
-                    "pid": inner.pid,
-                    "script": inner.script.as_ref().map(|p| p.display().to_string()),
                 });
                 if let Status::Failed(error) = status {
                     value["error"] = error.lines().next().unwrap_or_default().into();
@@ -565,11 +559,11 @@ impl HostInner {
         }
     }
 
+    /// The widget instance `name` of this host's registry.
     fn source(&self, name: &str, config: &Config) -> Option<Source> {
-        if let Some(source) = self.overrides.lock().unwrap_or_else(|e| e.into_inner()).get(name) {
-            return Some(source.clone());
-        }
-        resolve(name, config)
+        let base = config.widgets.get(name).and_then(|e| e.widget.as_deref()).unwrap_or(name);
+        let entry = self.registry.iter().find(|e| e.meta.name == base)?;
+        Some(Source { name: name.into(), entry })
     }
 }
 
@@ -593,15 +587,11 @@ pub fn theme(config: &Config) -> Theme {
     }
 }
 
-fn modified(path: &std::path::Path) -> Option<SystemTime> {
-    std::fs::metadata(path).and_then(|m| m.modified()).ok()
-}
-
-/// Why a widget process stopped.
+/// Why a widget stopped.
 enum Ended {
-    /// It exited or was killed for not answering: a failure.
+    /// It panicked: a failure.
     Crashed(String),
-    /// Its script or source changed, or a restart was asked for.
+    /// A restart was asked for, or the instance now runs another widget.
     Changed,
     /// The shell stops or nothing shows the widget anymore.
     Done,
@@ -632,16 +622,15 @@ fn supervise(widget: Arc<Widget>) {
         let (config, config_version) = host.bus.config().get_versioned();
         let Some(source) = host.source(&widget.name, &config) else {
             widget.set_status(Status::Failed(format!("no widget named `{}`", widget.name)));
-            wait_for_change(&widget, &host, None, config_version);
+            wait_for_change(&widget, &host, config_version);
             continue;
         };
-        widget.lock().script = Some(source.script.clone());
-        let stamp = modified(&source.script);
+        widget.lock().runs = Some(source.entry.meta.name);
         let ended = match start(&widget, &host, &source, &config) {
-            Ok((child, conn, script)) => run(&widget, &host, child, conn, &source, &script, stamp),
+            Ok(running) => run(&widget, &host, running, &source),
             Err(error) => {
                 widget.set_status(Status::Failed(error));
-                wait_for_change(&widget, &host, Some((&source.script, stamp)), config_version);
+                wait_for_change(&widget, &host, config_version);
                 continue;
             }
         };
@@ -653,6 +642,7 @@ fn supervise(widget: Arc<Widget>) {
             }
             Ended::Crashed(error) => {
                 crate::log::warn!("widget {}: {error}", widget.name);
+                widget.log_line(&error);
                 match crashes.record(Instant::now()) {
                     Some(delay) => {
                         widget.set_status(Status::Starting);
@@ -664,7 +654,7 @@ fn supervise(widget: Arc<Widget>) {
                     None => {
                         widget.set_status(Status::Failed(format!("{error} ({CRASH_LIMIT} times within a minute, given up)")));
                         crashes.clear();
-                        wait_for_change(&widget, &host, Some((&source.script, stamp)), config_version);
+                        wait_for_change(&widget, &host, config_version);
                     }
                 }
             }
@@ -672,123 +662,76 @@ fn supervise(widget: Arc<Widget>) {
     }
     let mut inner = widget.lock();
     inner.conn = None;
-    inner.pid = None;
 }
 
-/// Waits until the script or the configuration changes, a restart is asked
-/// for, or the widget is finished.
-fn wait_for_change(widget: &Arc<Widget>, host: &HostInner, script: Option<(&PathBuf, Option<SystemTime>)>, config_version: u64) {
+/// Waits until the configuration changes, a restart is asked for, or the
+/// widget is finished.
+fn wait_for_change(widget: &Arc<Widget>, host: &HostInner, config_version: u64) {
     loop {
         std::thread::sleep(Duration::from_millis(500));
         if finished(widget, host) || host.bus.config().version() != config_version || std::mem::take(&mut widget.lock().restart) {
             return;
         }
-        if let Some((path, stamp)) = script
-            && modified(path) != stamp
-        {
-            return;
-        }
     }
 }
 
-/// Builds (if needed) and starts the widget's process, and says hello.
-fn start(widget: &Arc<Widget>, host: &HostInner, source: &Source, config: &Config) -> Result<(Child, Arc<Conn>, Script), String> {
-    let script = Script::load(&source.script)?;
-    let binary = match &source.prebuilt {
-        Some(prebuilt) => prebuilt.clone(),
-        None => {
-            let sdk = super::sdk_dir().ok_or("the widget SDK is not installed (set RASHELL_SDK)")?;
-            widget.set_status(Status::Building);
-            crate::log::info!("building widget {}", widget.name);
-            let mut lines = |line: &str| widget.log_line(line);
-            script::build(&script, &sdk, &script::cache_dir(), script::Output::Lines(&mut lines))?
+/// How a widget reaches the shell: its messages and actions, handled on
+/// the widget's own thread.
+struct WidgetLink {
+    widget: Arc<Widget>,
+    conn: Mutex<Option<Arc<Conn>>>,
+    bus: Bus,
+}
+
+impl Link for WidgetLink {
+    fn send(&self, msg: WidgetMsg) {
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        if let Some(conn) = conn {
+            handle(&self.widget, &conn, &self.bus, msg);
         }
-    };
-
-    let (host_end, child_end) = UnixStream::pair().map_err(|e| e.to_string())?;
-    let fd = child_end.as_raw_fd();
-    let mut command = Command::new(&binary);
-    command
-        .env(proto::FD_ENV, proto::FD.to_string())
-        .env("RASHELL_WIDGET_NAME", &widget.name)
-        .env("RASHELL_WIDGET_DATA", crate::config::state_dir().join("widgets").join(&widget.name))
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    // SAFETY: only async-signal-safe calls between fork and exec
-    unsafe {
-        command.pre_exec(move || {
-            if fd == proto::FD {
-                // clear close-on-exec, dup2 would do it for another fd
-                let flags = libc::fcntl(fd, libc::F_GETFD);
-                libc::fcntl(fd, libc::F_SETFD, flags & !libc::FD_CLOEXEC);
-            } else if libc::dup2(fd, proto::FD) < 0 {
-                return Err(std::io::Error::last_os_error());
-            }
-            // the widget dies with the shell
-            libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM);
-            Ok(())
-        });
-    }
-    let mut child = command.spawn().map_err(|e| format!("cannot start {}: {e}", binary.display()))?;
-    drop(child_end);
-
-    for stream in [child.stdout.take().map(|s| Box::new(s) as Box<dyn std::io::Read + Send>), child.stderr.take().map(|s| Box::new(s) as _)]
-        .into_iter()
-        .flatten()
-    {
-        let widget = widget.clone();
-        std::thread::spawn(move || {
-            for line in BufReader::new(stream).lines() {
-                let Ok(line) = line else { break };
-                widget.log_line(&line);
-            }
-        });
     }
 
-    // the writer thread: messages to the widget never block the shell
-    let (tx, rx) = mpsc::channel::<HostMsg>();
-    let mut writer = host_end.try_clone().map_err(|e| e.to_string())?;
-    std::thread::spawn(move || {
-        for msg in rx {
-            if proto::write(&mut writer, &msg).is_err() {
-                break;
-            }
-        }
-    });
-    let conn = Arc::new(Conn { tx, ready: AtomicBool::new(false) });
-    conn.send(HostMsg::Hello { api: API_VERSION, name: widget.name.clone(), params: params(&widget.name, &script, config), theme: theme(config) });
+    fn act(&self, _surface: Option<SurfaceId>, action: Action) -> Result<Reply, String> {
+        let host = self.widget.host.upgrade().ok_or("the shell is stopping")?;
+        let output = self.widget.lock().surfaces.values().find_map(|s| s.info.lock().unwrap_or_else(|e| e.into_inner()).output().map(String::from));
+        let host = Host(host);
+        let activate = |name: &str| host.activate(name, output.clone());
+        let ctx = state::ActCtx { bus: &self.bus, services: host.services(), activate: &activate };
+        state::act(&ctx, action)
+    }
+}
 
+/// A started widget: its thread, its busy flag and the host's side of it.
+struct Running {
+    thread: std::thread::JoinHandle<()>,
+    busy: Arc<AtomicU64>,
+    conn: Arc<Conn>,
+}
+
+/// Starts the widget's thread with its params and the theme.
+fn start(widget: &Arc<Widget>, host: &HostInner, source: &Source, config: &Config) -> Result<Running, String> {
+    let link = Arc::new(WidgetLink { widget: widget.clone(), conn: Mutex::new(None), bus: host.bus.clone() });
+    let setup = Setup { name: widget.name.clone(), params: params(&widget.name, &source.entry.meta, config), theme: theme(config), link: link.clone() };
     {
         let mut inner = widget.lock();
-        inner.conn = Some(conn.clone());
-        inner.pid = Some(child.id());
         inner.sent.clear();
         inner.subscriptions.clear();
-        inner.api_mismatch = None;
     }
-    let (reader_widget, reader_conn) = (widget.clone(), conn.clone());
-    let bus = host.bus.clone();
-    let mut reader = host_end;
-    std::thread::spawn(move || {
-        while let Ok(Some(bytes)) = proto::read_frame(&mut reader) {
-            // a newer widget may send messages this shell doesn't know
-            if let Ok(msg) = proto::decode::<WidgetMsg>(&bytes) {
-                handle(&reader_widget, &reader_conn, &bus, msg);
-            }
-        }
-    });
-    Ok((child, conn, script))
+    // held until the connection is in place: the widget's first message
+    // (`Ready`) waits for it instead of being lost
+    let mut slot = link.conn.lock().unwrap_or_else(|e| e.into_inner());
+    let runtime::Started { send, thread, busy } = (source.entry.start)(setup)?;
+    let conn = Arc::new(Conn { send, ready: AtomicBool::new(false) });
+    *slot = Some(conn.clone());
+    widget.lock().conn = Some(conn.clone());
+    drop(slot);
+    Ok(Running { thread, busy, conn })
 }
 
-/// Handles a message of a widget, on its reader thread.
+/// Handles a message of a widget, on the widget's thread.
 fn handle(widget: &Arc<Widget>, conn: &Arc<Conn>, bus: &Bus, msg: WidgetMsg) {
     match msg {
-        WidgetMsg::Ready { api } => {
-            if api != API_VERSION {
-                widget.lock().api_mismatch = Some(api);
-                return;
-            }
+        WidgetMsg::Ready => {
             let (surfaces, activate, query) = {
                 let mut inner = widget.lock();
                 inner.status = Some(Status::Running);
@@ -815,31 +758,12 @@ fn handle(widget: &Arc<Widget>, conn: &Arc<Conn>, bus: &Bus, msg: WidgetMsg) {
             inner.subscriptions.remove(&kind);
             inner.sent.remove(&kind);
         }
-        WidgetMsg::Frame { surface, width, height, runs } => {
+        WidgetMsg::Frame { surface, buffer } => {
             let target = widget.lock().surfaces.get(&surface).cloned();
             if let Some(target) = target {
-                {
-                    let mut raw = target.raw.lock().unwrap_or_else(|e| e.into_inner());
-                    if (raw.area.width, raw.area.height) != (width, height) {
-                        *raw = cells::empty(width, height);
-                    }
-                    cells::apply(&mut raw, &runs);
-                }
+                *target.raw.lock().unwrap_or_else(|e| e.into_inner()) = buffer;
                 resolve_images(widget, &target);
             }
-        }
-        WidgetMsg::Request { id, surface: _, action } => {
-            let (conn, bus) = (conn.clone(), bus.clone());
-            let Some(host) = widget.host.upgrade() else { return };
-            let output = widget.lock().surfaces.values().find_map(|s| s.info.lock().unwrap_or_else(|e| e.into_inner()).output().map(String::from));
-            // actions may block (D-Bus, compositor IPC): not on the reader thread
-            std::thread::spawn(move || {
-                let host = Host(host);
-                let activate = |name: &str| host.activate(name, output.clone());
-                let ctx = state::ActCtx { bus: &bus, services: host.services(), activate: &activate };
-                let result = state::act(&ctx, action);
-                conn.send(HostMsg::Reply { id, result });
-            });
         }
         WidgetMsg::OpenPopup { parent, spec } => {
             if let Some(host) = widget.host.upgrade() {
@@ -901,7 +825,7 @@ fn handle(widget: &Arc<Widget>, conn: &Arc<Conn>, bus: &Bus, msg: WidgetMsg) {
 /// placeholders get the id of an image the shell made for exactly the
 /// cells they cover.
 fn resolve_images(widget: &Widget, surface: &Surface) {
-    use rashell_widget::image::{decode_placeholder, placeholder_id};
+    use crate::widgets::sdk::image::{decode_placeholder, placeholder_id};
     let mut raw = surface.raw.lock().unwrap_or_else(|e| e.into_inner()).clone();
     resolve_blocks(widget, surface, &mut raw);
     // the cells each image covers: (columns, rows)
@@ -958,7 +882,7 @@ fn resolve_images(widget: &Widget, surface: &Surface) {
 
 /// Replaces half-block placeholders with `▀` cells colored from the image.
 fn resolve_blocks(widget: &Widget, surface: &Surface, raw: &mut Buffer) {
-    use rashell_widget::image::{decode_block_placeholder, placeholder_id};
+    use crate::widgets::sdk::image::{decode_block_placeholder, placeholder_id};
     let mut sizes: HashMap<u32, (u16, u16)> = HashMap::new();
     for cell in raw.content() {
         if let (Some((row, col)), Some(id)) = (decode_block_placeholder(cell.symbol()), placeholder_id(cell.fg)) {
@@ -973,7 +897,7 @@ fn resolve_blocks(widget: &Widget, surface: &Surface, raw: &mut Buffer) {
     }
     let images = widget.lock().images.clone();
     for (&id, &(w, h)) in &sizes {
-        if let (Entry::Vacant(slot), Some(image)) = (blocks.entry((id, w, h)), images.get(&id)) {
+        if let (MapEntry::Vacant(slot), Some(image)) = (blocks.entry((id, w, h)), images.get(&id)) {
             slot.insert(crate::images::half_blocks(image, w, h));
         }
     }
@@ -1003,34 +927,49 @@ fn resolve_blocks(widget: &Widget, surface: &Surface, raw: &mut Buffer) {
     }
 }
 
-/// Serves a running widget process until it ends or must be restarted.
-fn run(widget: &Arc<Widget>, host: &HostInner, mut child: Child, conn: Arc<Conn>, source: &Source, script: &Script, stamp: Option<SystemTime>) -> Ended {
-    let started = Instant::now();
+/// The message of a panic.
+fn panic_message(panic: Box<dyn std::any::Any + Send>) -> String {
+    panic.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| panic.downcast_ref::<String>().cloned()).unwrap_or_else(|| "unknown panic".into())
+}
+
+/// Milliseconds since the epoch, as the busy flag counts them.
+fn now_ms() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+}
+
+/// Serves a running widget until it ends or must be restarted: pushes state,
+/// params and theme, and watches its thread.
+fn run(widget: &Arc<Widget>, host: &HostInner, running: Running, source: &Source) -> Ended {
+    let Running { thread, busy, conn } = running;
     let mut config_version = host.bus.config().version();
-    let mut sent_params = params(&widget.name, script, &host.bus.config().get());
+    let mut sent_params = params(&widget.name, &source.entry.meta, &host.bus.config().get());
     let mut sent_theme = theme(&host.bus.config().get());
-    let mut ticks = 0u32;
     let ended = loop {
         std::thread::sleep(TICK);
-        ticks += 1;
-        if let Ok(Some(status)) = child.try_wait() {
-            break Ended::Crashed(format!("exited ({status})"));
+        if thread.is_finished() {
+            return match thread.join() {
+                Err(panic) => Ended::Crashed(format!("panicked: {}", panic_message(panic))),
+                Ok(()) => Ended::Crashed("stopped".into()),
+            };
         }
-        if let Some(api) = widget.lock().api_mismatch {
-            break Ended::Crashed(format!("built for widget API {api}, the shell speaks {API_VERSION}: rebuild it"));
-        }
-        if !conn.ready.load(Ordering::Acquire) && started.elapsed() > HELLO_TIMEOUT {
-            break Ended::Crashed("didn't answer the shell".into());
+        // stuck in its own code: its last frame stays, marked
+        let since = busy.load(Ordering::Relaxed);
+        let hung = since != 0 && now_ms().saturating_sub(since) > HUNG.as_millis() as u64;
+        {
+            let mut inner = widget.lock();
+            match (&inner.status, hung) {
+                (Some(Status::Running), true) => {
+                    crate::log::warn!("widget {} is not responding", widget.name);
+                    inner.status = Some(Status::NotResponding);
+                }
+                (Some(Status::NotResponding), false) => inner.status = Some(Status::Running),
+                _ => {}
+            }
         }
         if finished(widget, host) {
             break Ended::Done;
         }
         if std::mem::take(&mut widget.lock().restart) {
-            break Ended::Changed;
-        }
-        // once a second: the script and its source
-        if ticks.is_multiple_of(20) && modified(&source.script) != stamp {
-            crate::log::info!("widget {} changed, restarting", widget.name);
             break Ended::Changed;
         }
         let version = host.bus.config().version();
@@ -1040,7 +979,7 @@ fn run(widget: &Arc<Widget>, host: &HostInner, mut child: Child, conn: Arc<Conn>
             if host.source(&widget.name, &config).as_ref() != Some(source) {
                 break Ended::Changed;
             }
-            let new_params = params(&widget.name, script, &config);
+            let new_params = params(&widget.name, &source.entry.meta, &config);
             if new_params != sent_params {
                 conn.send(HostMsg::Params(new_params.clone()));
                 sent_params = new_params;
@@ -1056,16 +995,16 @@ fn run(widget: &Arc<Widget>, host: &HostInner, mut child: Child, conn: Arc<Conn>
         }
     };
     conn.send(HostMsg::Shutdown);
-    // a moment to exit on its own, then kill
+    // a moment to finish; a thread can't be killed, one stuck in its own
+    // code is left behind
     let deadline = Instant::now() + Duration::from_millis(500);
-    while Instant::now() < deadline && matches!(child.try_wait(), Ok(None)) {
-        std::thread::sleep(Duration::from_millis(20));
+    while Instant::now() < deadline && !thread.is_finished() {
+        std::thread::sleep(Duration::from_millis(10));
     }
-    let _ = child.kill();
-    let _ = child.wait();
-    let mut inner = widget.lock();
-    inner.conn = None;
-    inner.pid = None;
+    if !thread.is_finished() {
+        crate::log::warn!("widget {} didn't stop, leaving its thread behind", widget.name);
+    }
+    widget.lock().conn = None;
     ended
 }
 
@@ -1086,26 +1025,60 @@ fn publish(widget: &Arc<Widget>, host: &HostInner, conn: &Conn) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::widgets::Origin;
+    use crate::widgets::Meta;
+    use crate::widgets::sdk::prelude::*;
 
-    /// The bundled template widget, built by cargo next to the test binary.
-    fn template() -> Option<Source> {
-        let deps = std::env::current_exe().ok()?.parent()?.to_path_buf();
-        let binary = deps.parent()?.join("rashell-widget-template");
-        if !binary.is_file() {
-            eprintln!("{} is not built, skipping", binary.display());
-            return None;
-        }
-        let script = super::super::bundled_dir()?.join("template.rs");
-        Some(Source { name: "template-test".into(), script, origin: Origin::Bundled, prebuilt: Some(binary) })
+    /// A widget to test the host with: shows " hello ", counts clicks, and
+    /// on `rashell msg widget send` panics (`"crash"`) or blocks (`"hang"`).
+    struct Probe {
+        clicks: u32,
     }
 
+    impl RashellWidget for Probe {
+        type Message = ();
+
+        fn new(_ctx: &mut Ctx<Self>) -> Self {
+            Probe { clicks: 0 }
+        }
+
+        fn update(&mut self, _ctx: &mut Ctx<Self>, event: Event<()>) -> Redraw {
+            match event {
+                Event::Click { .. } => {
+                    self.clicks += 1;
+                    Redraw::Yes
+                }
+                Event::External(text) if text.contains("crash") => panic!("asked to crash"),
+                Event::External(text) if text.contains("hang") => {
+                    std::thread::sleep(Duration::from_secs(6));
+                    Redraw::No
+                }
+                _ => Redraw::No,
+            }
+        }
+
+        fn size(&self, _ctx: &Ctx<Self>, surface: &SurfaceInfo) -> (u16, u16) {
+            (self.text().chars().count() as u16, 1).min(surface.max)
+        }
+
+        fn render(&mut self, _ctx: &Ctx<Self>, _surface: &SurfaceInfo, buf: &mut Buffer, _ui: &mut Ui) {
+            buf.set_stringn(0, 0, self.text(), buf.area.width as usize, Style::new());
+        }
+    }
+
+    impl Probe {
+        fn text(&self) -> String {
+            if self.clicks == 0 { " hello ".into() } else { format!(" hello ×{} ", self.clicks) }
+        }
+    }
+
+    static PROBE: &[Entry] = &[Entry { meta: Meta { name: "probe", surfaces: &["bar"], launcher: None, params: "" }, start: runtime::start::<Probe> }];
+
     fn text(handle: &SurfaceHandle) -> String {
-        handle.frame(|f| rashell_widget::testing::text(f).concat())
+        handle.frame(|f| crate::widgets::sdk::testing::text(f).concat())
     }
 
     fn wait_for(what: &str, mut ok: impl FnMut() -> bool) {
-        let deadline = Instant::now() + Duration::from_secs(10);
+        let deadline = Instant::now() + Duration::from_secs(15);
         while !ok() {
             assert!(Instant::now() < deadline, "timed out waiting for {what}");
             std::thread::sleep(Duration::from_millis(20));
@@ -1113,30 +1086,31 @@ mod tests {
     }
 
     #[test]
-    fn runs_a_widget_end_to_end() {
-        let Some(source) = template() else { return };
+    fn widgets_run_crash_and_hang_on_their_own_threads() {
         let (bus, _commands) = Bus::new(Config::default());
-        let host = Host::new(bus.clone(), Services::start(&bus));
-        host.add_source(source);
-        let handle = host.open("template-test", SurfaceKind::bar(None), (40, 1));
+        let host = Host::with_registry(bus.clone(), Services::start(&bus), PROBE);
+        let handle = host.open("probe", SurfaceKind::bar(None), (40, 1));
 
         wait_for("the first frame", || handle.status() == Status::Running && text(&handle) == " hello ");
-        handle.input(Input::Click { x: 1, y: 0, button: rashell_widget::Button::Left });
+        handle.input(Input::Click { x: 1, y: 0, button: crate::widgets::sdk::Button::Left });
         wait_for("the click", || text(&handle) == " hello ×1 ");
-        assert!(host.send_external("template-test", "{\"any\": 1}").is_ok());
-        assert!(host.send_external("template-test", "not json").is_err());
+        assert!(host.send_external("probe", "not json").is_err());
 
-        // a crash restarts it, with a fresh state
-        let pid = host.status_json()[0]["pid"].as_u64().unwrap() as i32;
-        unsafe { libc::kill(pid, libc::SIGKILL) };
-        wait_for("the restart", || host.status_json()[0]["pid"].as_u64().is_some_and(|p| p as i32 != pid) && handle.status() == Status::Running);
-        wait_for("the new frame", || {
-            handle.input(Input::Hover(None));
-            text(&handle) == " hello "
-        });
+        // a panic restarts it with a fresh state; the shell goes on
+        host.send_external("probe", "\"crash\"").unwrap();
+        wait_for("the restart", || handle.status() == Status::Running && text(&handle) == " hello ");
+        assert!(host.log("probe").unwrap().iter().any(|l| l.contains("asked to crash")));
 
-        // a second surface of the same process
-        let second = host.open("template-test", SurfaceKind::bar(Some("X".into())), (3, 1));
+        // stuck in its code: marked, its last frame kept, back when done
+        handle.input(Input::Click { x: 1, y: 0, button: crate::widgets::sdk::Button::Left });
+        wait_for("the click", || text(&handle) == " hello ×1 ");
+        host.send_external("probe", "\"hang\"").unwrap();
+        wait_for("the watchdog", || handle.status() == Status::NotResponding);
+        assert_eq!(text(&handle), " hello ×1 ");
+        wait_for("the recovery", || handle.status() == Status::Running);
+
+        // a second surface of the same widget
+        let second = host.open("probe", SurfaceKind::bar(Some("X".into())), (3, 1));
         wait_for("the second surface", || text(&second) == " he");
         assert_eq!(host.status_json()[0]["surfaces"], 2);
         drop(second);

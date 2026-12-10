@@ -32,11 +32,6 @@ rustPlatform.buildRustPackage {
 
   postInstall = ''
     install -Dm644 config.example.toml $out/share/doc/rashell/config.example.toml
-    # bundled widgets: prebuilt binaries, their scripts, and the SDK user widgets build against
-    mkdir -p $out/libexec/rashell/widgets $out/share/rashell
-    mv $out/bin/rashell-widget-* $out/libexec/rashell/widgets/
-    cp -r widgets $out/share/rashell/widgets
-    cp -r crates/rashell-widget $out/share/rashell/sdk
     wrapProgram $out/bin/rashell \
       --prefix LD_LIBRARY_PATH : ${lib.makeLibraryPath runtimeLibs} \
       --suffix PATH : ${lib.makeBinPath runtimeTools}

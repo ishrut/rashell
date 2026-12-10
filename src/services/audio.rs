@@ -37,7 +37,7 @@ use pw::spa::pod::serialize::PodSerializer;
 use pw::spa::pod::{Object, Pod, Property, PropertyFlags, Value, ValueArray};
 use pw::spa::sys as spa;
 use pw::types::ObjectType;
-use rashell_widget::api::audio::{Audio, AudioAction, Device as ApiDevice, Direction, Stream, Target};
+use crate::widgets::sdk::api::audio::{Audio, AudioAction, Device as ApiDevice, Direction, Stream, Target};
 
 use super::Shared;
 

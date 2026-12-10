@@ -35,7 +35,7 @@ pub fn daylight(place: Option<(f64, f64)>) -> f32 {
     let now = chrono::Utc::now();
     let ramp = |minutes_from_edge: f64| (minutes_from_edge / 45.0 + 0.5).clamp(0.0, 1.0) as f32;
     if let Some((lat, lon)) = place
-        && let Some((rise, set)) = rashell_widget::sun::times(now.ordinal(), lat, lon)
+        && let Some((rise, set)) = crate::widgets::sdk::sun::times(now.ordinal(), lat, lon)
     {
         let m = f64::from(now.hour() * 60 + now.minute()) + f64::from(now.second()) / 60.0;
         // the sun's times may wrap around midnight UTC

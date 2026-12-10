@@ -51,7 +51,7 @@ pub struct ImageScene {
 
 impl ImageScene {
     pub fn load(path: &Path) -> Result<Self, String> {
-        let image = crate::images::load(&rashell_widget::image::ImageSource::File(path.to_string_lossy().into_owned()), "hicolor")?;
+        let image = crate::images::load(&crate::widgets::sdk::image::ImageSource::File(path.to_string_lossy().into_owned()), "hicolor")?;
         Ok(Self { image, cell: (8, 16), scaled: None })
     }
 }
