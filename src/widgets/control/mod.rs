@@ -602,27 +602,26 @@ impl ControlCenter {
         let theme = *ui.theme();
         let tabs = self.tabs();
         let width = buf.area.width;
-        // names when they fit, icons otherwise
-        let named: u16 = tabs.iter().map(|t| t.name().chars().count() as u16 + 3).sum();
+        // icons only, each in the same slot: room on the right for icons a
+        // font draws wider than a cell, so they never run into the next
+        const SLOT: u16 = 4;
         let mut x = 0;
         for (i, tab) in tabs.iter().enumerate() {
-            // the current tab is named when not all fit
-            let label = if named <= width {
-                format!(" {} ", tab.name())
-            } else if i == self.tab {
-                format!(" {} {} ", tab.icon(&theme), tab.name())
-            } else {
-                format!(" {} ", tab.icon(&theme))
-            };
-            let w = label.chars().count() as u16;
-            let rect = Rect::new(x, 0, w, 1).intersection(buf.area);
+            let rect = Rect::new(x, 0, SLOT, 1).intersection(buf.area);
             if rect.is_empty() {
                 break;
             }
             let style = if i == self.tab { Style::new().fg(theme.bg).bg(theme.accent).add_modifier(Modifier::BOLD) } else if ui.hovered(rect) { theme.hover() } else { theme.dimmed() };
-            buf.set_stringn(rect.x, 0, label, rect.width as usize, style);
+            buf.set_style(rect, style);
+            buf.set_stringn(rect.x + 1, 0, tab.icon(&theme), rect.width.saturating_sub(1) as usize, style);
             ui.hit(rect, id(TAB, i));
-            x += w;
+            x += SLOT;
+        }
+        // the current tab's name, apart at the right end
+        let name = tabs.get(self.tab).map(|t| t.name()).unwrap_or_default();
+        let name_x = width.saturating_sub(name.chars().count() as u16 + 1);
+        if name_x > x + 1 {
+            buf.set_stringn(name_x, 0, name, (width - name_x) as usize, theme.dimmed());
         }
         if buf.area.height > 1 {
             buf.set_stringn(0, 1, "─".repeat(width as usize), width as usize, Style::new().fg(theme.border));
