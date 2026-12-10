@@ -279,6 +279,7 @@ pub fn run(config: &Config, args: &[String]) -> Result<(), String> {
             theme: &theme,
             user: &user,
             host: &host,
+            padlock: crate::widgets::kit::icons::get(config.icons).lock,
             typed: password.chars(),
             message: message.as_ref().map(|(m, c)| (m.as_str(), *c)),
             caps,
@@ -381,7 +382,7 @@ mod tests {
                 let area = Rect::new(0, 0, w, h);
                 let mut buf = Buffer::empty(area);
                 for (fade, shake, pulse) in [(1.0, 0.0, 0.0), (0.3, 0.7, 1.0)] {
-                    let view = View { theme: &theme, user: "ishrut", host: "alice", typed: 7, message: None, caps: true, t: 1.0, layout, fade, shake, pulse, info: &info };
+                    let view = View { theme: &theme, user: "ishrut", host: "alice", padlock: "#", typed: 7, message: None, caps: true, t: 1.0, layout, fade, shake, pulse, info: &info };
                     stars(&mut buf, area, &view);
                     draw(&mut buf, area, &view);
                 }

@@ -33,6 +33,8 @@ pub(super) struct View<'a> {
     pub(super) theme: &'a Theme,
     pub(super) user: &'a str,
     pub(super) host: &'a str,
+    /// The icon set's padlock, in the password box's title.
+    pub(super) padlock: &'a str,
     pub(super) typed: usize,
     pub(super) message: Option<(&'a str, Color)>,
     pub(super) caps: bool,
@@ -158,7 +160,7 @@ pub(super) fn password_box(buf: &mut Buffer, rect: Rect, v: &View) {
     let block = theme
         .block()
         .border_style(Style::new().fg(border))
-        .title(Span::styled(format!(" locked · {}@{} ", v.user, v.host), Style::new().fg(theme.accent).add_modifier(Modifier::BOLD)))
+        .title(Span::styled(format!(" {}  {}@{} ", v.padlock, v.user, v.host), Style::new().fg(theme.accent).add_modifier(Modifier::BOLD)))
         .style(Style::new().bg(theme.surface));
     let inner = block.inner(rect);
     Clear.render(rect, buf);
@@ -170,7 +172,8 @@ pub(super) fn password_box(buf: &mut Buffer, rect: Rect, v: &View) {
     let message = match (v.message, v.caps) {
         (Some((m, c)), _) => Span::styled(m.to_string(), Style::new().fg(c)),
         (None, true) => Span::styled("caps lock is on", Style::new().fg(theme.yellow).add_modifier(Modifier::BOLD)),
-        (None, false) => Span::styled("type your password", Style::new().fg(theme.dim)),
+        // nothing to say: no hint, the box speaks for itself
+        (None, false) => Span::raw(""),
     };
     let lines = vec![
         Line::default(),
