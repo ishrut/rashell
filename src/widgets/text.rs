@@ -8,7 +8,7 @@
 //! color = "accent"
 //! ```
 
-use crate::widgets::sdk::prelude::*;
+use crate::widgets::kit::prelude::*;
 
 use crate::widgets::Meta;
 
@@ -94,7 +94,7 @@ impl RashellWidget for Text {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::widgets::sdk::testing::{Harness, text};
+    use crate::widgets::kit::testing::{Harness, text};
 
     #[test]
     fn draws_at_any_size() {

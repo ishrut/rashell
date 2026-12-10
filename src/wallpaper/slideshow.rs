@@ -5,8 +5,8 @@
 
 use std::time::{Duration, Instant};
 
-use crate::bus::Bus;
-use crate::config::WallpaperConfig;
+use crate::core::bus::Bus;
+use crate::core::config::WallpaperConfig;
 
 /// The wallpapers of a slideshow: names as they are, folders as their
 /// pictures (sorted), `~/` expanded.
@@ -62,10 +62,10 @@ fn set(bus: &Bus, name: &str) {
     let config = bus.config().get();
     match super::select(&config, "set", Some(name)) {
         Ok(name) => {
-            crate::log::info!("wallpaper: {name}");
+            crate::core::log::info!("wallpaper: {name}");
             bus.wallpaper_changed();
         }
-        Err(e) => crate::log::warn!("wallpaper: {e}"),
+        Err(e) => crate::core::log::warn!("wallpaper: {e}"),
     }
 }
 

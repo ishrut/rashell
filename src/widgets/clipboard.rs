@@ -2,10 +2,10 @@
 //! click copies an entry again, Delete or a right click removes it.
 //! In the launcher, `#` searches the history.
 
-use crate::widgets::sdk::api::clipboard::{Clipboard, ClipboardAction};
-use crate::widgets::sdk::launcher::{Item, Query, fuzzy};
-use crate::widgets::sdk::prelude::*;
-use crate::widgets::sdk::ui::{ellipsize, scroll_offset};
+use crate::widgets::kit::api::clipboard::{Clipboard, ClipboardAction};
+use crate::widgets::kit::launcher::{Item, Query, fuzzy};
+use crate::widgets::kit::prelude::*;
+use crate::widgets::kit::ui::{ellipsize, scroll_offset};
 
 use crate::widgets::{LauncherMeta, Meta};
 
@@ -184,9 +184,9 @@ impl RashellWidget for ClipboardWidget {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::widgets::sdk::api::StateUpdate;
-    use crate::widgets::sdk::messages::Input;
-    use crate::widgets::sdk::testing::{Harness, text};
+    use crate::widgets::kit::api::StateUpdate;
+    use crate::widgets::kit::messages::Input;
+    use crate::widgets::kit::testing::{Harness, text};
 
     fn state() -> StateUpdate {
         StateUpdate::Clipboard(Clipboard { history: vec!["hello world".into(), "two\nlines".into(), "another".into()] })

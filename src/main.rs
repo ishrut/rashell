@@ -1,23 +1,18 @@
 //! rashell: a terminal-themed Wayland shell for niri, built with raclettui.
 
 mod bar;
-mod bus;
 mod compositor;
-mod config;
-mod daemon;
+mod core;
 mod dim;
 mod idle;
 mod images;
 mod desktop;
 mod doctor;
-mod ipc;
 mod launcher;
 mod lock;
 mod location;
-mod log;
 mod notifyd;
 mod osd;
-mod outputs;
 mod polkit;
 mod popup;
 mod profiles;
@@ -27,6 +22,7 @@ mod ui;
 mod wallpaper;
 mod widgets;
 
+use crate::core::{config, daemon, ipc, log, outputs};
 use config::Config;
 use daemon::Component;
 

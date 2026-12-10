@@ -99,7 +99,7 @@ pub fn run(shared: Shared, kick: Kick) {
         let popup_open = shared.wanted(super::Want::NetworkScan);
         let mut network = match &conn {
             Some(conn) => read(conn).unwrap_or_else(|e| {
-                crate::log::debug!("networkmanager: {e}");
+                crate::core::log::debug!("networkmanager: {e}");
                 Network::default()
             }),
             None => Network::default(),
@@ -343,7 +343,7 @@ fn access_points(conn: &Connection, devices: &[Device]) -> zbus::Result<Vec<Acce
 
 fn report(what: &str, result: zbus::Result<()>) {
     if let Err(e) = result {
-        crate::log::warn!("networkmanager {what}: {e}");
+        crate::core::log::warn!("networkmanager {what}: {e}");
     }
 }
 

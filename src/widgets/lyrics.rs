@@ -9,10 +9,10 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use crate::widgets::sdk::api::media::{Media, Player};
-use crate::widgets::sdk::prelude::*;
+use crate::widgets::kit::api::media::{Media, Player};
+use crate::widgets::kit::prelude::*;
 use serde_json::Value;
-use crate::widgets::sdk::ui::ellipsize;
+use crate::widgets::kit::ui::ellipsize;
 
 use crate::widgets::Meta;
 
@@ -327,8 +327,8 @@ impl RashellWidget for LyricsWidget {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::widgets::sdk::api::StateUpdate;
-    use crate::widgets::sdk::testing::{Harness, text};
+    use crate::widgets::kit::api::StateUpdate;
+    use crate::widgets::kit::testing::{Harness, text};
 
     const LRC: &str = "[ar:Band]\n[offset:+500]\n[00:01.00]first\n[00:05.50][00:20.00]chorus\n[00:10.25]second\n";
 

@@ -21,8 +21,8 @@ use ratatui::style::{Modifier, Style};
 use ratatui::widgets::Widget;
 use zbus::zvariant::{OwnedValue, Value};
 
-use crate::bus::Bus;
-use crate::config::Theme;
+use crate::core::bus::Bus;
+use crate::core::config::Theme;
 use crate::ui::{self, Input, Pointer};
 
 const AUTHORITY: &str = "org.freedesktop.PolicyKit1";
@@ -322,18 +322,18 @@ fn authenticate(bus: &Bus, message: &str, action: &str, users: Vec<String>, cook
         return Err("no user to authenticate as".into());
     }
     let theme = bus.config().get().theme;
-    crate::log::debug!("opening the dialog");
+    crate::core::log::debug!("opening the dialog");
     let mut dialog = Dialog::open(bus)?;
-    crate::log::debug!("dialog open");
+    crate::core::log::debug!("dialog open");
     let mut view = View { message: message.to_string(), action: action.to_string(), users, ..View::default() };
     let mut tries = 0;
     while tries < TRIES {
         let user = view.users[view.user].clone();
         let mut helper = Helper::start(&user, cookie)?;
-        crate::log::debug!("helper started for {user}");
+        crate::core::log::debug!("helper started for {user}");
         view.busy = true;
         dialog.show(&view, &theme);
-        crate::log::debug!("shown");
+        crate::core::log::debug!("shown");
         // the conversation: prompts answered from the dialog
         let outcome = loop {
             let Some(line) = helper.line() else { break Step::Failure };
@@ -345,13 +345,13 @@ fn authenticate(bus: &Bus, message: &str, action: &str, users: Vec<String>, cook
                 Some(Step::Failure) => "FAILURE",
                 None => "something else",
             };
-            crate::log::debug!("helper says {kind}");
+            crate::core::log::debug!("helper says {kind}");
             match step(&line) {
                 Some(Step::Prompt(prompt, echo)) => {
                     (view.prompt, view.busy) = (prompt, false);
                     view.echo_text = echo.then(String::new);
                     let answer = dialog.ask(&mut view, &theme, cancel);
-                    crate::log::debug!("the user answered: {}", match answer { Answer::Text(_) => "text", Answer::NextUser => "another user", Answer::Cancel => "cancel" });
+                    crate::core::log::debug!("the user answered: {}", match answer { Answer::Text(_) => "text", Answer::NextUser => "another user", Answer::Cancel => "cancel" });
                     match answer {
                         Answer::Text(mut secret) => {
                             view.busy = true;
@@ -405,7 +405,7 @@ impl Agent {
         self.cancels.lock().unwrap_or_else(|e| e.into_inner()).insert(cookie.clone(), cancel.clone());
         let (tx, rx) = async_channel::bounded(1);
         let (bus, users, request_cookie) = (self.bus.clone(), users(&identities), cookie.clone());
-        crate::log::info!("polkit asks to authenticate for {action_id}");
+        crate::core::log::info!("polkit asks to authenticate for {action_id}");
         let spawned = std::thread::Builder::new().name("polkit-dialog".into()).spawn(move || {
             let result = authenticate(&bus, &message, &action_id, users, &request_cookie, &cancel);
             let _ = tx.send_blocking(result);
@@ -419,7 +419,7 @@ impl Agent {
             Ok(true) => Ok(()),
             Ok(false) => Err(zbus::fdo::Error::Failed("cancelled".into())),
             Err(e) => {
-                crate::log::warn!("polkit authentication: {e}");
+                crate::core::log::warn!("polkit authentication: {e}");
                 Err(zbus::fdo::Error::Failed(e))
             }
         }
@@ -456,12 +456,12 @@ pub fn run(bus: &Bus) {
     let conn = match zbus::blocking::connection::Builder::system().and_then(|b| b.serve_at(AGENT_PATH, agent)).and_then(|b| b.build()) {
         Ok(conn) => conn,
         Err(e) => {
-            crate::log::debug!("no polkit agent: {e}");
+            crate::core::log::debug!("no polkit agent: {e}");
             return;
         }
     };
     let Some(subject) = subject(&conn) else {
-        crate::log::debug!("no polkit agent: no session to serve");
+        crate::core::log::debug!("no polkit agent: no session to serve");
         return;
     };
     let locale = std::env::var("LANG").unwrap_or_else(|_| "en_US.UTF-8".into());
@@ -473,13 +473,13 @@ pub fn run(bus: &Bus) {
         match (enabled, registered, &authority) {
             (true, false, Ok(authority)) => match authority.call_method("RegisterAuthenticationAgent", &(&subject, locale.as_str(), AGENT_PATH)) {
                 Ok(_) => {
-                    crate::log::info!("serving as the polkit agent");
+                    crate::core::log::info!("serving as the polkit agent");
                     registered = true;
                 }
                 // another agent has the session: wait for it to go
                 Err(e) => {
                     if !said {
-                        crate::log::info!("another polkit agent is registered, waiting ({e})");
+                        crate::core::log::info!("another polkit agent is registered, waiting ({e})");
                         said = true;
                     }
                 }

@@ -11,7 +11,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::time::{Duration, Instant};
 
-use crate::widgets::sdk::prelude::*;
+use crate::widgets::kit::prelude::*;
 use ratatui::layout::{Constraint, Layout};
 use ratatui::symbols::Marker;
 use ratatui::widgets::{Axis, Block, BorderType, Chart, Dataset, GraphType, Widget};
@@ -569,7 +569,7 @@ impl Sysmon {
         for (i, (name, celsius)) in self.sensors.iter().enumerate().take(inner.height as usize) {
             let value = format!("{celsius:>5.1}°C");
             let name_w = (inner.width as usize).saturating_sub(value.len() + 1);
-            let line = Line::from(vec![Span::styled(format!("{:<name_w$} ", crate::widgets::sdk::ui::ellipsize(name, name_w)), theme.text()), Span::styled(value, Style::new().fg(heat(theme, temp_heat(*celsius))))]);
+            let line = Line::from(vec![Span::styled(format!("{:<name_w$} ", crate::widgets::kit::ui::ellipsize(name, name_w)), theme.text()), Span::styled(value, Style::new().fg(heat(theme, temp_heat(*celsius))))]);
             buf.set_line(inner.x, inner.y + i as u16, &line, inner.width);
         }
     }
@@ -591,7 +591,7 @@ impl Sysmon {
         }
         buf.set_line(inner.x, inner.y, &Line::from(Span::styled(format!("{:<10}{:>9}{:>9}", "disk", "read/s", "write/s"), theme.dimmed())), inner.width);
         for (i, (name, read, write)) in self.disks.iter().enumerate().take(inner.height.saturating_sub(1) as usize) {
-            let line = format!("{:<10}{:>9}{:>9}", crate::widgets::sdk::ui::ellipsize(name, 9), bytes(*read), bytes(*write));
+            let line = format!("{:<10}{:>9}{:>9}", crate::widgets::kit::ui::ellipsize(name, 9), bytes(*read), bytes(*write));
             buf.set_stringn(inner.x, inner.y + 1 + i as u16, line, inner.width as usize, theme.text());
         }
     }
@@ -607,7 +607,7 @@ impl Sysmon {
         for (i, p) in self.processes.iter().enumerate().take(inner.height.saturating_sub(1) as usize) {
             let line = Line::from(vec![
                 Span::styled(format!("{:>7}  ", p.pid), theme.dimmed()),
-                Span::styled(format!("{:<name_w$}", crate::widgets::sdk::ui::ellipsize(&p.name, name_w)), theme.text()),
+                Span::styled(format!("{:<name_w$}", crate::widgets::kit::ui::ellipsize(&p.name, name_w)), theme.text()),
                 Span::styled(format!("{:>6.1}%", p.cpu), Style::new().fg(heat(theme, p.cpu))),
                 Span::styled(format!("{:>8}", bytes(p.rss as f64)), theme.text()),
             ]);
@@ -684,7 +684,7 @@ impl RashellWidget for Sysmon {
             return surface.max;
         }
         let spans = self.bar_spans(ctx.theme());
-        if crate::widgets::sdk::ui::width(&spans) <= 1 {
+        if crate::widgets::kit::ui::width(&spans) <= 1 {
             return (0, 0);
         }
         surface.extent(&spans)
@@ -703,7 +703,7 @@ impl RashellWidget for Sysmon {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::widgets::sdk::testing::Harness;
+    use crate::widgets::kit::testing::Harness;
 
     #[test]
     fn draws_at_any_size() {
@@ -711,7 +711,7 @@ mod tests {
         h.assert_any_size().assert_popup_any_size().assert_desktop_any_size();
         // with history, every panel filled
         for i in 0..3 {
-            h.event(Event::Timer(crate::widgets::sdk::TimerId(i)));
+            h.event(Event::Timer(crate::widgets::kit::TimerId(i)));
         }
         h.assert_any_size().assert_popup_any_size().assert_desktop_any_size();
     }

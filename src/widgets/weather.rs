@@ -4,10 +4,10 @@
 
 use std::time::Duration;
 
-use crate::widgets::sdk::api::Shell;
-use crate::widgets::sdk::api::shell::Place;
-use crate::widgets::sdk::prelude::*;
-use crate::widgets::sdk::weather::{Location, Report, describe};
+use crate::widgets::kit::api::Shell;
+use crate::widgets::kit::api::shell::Place;
+use crate::widgets::kit::prelude::*;
+use crate::widgets::kit::weather::{Location, Report, describe};
 
 use crate::widgets::Meta;
 
@@ -71,7 +71,7 @@ impl Weather {
             return;
         };
         std::thread::spawn(move || {
-            sender.send(crate::widgets::sdk::weather::fetch(&location));
+            sender.send(crate::widgets::kit::weather::fetch(&location));
         });
     }
 
@@ -192,7 +192,7 @@ impl RashellWidget for Weather {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::widgets::sdk::testing::{Harness, text};
+    use crate::widgets::kit::testing::{Harness, text};
 
     const ANSWER: &str = r#"{"current":{"temperature_2m":14.3,"weather_code":2,"wind_speed_10m":11.0},
         "daily":{"time":["2026-12-09","2026-12-10"],"weather_code":[2,61],"temperature_2m_max":[15.1,12.0],"temperature_2m_min":[6.0,5.5]}}"#;
@@ -210,7 +210,7 @@ mod tests {
 
     #[test]
     fn draws_at_any_size() {
-        let report = crate::widgets::sdk::weather::parse(&serde_json::from_str(ANSWER).unwrap(), "Paris".into()).unwrap();
+        let report = crate::widgets::kit::weather::parse(&serde_json::from_str(ANSWER).unwrap(), "Paris".into()).unwrap();
         let mut h = Harness::<Weather>::new(r#"{"interval":3600}"#);
         h.assert_any_size().assert_popup_any_size().assert_desktop_any_size();
         h.event(Event::Message(Ok(report)));

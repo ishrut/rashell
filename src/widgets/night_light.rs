@@ -5,8 +5,8 @@
 
 use std::time::Duration;
 
-use crate::widgets::sdk::api::{Shell, ShellAction};
-use crate::widgets::sdk::prelude::*;
+use crate::widgets::kit::api::{Shell, ShellAction};
+use crate::widgets::kit::prelude::*;
 
 use crate::widgets::Meta;
 
@@ -45,7 +45,7 @@ impl Default for Params {
 /// Whether it is night at a place, by the sun.
 fn sun_night(params: &Params, now: chrono::DateTime<chrono::Utc>) -> bool {
     use chrono::{Datelike, Timelike};
-    !crate::widgets::sdk::sun::is_day(now.ordinal(), f64::from(now.hour() * 60 + now.minute()), params.latitude, params.longitude)
+    !crate::widgets::kit::sun::is_day(now.ordinal(), f64::from(now.hour() * 60 + now.minute()), params.latitude, params.longitude)
 }
 
 /// Minutes since midnight of `HH:MM`.
@@ -187,6 +187,6 @@ mod tests {
 
     #[test]
     fn draws_at_any_size() {
-        crate::widgets::sdk::testing::Harness::<NightLight>::new("{}").assert_any_size();
+        crate::widgets::kit::testing::Harness::<NightLight>::new("{}").assert_any_size();
     }
 }

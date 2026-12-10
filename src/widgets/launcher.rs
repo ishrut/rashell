@@ -1,6 +1,6 @@
 //! A button opening the launcher.
 
-use crate::widgets::sdk::prelude::*;
+use crate::widgets::kit::prelude::*;
 
 use crate::widgets::Meta;
 
@@ -57,6 +57,6 @@ mod tests {
 
     #[test]
     fn draws_at_any_size() {
-        crate::widgets::sdk::testing::Harness::<Launcher>::new("{}").assert_any_size();
+        crate::widgets::kit::testing::Harness::<Launcher>::new("{}").assert_any_size();
     }
 }

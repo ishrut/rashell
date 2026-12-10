@@ -6,8 +6,8 @@
 use std::time::Duration;
 
 use chrono::{Datelike, Local, NaiveDate, TimeZone};
-use crate::widgets::sdk::api::Calendar;
-use crate::widgets::sdk::prelude::*;
+use crate::widgets::kit::api::Calendar;
+use crate::widgets::kit::prelude::*;
 
 use crate::widgets::Meta;
 
@@ -257,7 +257,7 @@ impl RashellWidget for Clock {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::widgets::sdk::testing::{Harness, text};
+    use crate::widgets::kit::testing::{Harness, text};
 
     #[test]
     fn draws_at_any_size() {
@@ -290,7 +290,7 @@ mod tests {
         let mut h = Harness::<Clock>::new("{}");
         let popup = h.open(SurfaceKind::Popup { parent: None, output: None }, (24, 11));
         let first = text(&h.render(popup))[0].clone();
-        h.input(popup, crate::widgets::sdk::messages::Input::Key(Key::new(KeyCode::Right)));
+        h.input(popup, crate::widgets::kit::messages::Input::Key(Key::new(KeyCode::Right)));
         let next = text(&h.render(popup))[0].clone();
         assert_ne!(first, next);
         assert!(text(&h.render(popup))[2].contains("Mo Tu We"));
@@ -298,8 +298,8 @@ mod tests {
 
     #[test]
     fn shows_events() {
-        use crate::widgets::sdk::api::StateUpdate;
-        use crate::widgets::sdk::api::calendar::Event;
+        use crate::widgets::kit::api::StateUpdate;
+        use crate::widgets::kit::api::calendar::Event;
         let mut h = Harness::<Clock>::new("{}");
         let soon = Local::now().date_naive().and_hms_opt(23, 30, 0).unwrap();
         let start = Local.from_local_datetime(&soon).single().unwrap().timestamp();

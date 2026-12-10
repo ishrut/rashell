@@ -4,8 +4,8 @@
 
 use std::time::Duration;
 
-use crate::widgets::sdk::api::{Shell, ShellAction};
-use crate::widgets::sdk::prelude::*;
+use crate::widgets::kit::api::{Shell, ShellAction};
+use crate::widgets::kit::prelude::*;
 
 use crate::widgets::Meta;
 
@@ -100,9 +100,9 @@ mod tests {
 
     #[test]
     fn draws_at_any_size() {
-        crate::widgets::sdk::testing::Harness::<Caffeine>::new("{}").assert_any_size();
+        crate::widgets::kit::testing::Harness::<Caffeine>::new("{}").assert_any_size();
         let timed = Shell { caffeine: true, caffeine_until: Some(now() + 3900), ..Default::default() };
-        crate::widgets::sdk::testing::Harness::<Caffeine>::new("{}").state(crate::widgets::sdk::api::StateUpdate::Shell(timed)).assert_any_size();
+        crate::widgets::kit::testing::Harness::<Caffeine>::new("{}").state(crate::widgets::kit::api::StateUpdate::Shell(timed)).assert_any_size();
     }
 
     #[test]

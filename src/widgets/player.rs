@@ -5,9 +5,9 @@
 
 use std::path::PathBuf;
 
-use crate::widgets::sdk::api::media::{Control, Media, MediaAction};
-use crate::widgets::sdk::prelude::*;
-use crate::widgets::sdk::ui::{clock, ellipsize, gauge};
+use crate::widgets::kit::api::media::{Control, Media, MediaAction};
+use crate::widgets::kit::prelude::*;
+use crate::widgets::kit::ui::{clock, ellipsize, gauge};
 
 use crate::widgets::Meta;
 
@@ -301,9 +301,9 @@ impl RashellWidget for Player {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::widgets::sdk::api::media::Player as MediaPlayer;
-    use crate::widgets::sdk::api::StateUpdate;
-    use crate::widgets::sdk::testing::{Harness, text};
+    use crate::widgets::kit::api::media::Player as MediaPlayer;
+    use crate::widgets::kit::api::StateUpdate;
+    use crate::widgets::kit::testing::{Harness, text};
 
     fn state() -> StateUpdate {
         let player = MediaPlayer {

@@ -2,10 +2,10 @@
 //! (backlights, and external monitors when `ddcutil` is installed).
 //! Hidden without a display it can change.
 
-use crate::widgets::sdk::api::hardware::{Brightness, BrightnessAction};
-use crate::widgets::sdk::api::ShellAction;
-use crate::widgets::sdk::prelude::*;
-use crate::widgets::sdk::ui::{ellipsize, gauge};
+use crate::widgets::kit::api::hardware::{Brightness, BrightnessAction};
+use crate::widgets::kit::api::ShellAction;
+use crate::widgets::kit::prelude::*;
+use crate::widgets::kit::ui::{ellipsize, gauge};
 
 use crate::widgets::Meta;
 
@@ -139,9 +139,9 @@ impl RashellWidget for BrightnessWidget {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::widgets::sdk::api::hardware::Display;
-    use crate::widgets::sdk::api::StateUpdate;
-    use crate::widgets::sdk::testing::{Harness, text};
+    use crate::widgets::kit::api::hardware::Display;
+    use crate::widgets::kit::api::StateUpdate;
+    use crate::widgets::kit::testing::{Harness, text};
 
     #[test]
     fn draws_at_any_size() {

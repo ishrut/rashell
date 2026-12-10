@@ -7,10 +7,10 @@
 use std::sync::Mutex;
 use std::time::Duration;
 
-use crate::widgets::sdk::api::shell::Place;
+use crate::widgets::kit::api::shell::Place;
 
-use crate::bus::Bus;
-use crate::config::LocationConfig;
+use crate::core::bus::Bus;
+use crate::core::config::LocationConfig;
 
 static CURRENT: Mutex<Option<Place>> = Mutex::new(None);
 
@@ -20,7 +20,7 @@ pub fn current() -> Option<Place> {
 }
 
 fn cache_file() -> std::path::PathBuf {
-    crate::config::state_dir().join("location.json")
+    crate::core::config::state_dir().join("location.json")
 }
 
 /// The place for a configuration: coordinates as given, a city from the
@@ -44,7 +44,7 @@ pub fn run(bus: &Bus) {
             } else if let Some(place) = known(&config) {
                 Some(Some(place))
             } else {
-                match crate::widgets::sdk::weather::geocode(&config.city) {
+                match crate::widgets::kit::weather::geocode(&config.city) {
                     Ok((latitude, longitude, name)) => {
                         let place = Place { name, latitude, longitude };
                         if let Ok(text) = serde_json::to_string(&(&config.city, &place)) {
@@ -53,7 +53,7 @@ pub fn run(bus: &Bus) {
                         Some(Some(place))
                     }
                     Err(e) => {
-                        crate::log::warn!("location: {e}");
+                        crate::core::log::warn!("location: {e}");
                         // offline: try again in a while
                         None
                     }

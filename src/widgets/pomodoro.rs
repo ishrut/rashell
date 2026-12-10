@@ -4,8 +4,8 @@
 
 use std::time::Duration;
 
-use crate::widgets::sdk::api::NotificationAction;
-use crate::widgets::sdk::prelude::*;
+use crate::widgets::kit::api::NotificationAction;
+use crate::widgets::kit::prelude::*;
 
 use crate::widgets::Meta;
 
@@ -147,7 +147,7 @@ impl RashellWidget for Pomodoro {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::widgets::sdk::testing::{Harness, text};
+    use crate::widgets::kit::testing::{Harness, text};
 
     #[test]
     fn counts_down_and_switches() {
@@ -156,7 +156,7 @@ mod tests {
         assert_eq!(text(&h.render_bar((20, 1)))[0].trim_end(), " ◷ 01:00");
         h.event(Event::Activate { output: None });
         for _ in 0..60 {
-            h.event(Event::Timer(crate::widgets::sdk::TimerId(1)));
+            h.event(Event::Timer(crate::widgets::kit::TimerId(1)));
         }
         assert_eq!(h.widget().phase, Phase::Break);
         assert_eq!(h.widget().left, 120);

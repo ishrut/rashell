@@ -72,11 +72,11 @@ pub trait Backend: Send + Sync {
     /// Switches to the next (`next`) or previous keyboard layout.
     fn switch_layout(&self, next: bool) -> Result<(), String>;
     /// Every output (on or off) and how it is set up.
-    fn output_states(&self) -> Vec<(String, crate::config::OutputSettings)> {
+    fn output_states(&self) -> Vec<(String, crate::core::config::OutputSettings)> {
         Vec::new()
     }
     /// Changes how an output is set up, until the compositor restarts.
-    fn configure_output(&self, _name: &str, _settings: &crate::config::OutputSettings) -> Result<(), String> {
+    fn configure_output(&self, _name: &str, _settings: &crate::core::config::OutputSettings) -> Result<(), String> {
         Err("not supported on this compositor".into())
     }
     /// The name of the active keyboard layout.
@@ -115,7 +115,7 @@ pub fn get() -> &'static dyn Backend {
 pub fn spawn_sh(command: &str) {
     let command = ["sh".to_string(), "-c".into(), command.into()];
     if let Err(e) = get().spawn(&command) {
-        crate::log::debug!("{} spawn failed ({e}), spawning directly", get().name());
+        crate::core::log::debug!("{} spawn failed ({e}), spawning directly", get().name());
         crate::ui::spawn_detached("sh", &["-c", command[2].as_str()]);
     }
 }

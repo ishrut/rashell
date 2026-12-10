@@ -102,7 +102,7 @@ pub fn play_file(path: PathBuf) {
     let _ = std::thread::Builder::new().name("sound".into()).spawn(move || {
         let result = decode(&path).and_then(|clip| play(&clip));
         if let Err(e) = result {
-            crate::log::debug!("sound {}: {e}", path.display());
+            crate::core::log::debug!("sound {}: {e}", path.display());
         }
     });
 }

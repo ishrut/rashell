@@ -1,8 +1,8 @@
 //! The workspaces of the bar's monitor. Click one to focus it, scroll to
 //! move between them.
 
-use crate::widgets::sdk::api::Compositor;
-use crate::widgets::sdk::prelude::*;
+use crate::widgets::kit::api::Compositor;
+use crate::widgets::kit::prelude::*;
 
 use crate::widgets::Meta;
 
@@ -81,8 +81,8 @@ impl RashellWidget for Workspaces {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::widgets::sdk::api::{StateUpdate, Workspace};
-    use crate::widgets::sdk::testing::{Harness, text};
+    use crate::widgets::kit::api::{StateUpdate, Workspace};
+    use crate::widgets::kit::testing::{Harness, text};
 
     fn state() -> StateUpdate {
         let ws = |id, idx, output: &str, active| Workspace {

@@ -61,7 +61,7 @@ impl Players {
 
 pub fn run(shared: Shared, kick: Kick) {
     let Ok(conn) = Connection::session() else {
-        crate::log::warn!("no session bus, the player widget is disabled");
+        crate::core::log::warn!("no session bus, the player widget is disabled");
         return;
     };
     loop {
@@ -131,7 +131,7 @@ pub fn control(bus: &str, method: &str) {
         Ok(())
     });
     if let Err(e) = result {
-        crate::log::warn!("player {method} failed: {e}");
+        crate::core::log::warn!("player {method} failed: {e}");
     }
 }
 
@@ -142,7 +142,7 @@ pub fn seek_millis(bus: &str, millis: i64) {
         Ok(())
     });
     if let Err(e) = result {
-        crate::log::warn!("player seek failed: {e}");
+        crate::core::log::warn!("player seek failed: {e}");
     }
 }
 

@@ -6,9 +6,9 @@
 //! change it, click a device to make it the default. Arrows or `jk` change
 //! the output volume, `m` mutes.
 
-use crate::widgets::sdk::api::audio::{Audio, AudioAction, Direction, Target};
-use crate::widgets::sdk::prelude::*;
-use crate::widgets::sdk::ui::{ellipsize, gauge};
+use crate::widgets::kit::api::audio::{Audio, AudioAction, Direction, Target};
+use crate::widgets::kit::prelude::*;
+use crate::widgets::kit::ui::{ellipsize, gauge};
 
 use crate::widgets::Meta;
 
@@ -139,7 +139,7 @@ impl Volume {
             self.slider(buf, ui, y, theme.icons().mic, source.volume, source.muted, Target2::Source);
             y += 1;
         }
-        let section = |this: &mut Self, buf: &mut Buffer, ui: &mut Ui, y: &mut u16, title: &str, devices: &[crate::widgets::sdk::api::audio::Device]| {
+        let section = |this: &mut Self, buf: &mut Buffer, ui: &mut Ui, y: &mut u16, title: &str, devices: &[crate::widgets::kit::api::audio::Device]| {
             if devices.len() < 2 || *y + 2 >= area.height {
                 return;
             }
@@ -274,9 +274,9 @@ impl RashellWidget for Volume {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::widgets::sdk::api::audio::{Device, Stream};
-    use crate::widgets::sdk::api::StateUpdate;
-    use crate::widgets::sdk::testing::{Harness, text};
+    use crate::widgets::kit::api::audio::{Device, Stream};
+    use crate::widgets::kit::api::StateUpdate;
+    use crate::widgets::kit::testing::{Harness, text};
 
     fn audio() -> StateUpdate {
         let device = |id, name: &str, default| Device { id, name: name.into(), description: name.into(), volume: 0.5, muted: false, is_default: default };
@@ -303,7 +303,7 @@ mod tests {
         assert!(text(&h.render_bar((40, 1)))[0].contains("50%"));
         let bar = h.open(SurfaceKind::bar(None), (40, 1));
         h.render(bar);
-        h.input(bar, crate::widgets::sdk::messages::Input::Click { x: 1, y: 0, button: Button::Left });
+        h.input(bar, crate::widgets::kit::messages::Input::Click { x: 1, y: 0, button: Button::Left });
         let popups = h.open_requested_popups();
         let mixer = text(&h.render(popups[0])).join("\n");
         assert!(mixer.contains("output") && mixer.contains("headphones") && mixer.contains("Firefox: mus"), "{mixer}");

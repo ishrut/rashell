@@ -3,11 +3,11 @@
 //! connects or disconnects (pairing and trusting new devices), `t` toggles
 //! trust, `x` forgets a device, `p` toggles the power.
 
-use crate::widgets::sdk::api::bluetooth::{Bluetooth, BluetoothAction, Device};
-use crate::widgets::sdk::api::BluetoothScan;
-use crate::widgets::sdk::prelude::*;
-use crate::widgets::sdk::ui::{ellipsize, scroll_offset};
-use crate::widgets::sdk::RequestId;
+use crate::widgets::kit::api::bluetooth::{Bluetooth, BluetoothAction, Device};
+use crate::widgets::kit::api::BluetoothScan;
+use crate::widgets::kit::prelude::*;
+use crate::widgets::kit::ui::{ellipsize, scroll_offset};
+use crate::widgets::kit::RequestId;
 
 use crate::widgets::Meta;
 
@@ -209,8 +209,8 @@ impl RashellWidget for BluetoothWidget {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::widgets::sdk::api::StateUpdate;
-    use crate::widgets::sdk::testing::{Harness, text};
+    use crate::widgets::kit::api::StateUpdate;
+    use crate::widgets::kit::testing::{Harness, text};
 
     fn state() -> StateUpdate {
         let device = |name: &str, connected, paired| Device {

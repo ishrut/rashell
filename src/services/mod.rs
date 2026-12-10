@@ -32,16 +32,16 @@ use crate::compositor;
 #[derive(Default)]
 pub struct Status {
     pub compositor: compositor::State,
-    pub audio: crate::widgets::sdk::api::Audio,
+    pub audio: crate::widgets::kit::api::Audio,
     pub network: network::Network,
     pub bluetooth: bluetooth::Bluetooth,
     pub player: mpris::Players,
     pub clipboard: Vec<String>,
     pub notifications: notifications::Center,
-    pub tray: crate::widgets::sdk::api::Tray,
-    pub power: crate::widgets::sdk::api::Power,
-    pub brightness: crate::widgets::sdk::api::Brightness,
-    pub calendar: crate::widgets::sdk::api::Calendar,
+    pub tray: crate::widgets::kit::api::Tray,
+    pub power: crate::widgets::kit::api::Power,
+    pub brightness: crate::widgets::kit::api::Brightness,
+    pub calendar: crate::widgets::kit::api::Calendar,
     /// Spectrum levels while a visualizer asks, see [`Shared::spectrum_wanted`].
     pub spectrum: Vec<f32>,
     pub caffeine: bool,
@@ -221,7 +221,7 @@ pub struct Services {
 impl Services {
     /// Starts the services, with the clipboard history size of the
     /// configuration on `bus`.
-    pub fn start(bus: &crate::bus::Bus) -> Self {
+    pub fn start(bus: &crate::core::bus::Bus) -> Self {
         let history_size = bus.config().get().notifications.history_size;
         let shared = Shared::default();
         let _ = GLOBAL.set(shared.clone());
@@ -283,7 +283,7 @@ impl Services {
 }
 
 fn caffeine_file() -> std::path::PathBuf {
-    crate::config::state_dir().join("caffeine")
+    crate::core::config::state_dir().join("caffeine")
 }
 
 /// The caffeine saved by the last run: `Some(None)` until turned off,

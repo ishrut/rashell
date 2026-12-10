@@ -13,17 +13,17 @@
 use std::time::{Duration, Instant};
 
 use raclettui::{Anchor, Layer};
-use crate::widgets::sdk::SurfaceKind;
-use crate::widgets::sdk::messages::Input as WidgetInput;
+use crate::widgets::kit::SurfaceKind;
+use crate::widgets::kit::messages::Input as WidgetInput;
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Position as Pos, Rect};
 use ratatui::style::{Color, Style};
 use ratatui::text::Span;
 use ratatui::widgets::{Borders, Widget};
 
-use crate::bus::Command;
-use crate::config::{BarConfig, BarStyle, Config, Edges, Position};
-use crate::daemon::Instance;
+use crate::core::bus::Command;
+use crate::core::config::{BarConfig, BarStyle, Config, Edges, Position};
+use crate::core::daemon::Instance;
 use crate::popup::{self, Place};
 use crate::ui::{self, Click, Hitboxes, Input, Pointer};
 use crate::widgets::{self, Host, SurfaceHandle};
@@ -62,7 +62,7 @@ pub fn run(instance: &Instance, host: Host, index: usize) -> Result<(), String> 
             .filter(|name| {
                 let exists = host.exists(name, config);
                 if !exists {
-                    crate::log::warn!("no widget named `{name}`, see `rashell widget list`");
+                    crate::core::log::warn!("no widget named `{name}`, see `rashell widget list`");
                 }
                 exists
             })
@@ -217,7 +217,7 @@ impl Bar<'_> {
             "default" => return false,
             "popup" => {
                 if let Err(e) = self.host.activate(handle.name(), self.instance.output.clone()) {
-                    crate::log::warn!("{e}");
+                    crate::core::log::warn!("{e}");
                 }
             }
             "launcher" => {
@@ -225,7 +225,7 @@ impl Bar<'_> {
             }
             other if other.starts_with("popup:") => {
                 if let Err(e) = self.host.activate(&other["popup:".len()..], self.instance.output.clone()) {
-                    crate::log::warn!("{e}");
+                    crate::core::log::warn!("{e}");
                 }
             }
             command => crate::compositor::spawn_sh(command),
@@ -430,7 +430,7 @@ fn center_layout(along: u16, center_len: u16, end_offset: u16) -> Option<u16> {
 
 #[cfg(test)]
 mod tests {
-    use crate::config::Config;
+    use crate::core::config::Config;
 
     #[test]
     fn bars_per_output() {

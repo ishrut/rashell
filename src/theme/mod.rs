@@ -22,10 +22,10 @@ use std::time::Duration;
 use chrono::{Datelike, Local, Timelike};
 use ratatui::style::Color;
 
-use crate::widgets::sdk::sun;
+use crate::widgets::kit::sun;
 
-use crate::bus::Bus;
-use crate::config::{Schedule, Theme, ThemeMode, ThemeSettings};
+use crate::core::bus::Bus;
+use crate::core::config::{Schedule, Theme, ThemeMode, ThemeSettings};
 
 /// The dark-mode toggle's choice, and the scheduled mode it was made in:
 /// it holds until the schedule changes its mind.
@@ -45,7 +45,7 @@ pub struct Choice {
 static CHOICE: Mutex<Option<Choice>> = Mutex::new(None);
 
 fn choice_file() -> std::path::PathBuf {
-    crate::config::state_dir().join("theme")
+    crate::core::config::state_dir().join("theme")
 }
 
 fn mode_name(mode: ThemeMode) -> &'static str {
@@ -115,8 +115,8 @@ pub fn choice() -> Choice {
 /// Makes a choice in the shell, saved for the next start. Picking a palette
 /// while the mode is fixed to the other side switches the mode, so the
 /// palette clicked is the one shown.
-pub fn choose(change: &crate::widgets::sdk::api::ThemeChoice, settings: &ThemeSettings) -> Result<(), String> {
-    use crate::widgets::sdk::api::ThemeChoice;
+pub fn choose(change: &crate::widgets::kit::api::ThemeChoice, settings: &ThemeSettings) -> Result<(), String> {
+    use crate::widgets::kit::api::ThemeChoice;
     let mut next = choice();
     match change {
         ThemeChoice::Reset => next = Choice::default(),
@@ -145,15 +145,15 @@ pub fn choose(change: &crate::widgets::sdk::api::ThemeChoice, settings: &ThemeSe
 }
 
 /// The palettes for the shell's `Shell` topic, the wallpaper's last.
-pub fn palette_list() -> Vec<crate::widgets::sdk::api::PaletteInfo> {
+pub fn palette_list() -> Vec<crate::widgets::kit::api::PaletteInfo> {
     // bg, fg, accent, red, green, yellow, blue, magenta, cyan
     let pick = |c: &palettes::Colors| vec![c[0], c[2], c[5], c[6], c[7], c[8], c[9], c[10], c[11]];
     let mut list: Vec<_> = palettes::PALETTES
         .iter()
-        .map(|p| crate::widgets::sdk::api::PaletteInfo { name: p.name.into(), family: p.family.into(), dark: p.dark, colors: pick(&p.colors) })
+        .map(|p| crate::widgets::kit::api::PaletteInfo { name: p.name.into(), family: p.family.into(), dark: p.dark, colors: pick(&p.colors) })
         .collect();
     let generated = *GENERATED.lock().unwrap_or_else(|e| e.into_inner());
-    list.push(crate::widgets::sdk::api::PaletteInfo { name: "wallpaper".into(), family: "generated".into(), dark: true, colors: generated.map(|(d, _)| pick(&d)).unwrap_or_default() });
+    list.push(crate::widgets::kit::api::PaletteInfo { name: "wallpaper".into(), family: "generated".into(), dark: true, colors: generated.map(|(d, _)| pick(&d)).unwrap_or_default() });
     list
 }
 
@@ -255,7 +255,7 @@ fn palette_theme(settings: &ThemeSettings, dark: bool) -> Theme {
     match palettes::find(name, dark) {
         Some(p) => from_colors(&p.colors, p.dark),
         None => {
-            crate::log::warn!("no palette named `{name}`, see `rashell theme list`");
+            crate::core::log::warn!("no palette named `{name}`, see `rashell theme list`");
             from_colors(&palettes::find("gruvbox", dark).map(|p| p.colors).unwrap_or_default(), dark)
         }
     }
@@ -335,7 +335,7 @@ fn uses_wallpaper(settings: &ThemeSettings) -> bool {
 /// Palettes from a wallpaper: its picture, or a frame of its scene.
 pub fn wallpaper_palettes(name: &str) -> Option<(palettes::Colors, palettes::Colors)> {
     match crate::wallpaper::picture(name) {
-        Some(path) => generate::from_image(&path).map_err(|e| crate::log::warn!("no palette from {}: {e}", path.display())).ok(),
+        Some(path) => generate::from_image(&path).map_err(|e| crate::core::log::warn!("no palette from {}: {e}", path.display())).ok(),
         None => crate::wallpaper::sample(name).map(|frame| generate::from_buffer(&frame)),
     }
 }
@@ -367,7 +367,7 @@ pub fn to_toml(theme: &Theme) -> String {
 
 /// `rashell theme list|show|templates|generate <wallpaper>`.
 pub fn command(args: &[String]) -> Result<(), String> {
-    let config = crate::config::Config::load();
+    let config = crate::core::config::Config::load();
     match args.first().map(String::as_str) {
         Some("list") | None => {
             let current = config.theme_settings.palette.clone().unwrap_or_else(|| "gruvbox".into());
@@ -420,7 +420,7 @@ pub fn run(bus: &Bus) {
         }
         let theme = resolve_tracking(&config.theme_settings);
         if theme != config.theme {
-            crate::log::info!("switching to the {} theme", if theme.dark { "dark" } else { "light" });
+            crate::core::log::info!("switching to the {} theme", if theme.dark { "dark" } else { "light" });
             let mut next = (*config).clone();
             next.theme = theme;
             bus.config().set(next);
@@ -431,7 +431,7 @@ pub fn run(bus: &Bus) {
                 && last.is_none_or(|l| l.dark != theme.dark)
                 && let Err(e) = crate::services::set_color_scheme(theme.dark)
             {
-                crate::log::debug!("color-scheme: {e}");
+                crate::core::log::debug!("color-scheme: {e}");
             }
             templates::write_all(&config.theme_settings.templates, &theme);
             last = Some(theme);

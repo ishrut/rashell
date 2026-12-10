@@ -189,7 +189,7 @@ fn connect() -> std::io::Result<UnixStream> {
 
 /// Sends a request and returns the `Ok` value of the reply.
 /// How an output of niri's `Outputs` answer is set up.
-fn output_settings(output: &Value) -> crate::config::OutputSettings {
+fn output_settings(output: &Value) -> crate::core::config::OutputSettings {
     let logical = &output["logical"];
     let mode = output["current_mode"].as_u64().and_then(|i| output["modes"].get(i as usize)).map(|m| {
         let hz = m["refresh_rate"].as_f64().unwrap_or(0.0) / 1000.0;
@@ -200,7 +200,7 @@ fn output_settings(output: &Value) -> crate::config::OutputSettings {
         "Flipped" => "flipped".to_string(),
         t => t.replace("Flipped", "flipped-"),
     });
-    crate::config::OutputSettings {
+    crate::core::config::OutputSettings {
         off: output["current_mode"].is_null(),
         mode,
         scale: logical["scale"].as_f64(),
@@ -211,7 +211,7 @@ fn output_settings(output: &Value) -> crate::config::OutputSettings {
 }
 
 /// niri's output actions for settings, in the order to apply them.
-fn output_actions(settings: &crate::config::OutputSettings) -> Result<Vec<Value>, String> {
+fn output_actions(settings: &crate::core::config::OutputSettings) -> Result<Vec<Value>, String> {
     if settings.off {
         return Ok(vec![json!("Off")]);
     }
@@ -332,14 +332,14 @@ impl Backend for Niri {
         action("SwitchLayout", json!({ "layout": if next { "Next" } else { "Prev" } }))
     }
 
-    fn output_states(&self) -> Vec<(String, crate::config::OutputSettings)> {
+    fn output_states(&self) -> Vec<(String, crate::core::config::OutputSettings)> {
         let Ok(Value::Object(outputs)) = request(json!("Outputs")).map(|r| r["Outputs"].clone()) else { return Vec::new() };
         let mut states: Vec<_> = outputs.into_iter().map(|(name, o)| (name, output_settings(&o))).collect();
         states.sort_by(|a, b| a.0.cmp(&b.0));
         states
     }
 
-    fn configure_output(&self, name: &str, settings: &crate::config::OutputSettings) -> Result<(), String> {
+    fn configure_output(&self, name: &str, settings: &crate::core::config::OutputSettings) -> Result<(), String> {
         for action in output_actions(settings)? {
             let reply = request(json!({ "Output": { "output": name, "action": action } }))?;
             // niri answers OutputConfigChanged::OutputWasMissing for unknown outputs
@@ -405,11 +405,11 @@ mod tests {
         assert!(actions.contains(&json!({ "Transform": { "transform": "Flipped90" } })));
         assert!(actions.contains(&json!({ "Position": { "position": { "Specific": { "x": 1280, "y": 0 } } } })));
         assert!(output_settings(&serde_json::json!({ "current_mode": null })).off);
-        let off = crate::config::OutputSettings { off: true, ..Default::default() };
+        let off = crate::core::config::OutputSettings { off: true, ..Default::default() };
         assert_eq!(output_actions(&off).unwrap(), [json!("Off")]);
-        let bad = crate::config::OutputSettings { mode: Some("huge".into()), ..Default::default() };
+        let bad = crate::core::config::OutputSettings { mode: Some("huge".into()), ..Default::default() };
         assert!(output_actions(&bad).is_err());
-        let auto = crate::config::OutputSettings { mode: Some("auto".into()), transform: Some("90".into()), ..Default::default() };
+        let auto = crate::core::config::OutputSettings { mode: Some("auto".into()), transform: Some("90".into()), ..Default::default() };
         assert_eq!(output_actions(&auto).unwrap()[1..], [json!({ "Mode": { "mode": "Automatic" } }), json!({ "Transform": { "transform": "90" } })]);
     }
 

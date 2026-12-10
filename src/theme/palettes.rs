@@ -2,7 +2,7 @@
 //! naming the family, or any member, lets dark/light mode pick the right
 //! one.
 
-/// The colors of a palette, in the order of [`Theme`](crate::config::Theme)'s
+/// The colors of a palette, in the order of [`Theme`](crate::core::config::Theme)'s
 /// fields: bg, surface, fg, dim, border, accent, red, green, yellow, blue,
 /// magenta, cyan.
 pub type Colors = [u32; 12];

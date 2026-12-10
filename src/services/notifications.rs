@@ -63,7 +63,7 @@ fn call<B: serde::Serialize + zbus::zvariant::DynamicType>(method: &str, body: &
         Ok(())
     });
     if let Err(e) = result {
-        crate::log::warn!("notifications {method} failed: {e}");
+        crate::core::log::warn!("notifications {method} failed: {e}");
     }
 }
 
@@ -75,7 +75,7 @@ pub fn notify(summary: &str, body: &str, urgency: u8) {
         Ok(())
     });
     if let Err(e) = result {
-        crate::log::warn!("notification \"{summary}\" failed: {e}");
+        crate::core::log::warn!("notification \"{summary}\" failed: {e}");
     }
 }
 

@@ -1,8 +1,8 @@
 //! Dark or light: click to ask applications for the other (GNOME's
 //! `color-scheme`, which GTK, Qt and browsers follow through the portal).
 
-use crate::widgets::sdk::api::{Shell, ShellAction};
-use crate::widgets::sdk::prelude::*;
+use crate::widgets::kit::api::{Shell, ShellAction};
+use crate::widgets::kit::prelude::*;
 
 use crate::widgets::Meta;
 
@@ -60,6 +60,6 @@ impl RashellWidget for DarkMode {
 mod tests {
     #[test]
     fn draws_at_any_size() {
-        crate::widgets::sdk::testing::Harness::<super::DarkMode>::new("{}").assert_any_size();
+        crate::widgets::kit::testing::Harness::<super::DarkMode>::new("{}").assert_any_size();
     }
 }

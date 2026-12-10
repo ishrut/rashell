@@ -1,9 +1,9 @@
 //! The focused window of the bar's monitor: its application icon and title.
 
-use crate::widgets::sdk::api::Compositor;
-use crate::widgets::sdk::desktop::icon_for_app_id;
-use crate::widgets::sdk::prelude::*;
-use crate::widgets::sdk::ui::ellipsize;
+use crate::widgets::kit::api::Compositor;
+use crate::widgets::kit::desktop::icon_for_app_id;
+use crate::widgets::kit::prelude::*;
+use crate::widgets::kit::ui::ellipsize;
 
 use crate::widgets::Meta;
 
@@ -117,8 +117,8 @@ impl RashellWidget for Window {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::widgets::sdk::api::{StateUpdate, Window as W, Workspace};
-    use crate::widgets::sdk::testing::{Harness, text};
+    use crate::widgets::kit::api::{StateUpdate, Window as W, Workspace};
+    use crate::widgets::kit::testing::{Harness, text};
 
     fn state() -> StateUpdate {
         StateUpdate::Compositor(Compositor {

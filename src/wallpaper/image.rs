@@ -51,7 +51,7 @@ pub struct ImageScene {
 
 impl ImageScene {
     pub fn load(path: &Path) -> Result<Self, String> {
-        let image = crate::images::load(&crate::widgets::sdk::image::ImageSource::File(path.to_string_lossy().into_owned()), "hicolor")?;
+        let image = crate::images::load(&crate::widgets::kit::image::ImageSource::File(path.to_string_lossy().into_owned()), "hicolor")?;
         Ok(Self { image, cell: (8, 16), scaled: None })
     }
 }
@@ -73,7 +73,7 @@ impl Scene for ImageScene {
             match picker.new_protocol(picture, Size::new(area.width, area.height), Resize::Scale(None)) {
                 Ok(protocol) => self.scaled = Some((area, self.cell, protocol)),
                 Err(e) => {
-                    crate::log::warn!("the wallpaper picture: {e}");
+                    crate::core::log::warn!("the wallpaper picture: {e}");
                     return;
                 }
             }
@@ -106,7 +106,7 @@ mod tests {
         for (w, h) in [(0, 0), (1, 1), (3, 2), (80, 24)] {
             let area = Rect::new(0, 0, w, h);
             let mut buf = Buffer::empty(area);
-            let (theme, signals, params) = (crate::config::Theme::default(), crate::wallpaper::Signals::default(), toml::Table::new());
+            let (theme, signals, params) = (crate::core::config::Theme::default(), crate::wallpaper::Signals::default(), toml::Table::new());
             scene.draw(&mut buf, area, &Ctx::simple(0.0, &theme, &signals, &params));
         }
     }

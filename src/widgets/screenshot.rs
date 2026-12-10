@@ -1,8 +1,8 @@
 //! Screenshots with the compositor: click to choose an area, right click
 //! for the whole screen, middle click for the focused window.
 
-use crate::widgets::sdk::api::ShellAction;
-use crate::widgets::sdk::prelude::*;
+use crate::widgets::kit::api::ShellAction;
+use crate::widgets::kit::prelude::*;
 
 use crate::widgets::Meta;
 
@@ -56,6 +56,6 @@ impl RashellWidget for Screenshot {
 mod tests {
     #[test]
     fn draws_at_any_size() {
-        crate::widgets::sdk::testing::Harness::<super::Screenshot>::new("{}").assert_any_size();
+        crate::widgets::kit::testing::Harness::<super::Screenshot>::new("{}").assert_any_size();
     }
 }

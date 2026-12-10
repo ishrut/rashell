@@ -88,7 +88,7 @@ pub fn run(shared: Shared) {
             std::thread::sleep(Duration::from_millis(250));
         }
         if let Err(e) = capture(&shared) {
-            crate::log::debug!("spectrum: {e}");
+            crate::core::log::debug!("spectrum: {e}");
             std::thread::sleep(Duration::from_secs(2));
         }
         shared.lock().spectrum = Vec::new();

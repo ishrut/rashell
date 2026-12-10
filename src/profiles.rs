@@ -17,8 +17,8 @@ use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use ratatui::widgets::Widget;
 
-use crate::bus::Bus;
-use crate::config::{Config, DisplayProfile, OutputSettings, Theme};
+use crate::core::bus::Bus;
+use crate::core::config::{Config, DisplayProfile, OutputSettings, Theme};
 use crate::ui::{self, Click, Hitboxes, Input, Pointer};
 
 /// The profile for a set of connected outputs.
@@ -45,19 +45,19 @@ pub fn apply(bus: &Bus, name: &str, confirm: bool) -> Result<(), String> {
     let before = crate::compositor::get().output_states();
     let wanted: Vec<(String, OutputSettings)> = profile.outputs.into_iter().collect();
     apply_settings(&wanted)?;
-    crate::log::info!("applied the display profile {name}");
+    crate::core::log::info!("applied the display profile {name}");
     if confirm {
         let bus = bus.clone();
         crate::services::spawn("display-confirm", move || {
             let seconds = bus.config().get().display.revert_seconds.max(3);
             let kept = ask(&bus, seconds).unwrap_or_else(|e| {
-                crate::log::warn!("could not ask to keep the display settings: {e}");
+                crate::core::log::warn!("could not ask to keep the display settings: {e}");
                 false
             });
             if !kept {
-                crate::log::info!("reverting the display settings");
+                crate::core::log::info!("reverting the display settings");
                 if let Err(e) = apply_settings(&before) {
-                    crate::log::warn!("reverting: {e}");
+                    crate::core::log::warn!("reverting: {e}");
                 }
             }
         });
@@ -98,7 +98,7 @@ pub fn watch(bus: &Bus) {
         if let Some(profile) = matching(&config, &connected) {
             let name = profile.name.clone();
             if let Err(e) = apply(bus, &name, false) {
-                crate::log::warn!("display profile {name}: {e}");
+                crate::core::log::warn!("display profile {name}: {e}");
             }
         }
     }

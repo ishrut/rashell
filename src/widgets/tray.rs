@@ -4,11 +4,11 @@
 
 use std::path::Path;
 
-use crate::widgets::sdk::RequestId;
-use crate::widgets::sdk::api::Reply;
-use crate::widgets::sdk::api::tray::{MenuEntry, Tray, TrayAction, TrayIcon, TrayItem};
-use crate::widgets::sdk::prelude::*;
-use crate::widgets::sdk::ui::ellipsize;
+use crate::widgets::kit::RequestId;
+use crate::widgets::kit::api::Reply;
+use crate::widgets::kit::api::tray::{MenuEntry, Tray, TrayAction, TrayIcon, TrayItem};
+use crate::widgets::kit::prelude::*;
+use crate::widgets::kit::ui::ellipsize;
 
 use crate::widgets::Meta;
 
@@ -254,8 +254,8 @@ impl RashellWidget for TrayWidget {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::widgets::sdk::api::StateUpdate;
-    use crate::widgets::sdk::testing::{Harness, text};
+    use crate::widgets::kit::api::StateUpdate;
+    use crate::widgets::kit::testing::{Harness, text};
 
     fn state() -> StateUpdate {
         let item = |id: &str, title: &str, status: &str| TrayItem {

@@ -30,16 +30,16 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use ratatui::buffer::Buffer;
 use serde_json::{Value, json};
 
-use super::sdk::api::{Action, Reply, StateUpdate, TopicKind};
-use super::sdk::launcher::{Item, Query};
-use super::sdk::messages::{HostMsg, Input, Level, WidgetMsg};
-use super::sdk::runtime::{self, Setup};
-use super::sdk::{Link, PopupSpec, SurfaceId, SurfaceInfo, SurfaceKind, Theme, cells};
+use super::kit::api::{Action, Reply, StateUpdate, TopicKind};
+use super::kit::launcher::{Item, Query};
+use super::kit::messages::{HostMsg, Input, Level, WidgetMsg};
+use super::kit::runtime::{self, Setup};
+use super::kit::{Link, PopupSpec, SurfaceId, SurfaceInfo, SurfaceKind, Theme, cells};
 use super::state::{self, Topics};
 use super::{Entry, Source, WIDGETS, params};
-use crate::bus::Bus;
-use crate::config::Config;
-use crate::daemon::{CRASH_LIMIT, Crashes};
+use crate::core::bus::Bus;
+use crate::core::config::Config;
+use crate::core::daemon::{CRASH_LIMIT, Crashes};
 use crate::popup::Place;
 use crate::services::Services;
 
@@ -160,13 +160,13 @@ impl Widget {
 
     fn set_status(&self, status: Status) {
         if let Status::Failed(error) = &status {
-            crate::log::warn!("widget {}: {}", self.name, error.lines().next().unwrap_or_default());
+            crate::core::log::warn!("widget {}: {}", self.name, error.lines().next().unwrap_or_default());
         }
         self.lock().status = Some(status);
     }
 
     fn log_line(&self, line: &str) {
-        crate::log::debug!("widget {}: {line}", self.name);
+        crate::core::log::debug!("widget {}: {line}", self.name);
         let mut inner = self.lock();
         if inner.log.len() >= LOG_LINES {
             inner.log.pop_front();
@@ -549,7 +549,7 @@ impl HostInner {
         crate::services::spawn(&format!("popup:{}", widget.name), move || {
             let place = place.map(|p| crate::popup::Place { output: output.clone(), ..p }).or(output.map(|o| crate::popup::Place { x: u32::MAX, bar_width: 0, output: Some(o) }));
             if let Err(e) = crate::popup::show(&handle, &spec, place, &config, &close) {
-                crate::log::warn!("popup of {}: {e}", handle.name());
+                crate::core::log::warn!("popup of {}: {e}", handle.name());
             }
             done.store(true, Ordering::Release);
         });
@@ -646,7 +646,7 @@ fn supervise(widget: Arc<Widget>) {
                 continue;
             }
             Ended::Crashed(error) => {
-                crate::log::warn!("widget {}: {error}", widget.name);
+                crate::core::log::warn!("widget {}: {error}", widget.name);
                 widget.log_line(&error);
                 match crashes.record(Instant::now()) {
                     Some(delay) => {
@@ -791,7 +791,7 @@ fn handle(widget: &Arc<Widget>, conn: &Arc<Conn>, bus: &Bus, msg: WidgetMsg) {
             std::thread::spawn(move || {
                 let result = crate::images::load(&source, &theme);
                 if let Err(e) = &result {
-                    crate::log::debug!("widget {}: image: {e}", widget.name);
+                    crate::core::log::debug!("widget {}: image: {e}", widget.name);
                 }
                 let ok = result.is_ok();
                 let surfaces: Vec<Arc<Surface>> = {
@@ -819,10 +819,10 @@ fn handle(widget: &Arc<Widget>, conn: &Arc<Conn>, bus: &Bus, msg: WidgetMsg) {
         WidgetMsg::Log { level, text } => {
             let name = &widget.name;
             match level {
-                Level::Error => crate::log::error!("widget {name}: {text}"),
-                Level::Warn => crate::log::warn!("widget {name}: {text}"),
-                Level::Info => crate::log::info!("widget {name}: {text}"),
-                Level::Debug => crate::log::debug!("widget {name}: {text}"),
+                Level::Error => crate::core::log::error!("widget {name}: {text}"),
+                Level::Warn => crate::core::log::warn!("widget {name}: {text}"),
+                Level::Info => crate::core::log::info!("widget {name}: {text}"),
+                Level::Debug => crate::core::log::debug!("widget {name}: {text}"),
             }
             widget.log_line(&text);
         }
@@ -833,7 +833,7 @@ fn handle(widget: &Arc<Widget>, conn: &Arc<Conn>, bus: &Bus, msg: WidgetMsg) {
 /// placeholders get the id of an image the shell made for exactly the
 /// cells they cover.
 fn resolve_images(widget: &Widget, surface: &Surface) {
-    use crate::widgets::sdk::image::{decode_placeholder, placeholder_id};
+    use crate::widgets::kit::image::{decode_placeholder, placeholder_id};
     let mut raw = surface.raw.lock().unwrap_or_else(|e| e.into_inner()).clone();
     resolve_blocks(widget, surface, &mut raw);
     // the cells each image covers: (columns, rows)
@@ -890,7 +890,7 @@ fn resolve_images(widget: &Widget, surface: &Surface) {
 
 /// Replaces half-block placeholders with `▀` cells colored from the image.
 fn resolve_blocks(widget: &Widget, surface: &Surface, raw: &mut Buffer) {
-    use crate::widgets::sdk::image::{decode_block_placeholder, placeholder_id};
+    use crate::widgets::kit::image::{decode_block_placeholder, placeholder_id};
     let mut sizes: HashMap<u32, (u16, u16)> = HashMap::new();
     for cell in raw.content() {
         if let (Some((row, col)), Some(id)) = (decode_block_placeholder(cell.symbol()), placeholder_id(cell.fg)) {
@@ -973,7 +973,7 @@ fn run(widget: &Arc<Widget>, host: &HostInner, running: Running, source: &Source
             let mut inner = widget.lock();
             match (&inner.status, hung) {
                 (Some(Status::Running), true) => {
-                    crate::log::warn!("widget {} is not responding", widget.name);
+                    crate::core::log::warn!("widget {} is not responding", widget.name);
                     inner.status = Some(Status::NotResponding);
                 }
                 (Some(Status::NotResponding), false) => inner.status = Some(Status::Running),
@@ -1018,7 +1018,7 @@ fn run(widget: &Arc<Widget>, host: &HostInner, running: Running, source: &Source
         std::thread::sleep(Duration::from_millis(10));
     }
     if !thread.is_finished() {
-        crate::log::warn!("widget {} didn't stop, leaving its thread behind", widget.name);
+        crate::core::log::warn!("widget {} didn't stop, leaving its thread behind", widget.name);
     }
     widget.lock().conn = None;
     ended
@@ -1042,7 +1042,7 @@ fn publish(widget: &Arc<Widget>, host: &HostInner, conn: &Conn) {
 mod tests {
     use super::*;
     use crate::widgets::Meta;
-    use crate::widgets::sdk::prelude::*;
+    use crate::widgets::kit::prelude::*;
 
     /// A widget to test the host with: shows " hello ", counts clicks, and
     /// on `rashell msg widget send` panics (`"crash"`) or blocks (`"hang"`).
@@ -1090,7 +1090,7 @@ mod tests {
     static PROBE: &[Entry] = &[Entry { meta: Meta { name: "probe", surfaces: &["bar"], launcher: None, params: "" }, start: runtime::start::<Probe> }];
 
     fn text(handle: &SurfaceHandle) -> String {
-        handle.frame(|f| crate::widgets::sdk::testing::text(f).concat())
+        handle.frame(|f| crate::widgets::kit::testing::text(f).concat())
     }
 
     fn wait_for(what: &str, mut ok: impl FnMut() -> bool) {
@@ -1108,7 +1108,7 @@ mod tests {
         let handle = host.open("probe", SurfaceKind::bar(None), (40, 1));
 
         wait_for("the first frame", || handle.status() == Status::Running && text(&handle) == " hello ");
-        handle.input(Input::Click { x: 1, y: 0, button: crate::widgets::sdk::Button::Left });
+        handle.input(Input::Click { x: 1, y: 0, button: crate::widgets::kit::Button::Left });
         wait_for("the click", || text(&handle) == " hello ×1 ");
         assert!(host.send_external("probe", "not json").is_err());
 
@@ -1118,7 +1118,7 @@ mod tests {
         assert!(host.log("probe").unwrap().iter().any(|l| l.contains("asked to crash")));
 
         // stuck in its code: marked, its last frame kept, back when done
-        handle.input(Input::Click { x: 1, y: 0, button: crate::widgets::sdk::Button::Left });
+        handle.input(Input::Click { x: 1, y: 0, button: crate::widgets::kit::Button::Left });
         wait_for("the click", || text(&handle) == " hello ×1 ");
         host.send_external("probe", "\"hang\"").unwrap();
         wait_for("the watchdog", || handle.status() == Status::NotResponding);

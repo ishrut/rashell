@@ -5,7 +5,7 @@
 use std::time::Duration;
 
 use chrono::Local;
-use crate::widgets::sdk::prelude::*;
+use crate::widgets::kit::prelude::*;
 
 use crate::widgets::Meta;
 
@@ -132,7 +132,7 @@ impl RashellWidget for BigClock {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::widgets::sdk::testing::Harness;
+    use crate::widgets::kit::testing::Harness;
 
     #[test]
     fn draws_at_any_size() {

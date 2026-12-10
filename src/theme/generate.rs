@@ -119,7 +119,7 @@ pub fn from_colors(colors: impl IntoIterator<Item = ([u8; 3], f32)>) -> (Colors,
 
 /// Palettes from an image file.
 pub fn from_image(path: &Path) -> Result<(Colors, Colors), String> {
-    let image = crate::images::load(&crate::widgets::sdk::image::ImageSource::File(path.to_string_lossy().into_owned()), "hicolor")?;
+    let image = crate::images::load(&crate::widgets::kit::image::ImageSource::File(path.to_string_lossy().into_owned()), "hicolor")?;
     let small = image.thumbnail(96, 96);
     let pixels = small.pixels().filter(|(_, _, p)| p.0[3] > 128).map(|(_, _, p)| ([p.0[0], p.0[1], p.0[2]], 1.0));
     Ok(from_colors(pixels.collect::<Vec<_>>()))

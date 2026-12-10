@@ -13,7 +13,7 @@ use raclettui::{WgpuWindow, WindowBuilder};
 use ratatui::Terminal;
 use ratatui::layout::{Position, Rect};
 
-use crate::config::Config;
+use crate::core::config::Config;
 
 pub type Term = Terminal<WgpuWindow>;
 
@@ -45,7 +45,7 @@ pub fn cell_metrics(builder: &WindowBuilder) -> (u32, u32) {
     *cache.entry(key).or_insert_with(|| match builder.cell_size() {
         Ok(size) => size,
         Err(e) => {
-            crate::log::warn!("cannot load the font ({e}), guessing the cell size");
+            crate::core::log::warn!("cannot load the font ({e}), guessing the cell size");
             ((builder.font_size * 0.6).ceil() as u32, (builder.font_size * 1.2).ceil() as u32)
         }
     })
@@ -196,7 +196,7 @@ pub fn spawn_detached(program: &str, args: &[&str]) {
         Ok(mut child) => {
             std::thread::spawn(move || child.wait());
         }
-        Err(e) => crate::log::warn!("failed to run {program}: {e}"),
+        Err(e) => crate::core::log::warn!("failed to run {program}: {e}"),
     }
 }
 

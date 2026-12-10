@@ -1,9 +1,9 @@
 //! Color picker: click, then click a pixel anywhere; its `#rrggbb` is
 //! copied and shown with a swatch.
 
-use crate::widgets::sdk::RequestId;
-use crate::widgets::sdk::api::{Reply, ShellAction};
-use crate::widgets::sdk::prelude::*;
+use crate::widgets::kit::RequestId;
+use crate::widgets::kit::api::{Reply, ShellAction};
+use crate::widgets::kit::prelude::*;
 
 use crate::widgets::Meta;
 
@@ -88,7 +88,7 @@ mod tests {
 
     #[test]
     fn draws_at_any_size() {
-        let mut h = crate::widgets::sdk::testing::Harness::<ColorPicker>::new("{}");
+        let mut h = crate::widgets::kit::testing::Harness::<ColorPicker>::new("{}");
         h.assert_any_size();
         assert_eq!(parse_hex("#ff8000"), Some(Color::Rgb(255, 128, 0)));
     }

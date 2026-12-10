@@ -1,0 +1,49 @@
+//! Theme: dark, light or by the schedule, and every palette with its colors.
+
+use super::*;
+
+impl ControlCenter {
+    /// Dark, light or by the schedule, and the palettes with their colors.
+    pub(super) fn draw_theme(&self, ctx: &Ctx<Self>, buf: &mut Buffer, ui: &mut Ui) {
+        let theme = *ui.theme();
+        let area = buf.area;
+        let Some(shell) = ctx.state::<Shell>() else { return };
+        let mut y = 2;
+        if y < area.height {
+            buf.set_stringn(1, y, "mode", 6, theme.dimmed());
+            let mut x = 7;
+            for (i, mode) in MODES.iter().enumerate() {
+                x += ui.button(buf, x, y, mode, id(THEME_MODE, i), shell.theme_mode == *mode) + 1;
+            }
+            if shell.theme_chosen {
+                let label = "back to config";
+                ui.button(buf, area.width.saturating_sub(label.len() as u16 + 3), y, label, id(THEME_RESET, 0), false);
+            }
+        }
+        y += 2;
+        heading(buf, y, "palettes", &theme);
+        y += 1;
+        let rows = area.height.saturating_sub(y) as usize;
+        let first = self.selected.saturating_sub(rows.saturating_sub(1)).min(shell.palettes.len().saturating_sub(rows));
+        let swatches = 9 * 2;
+        for (i, palette) in shell.palettes.iter().enumerate().skip(first).take(rows) {
+            let in_use = palette.name == shell.palette || palette.family == shell.palette;
+            let mark = if in_use { Span::styled(" ● ", Style::new().fg(theme.green)) } else { ui.dim(" ○ ") };
+            let kind = if palette.name == "wallpaper" { "from the wallpaper" } else if palette.dark { "" } else { "light" };
+            let name_w = (area.width as usize).saturating_sub(swatches + 6);
+            let line = Line::from(vec![mark, ui.text(format!("{:<w$}", ellipsize(&palette.name, name_w.saturating_sub(kind.len() + 1)), w = name_w.saturating_sub(kind.len()))), ui.dim(kind.to_string())]);
+            let rect = Rect::new(0, y, area.width, 1);
+            ui.row(buf, rect, line, id(PALETTE, i), i == self.selected);
+            // the colors, as blocks
+            let x0 = area.width.saturating_sub(swatches as u16 + 1);
+            for (k, color) in palette.colors.iter().enumerate() {
+                let x = x0 + k as u16 * 2;
+                if x + 2 <= area.width {
+                    let c = Color::Rgb((color >> 16) as u8, (color >> 8) as u8, *color as u8);
+                    buf.set_string(x, y, "██", Style::new().fg(c));
+                }
+            }
+            y += 1;
+        }
+    }
+}

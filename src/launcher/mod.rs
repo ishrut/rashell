@@ -1,6 +1,6 @@
 //! The launcher: a search field over the results of launcher providers.
 //!
-//! Providers are widgets (see `crate::widgets::sdk::launcher`) listed in
+//! Providers are widgets (see `crate::widgets::kit::launcher`) listed in
 //! `[launcher] providers`: `apps` for applications, `calc` for arithmetic,
 //! and so on. Every keystroke is a query. A query starting with a
 //! provider's prefix (`=` for calc) goes to that provider only, others go
@@ -18,6 +18,8 @@
 
 pub mod edit;
 
+
+pub mod providers;
 use std::collections::{HashMap, HashSet};
 use std::io::BufRead;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -28,15 +30,15 @@ use image::DynamicImage;
 use raclettui::event::KeyCode;
 use raclettui::widgets::image::{FontSize, Image, Picker, Protocol, Resize};
 use raclettui::{KeyboardInteractivity, Layer};
-use crate::widgets::sdk::image::ImageSource;
-use crate::widgets::sdk::launcher::{Item, fuzzy};
+use crate::widgets::kit::image::ImageSource;
+use crate::widgets::kit::launcher::{Item, fuzzy};
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Constraint, Layout, Rect, Size};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Paragraph, Widget};
 
-use crate::config::{self, Config, LauncherLayout, Theme};
+use crate::core::config::{self, Config, LauncherLayout, Theme};
 use crate::ui::{self, Click, Hitboxes, Input, Pointer};
 use crate::widgets::{Host, Provider, Results};
 
@@ -184,7 +186,7 @@ impl Drop for ResultsGuard<'_> {
 pub fn run(config: &Config, close: &AtomicBool, host: &Host) -> Result<(), String> {
     let providers = host.providers(config);
     if providers.is_empty() {
-        crate::log::warn!("no launcher providers, see `[launcher] providers`");
+        crate::core::log::warn!("no launcher providers, see `[launcher] providers`");
     }
     let (tx, rx) = mpsc::channel();
     host.set_results(Some(tx));
@@ -803,7 +805,7 @@ mod tests {
         let theme = Theme::default();
         let mut item = Item::new("a", "Firefox Web Browser").subtitle("browse").icon("firefox");
         item.badge = Some("flatpak".into());
-        item.actions.push(crate::widgets::sdk::launcher::ItemAction { id: "new".into(), label: "New window".into() });
+        item.actions.push(crate::widgets::kit::launcher::ItemAction { id: "new".into(), label: "New window".into() });
         let entries: Vec<Entry> = (0..30).map(|i| Entry { provider: "apps".into(), item: Item { id: i.to_string(), ..item.clone() } }).collect();
         let mut icons = Icons::new(String::new(), (8, 16), false);
         for (w, h) in [(0, 0), (1, 1), (3, 2), (20, 5), (80, 20)] {

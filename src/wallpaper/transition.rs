@@ -11,7 +11,7 @@ use ratatui::buffer::Buffer;
 use ratatui::style::Color;
 
 use super::mix;
-use crate::config::Theme;
+use crate::core::config::Theme;
 
 pub const KINDS: [&str; 5] = ["dissolve", "wipe", "melt", "scramble", "crt"];
 

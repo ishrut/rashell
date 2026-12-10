@@ -5,7 +5,7 @@ use ratatui::layout::Rect;
 use ratatui::style::Color;
 
 use super::{Ctx, Rng, Scene, mix, put, put_bg};
-use crate::config::Theme;
+use crate::core::config::Theme;
 
 pub fn make(name: &str) -> Option<Box<dyn Scene>> {
     Some(match name {

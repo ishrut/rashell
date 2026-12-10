@@ -22,9 +22,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-use crate::widgets::sdk::prelude::*;
-use crate::widgets::sdk::ui::ellipsize;
-use crate::widgets::sdk::MessageSender;
+use crate::widgets::kit::prelude::*;
+use crate::widgets::kit::ui::ellipsize;
+use crate::widgets::kit::MessageSender;
 
 use crate::widgets::Meta;
 
@@ -190,7 +190,7 @@ impl RashellWidget for CommandWidget {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::widgets::sdk::testing::{Harness, text};
+    use crate::widgets::kit::testing::{Harness, text};
 
     #[test]
     fn draws_at_any_size() {

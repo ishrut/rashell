@@ -1,6 +1,6 @@
 //! Empty room in the bar. Use it several times with `widget = "spacer"`.
 
-use crate::widgets::sdk::prelude::*;
+use crate::widgets::kit::prelude::*;
 
 use crate::widgets::Meta;
 
@@ -61,7 +61,7 @@ mod tests {
 
     #[test]
     fn draws_at_any_size() {
-        crate::widgets::sdk::testing::Harness::<Spacer>::new(r#"{"size":5}"#).assert_any_size();
-        assert_eq!(crate::widgets::sdk::testing::Harness::<Spacer>::new(r#"{"size":5}"#).render_bar((40, 1)).area.width, 5);
+        crate::widgets::kit::testing::Harness::<Spacer>::new(r#"{"size":5}"#).assert_any_size();
+        assert_eq!(crate::widgets::kit::testing::Harness::<Spacer>::new(r#"{"size":5}"#).render_bar((40, 1)).area.width, 5);
     }
 }

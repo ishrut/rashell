@@ -1,10 +1,10 @@
 //! Widgets: what the bar, popups, the desktop and the launcher show.
 //!
-//! Each widget is a module here, written with the toolkit in [`sdk`]: a type
-//! implementing [`sdk::RashellWidget`] and its [`Meta`] (name, surfaces,
+//! Each widget is a module here, written with the toolkit in [`kit`]: a type
+//! implementing [`kit::RashellWidget`] and its [`Meta`] (name, surfaces,
 //! params defaults). [`WIDGETS`] lists them all. To add one, write the module,
 //! add it to the list, and give it a `draws_at_any_size` test with
-//! [`sdk::testing::Harness`].
+//! [`kit::testing::Harness`].
 //!
 //! The [`host`] runs every widget instance on its own thread: a widget that
 //! panics restarts, one that hangs keeps its last frame on the bar and is
@@ -17,28 +17,23 @@
 
 pub mod host;
 pub mod preview;
-pub mod sdk;
+pub mod kit;
 pub mod state;
 pub use state::lock_led;
 
-pub mod apps;
 pub mod battery;
 pub mod big_clock;
 pub mod bluetooth;
 pub mod brightness;
 pub mod caffeine;
-pub mod calc;
 pub mod clipboard;
 pub mod clock;
 pub mod color_picker;
 pub mod command;
 pub mod control;
 pub mod dark_mode;
-pub mod emoji;
-pub mod files;
 pub mod keyboard;
 pub mod launcher;
-pub mod list;
 pub mod lyrics;
 pub mod network;
 pub mod night_light;
@@ -49,10 +44,8 @@ pub mod power_profile;
 pub mod power;
 pub mod privacy;
 pub mod recorder;
-pub mod run;
 pub mod screenshot;
 pub mod spacer;
-pub mod ssh;
 pub mod sysmon;
 pub mod taskbar;
 pub mod text;
@@ -60,17 +53,15 @@ pub mod tray;
 pub mod visualizer;
 pub mod volume;
 pub mod vpn;
-pub mod wallpapers;
 pub mod weather;
-pub mod web;
 pub mod window;
 pub mod windows;
 pub mod workspaces;
 
 use serde_json::Value;
 
-use crate::config::Config;
-use sdk::runtime::{self, Setup, Started};
+use crate::core::config::Config;
+use kit::runtime::{self, Setup, Started};
 
 pub use host::{Host, Provider, Results, Status, SurfaceHandle};
 
@@ -102,24 +93,24 @@ pub struct Entry {
 
 /// Every widget.
 pub const WIDGETS: &[Entry] = &[
-    Entry { meta: apps::META, start: runtime::start::<apps::Apps> },
+    Entry { meta: crate::launcher::providers::apps::META, start: runtime::start::<crate::launcher::providers::apps::Apps> },
     Entry { meta: battery::META, start: runtime::start::<battery::BatteryWidget> },
     Entry { meta: big_clock::META, start: runtime::start::<big_clock::BigClock> },
     Entry { meta: bluetooth::META, start: runtime::start::<bluetooth::BluetoothWidget> },
     Entry { meta: brightness::META, start: runtime::start::<brightness::BrightnessWidget> },
     Entry { meta: caffeine::META, start: runtime::start::<caffeine::Caffeine> },
-    Entry { meta: calc::META, start: runtime::start::<calc::Calc> },
+    Entry { meta: crate::launcher::providers::calc::META, start: runtime::start::<crate::launcher::providers::calc::Calc> },
     Entry { meta: clipboard::META, start: runtime::start::<clipboard::ClipboardWidget> },
     Entry { meta: clock::META, start: runtime::start::<clock::Clock> },
     Entry { meta: color_picker::META, start: runtime::start::<color_picker::ColorPicker> },
     Entry { meta: command::META, start: runtime::start::<command::CommandWidget> },
     Entry { meta: control::META, start: runtime::start::<control::ControlCenter> },
     Entry { meta: dark_mode::META, start: runtime::start::<dark_mode::DarkMode> },
-    Entry { meta: emoji::META, start: runtime::start::<emoji::Emoji> },
-    Entry { meta: files::META, start: runtime::start::<files::Files> },
+    Entry { meta: crate::launcher::providers::emoji::META, start: runtime::start::<crate::launcher::providers::emoji::Emoji> },
+    Entry { meta: crate::launcher::providers::files::META, start: runtime::start::<crate::launcher::providers::files::Files> },
     Entry { meta: keyboard::META, start: runtime::start::<keyboard::KeyboardWidget> },
     Entry { meta: launcher::META, start: runtime::start::<launcher::Launcher> },
-    Entry { meta: list::META, start: runtime::start::<list::List> },
+    Entry { meta: crate::launcher::providers::list::META, start: runtime::start::<crate::launcher::providers::list::List> },
     Entry { meta: lyrics::META, start: runtime::start::<lyrics::LyricsWidget> },
     Entry { meta: network::META, start: runtime::start::<network::NetworkWidget> },
     Entry { meta: night_light::META, start: runtime::start::<night_light::NightLight> },
@@ -130,10 +121,10 @@ pub const WIDGETS: &[Entry] = &[
     Entry { meta: power::META, start: runtime::start::<power::Power> },
     Entry { meta: privacy::META, start: runtime::start::<privacy::Privacy> },
     Entry { meta: recorder::META, start: runtime::start::<recorder::Recorder> },
-    Entry { meta: run::META, start: runtime::start::<run::Run> },
+    Entry { meta: crate::launcher::providers::run::META, start: runtime::start::<crate::launcher::providers::run::Run> },
     Entry { meta: screenshot::META, start: runtime::start::<screenshot::Screenshot> },
     Entry { meta: spacer::META, start: runtime::start::<spacer::Spacer> },
-    Entry { meta: ssh::META, start: runtime::start::<ssh::Ssh> },
+    Entry { meta: crate::launcher::providers::ssh::META, start: runtime::start::<crate::launcher::providers::ssh::Ssh> },
     Entry { meta: sysmon::META, start: runtime::start::<sysmon::Sysmon> },
     Entry { meta: taskbar::META, start: runtime::start::<taskbar::Taskbar> },
     Entry { meta: text::META, start: runtime::start::<text::Text> },
@@ -141,9 +132,9 @@ pub const WIDGETS: &[Entry] = &[
     Entry { meta: visualizer::META, start: runtime::start::<visualizer::Visualizer> },
     Entry { meta: volume::META, start: runtime::start::<volume::Volume> },
     Entry { meta: vpn::META, start: runtime::start::<vpn::Vpn> },
-    Entry { meta: wallpapers::META, start: runtime::start::<wallpapers::Wallpapers> },
+    Entry { meta: crate::launcher::providers::wallpapers::META, start: runtime::start::<crate::launcher::providers::wallpapers::Wallpapers> },
     Entry { meta: weather::META, start: runtime::start::<weather::Weather> },
-    Entry { meta: web::META, start: runtime::start::<web::Web> },
+    Entry { meta: crate::launcher::providers::web::META, start: runtime::start::<crate::launcher::providers::web::Web> },
     Entry { meta: window::META, start: runtime::start::<window::Window> },
     Entry { meta: windows::META, start: runtime::start::<windows::Windows> },
     Entry { meta: workspaces::META, start: runtime::start::<workspaces::Workspaces> },

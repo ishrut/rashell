@@ -1,8 +1,8 @@
 //! The power profile (power-profiles-daemon): click for the next one.
 //! Hidden without power-profiles-daemon.
 
-use crate::widgets::sdk::api::hardware::{Power, PowerAction};
-use crate::widgets::sdk::prelude::*;
+use crate::widgets::kit::api::hardware::{Power, PowerAction};
+use crate::widgets::kit::prelude::*;
 
 use crate::widgets::Meta;
 
@@ -69,8 +69,8 @@ impl RashellWidget for PowerProfile {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::widgets::sdk::api::StateUpdate;
-    use crate::widgets::sdk::testing::Harness;
+    use crate::widgets::kit::api::StateUpdate;
+    use crate::widgets::kit::testing::Harness;
 
     #[test]
     fn draws_at_any_size() {

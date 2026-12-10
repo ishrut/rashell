@@ -107,7 +107,7 @@ fn call(path: &str, interface: &str, method: &str) {
         Ok(())
     });
     if let Err(e) = result {
-        crate::log::warn!("bluetooth {method} failed: {e}");
+        crate::core::log::warn!("bluetooth {method} failed: {e}");
     }
 }
 
@@ -118,7 +118,7 @@ pub fn set_powered(adapter: &str, powered: bool) {
         Ok(())
     });
     if let Err(e) = result {
-        crate::log::warn!("bluetooth power failed: {e}");
+        crate::core::log::warn!("bluetooth power failed: {e}");
     }
 }
 

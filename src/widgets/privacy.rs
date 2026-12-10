@@ -1,8 +1,8 @@
 //! Shows when an application uses the microphone, a camera or captures the
 //! screen. Hidden otherwise. Click to see which applications.
 
-use crate::widgets::sdk::api::Audio;
-use crate::widgets::sdk::prelude::*;
+use crate::widgets::kit::api::Audio;
+use crate::widgets::kit::prelude::*;
 
 use crate::widgets::Meta;
 
@@ -98,9 +98,9 @@ impl RashellWidget for Privacy {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::widgets::sdk::api::audio::{Direction, Stream};
-    use crate::widgets::sdk::api::StateUpdate;
-    use crate::widgets::sdk::testing::Harness;
+    use crate::widgets::kit::api::audio::{Direction, Stream};
+    use crate::widgets::kit::api::StateUpdate;
+    use crate::widgets::kit::testing::Harness;
 
     #[test]
     fn draws_at_any_size() {

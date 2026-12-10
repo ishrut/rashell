@@ -106,7 +106,7 @@ pub fn load(name: &str) -> Result<toml::Table, String> {
         None => {
             let path = match name.strip_prefix("~/") {
                 Some(rest) => PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(rest),
-                None => crate::config::config_dir().join(name),
+                None => crate::core::config::config_dir().join(name),
             };
             std::fs::read_to_string(&path).map_err(|_| format!("no look `{name}`: not a built-in one (`rashell look list`) nor a file"))?
         }
@@ -156,7 +156,7 @@ pub fn command(args: &[String]) -> Result<(), String> {
             Ok(())
         }
         Some("export") => {
-            let text = crate::config::Config::locate().and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default();
+            let text = crate::core::config::Config::locate().and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default();
             let mut table: toml::Table = text.parse().map_err(|e| format!("config.toml: {e}"))?;
             // the look in use, with the file's own settings over it
             if let Some(name) = table.get("look").and_then(toml::Value::as_str).map(String::from) {
@@ -183,7 +183,7 @@ mod tests {
             let mut config = look.clone();
             merge(&mut config, toml::Table::new());
             let text = toml::to_string(&config).unwrap();
-            assert!(crate::config::Config::parse(&text).is_ok(), "{name}");
+            assert!(crate::core::config::Config::parse(&text).is_ok(), "{name}");
         }
         let mut base = load("pills").unwrap();
         let user: toml::Table = "[bar]\nstyle = \"flat\"\nleft = [\"clock\"]\n".parse().unwrap();

@@ -1,8 +1,8 @@
 //! The keyboard layout (click or scroll for the next one) and the lock keys
 //! that are on (caps, num, scroll lock).
 
-use crate::widgets::sdk::api::Keyboard;
-use crate::widgets::sdk::prelude::*;
+use crate::widgets::kit::api::Keyboard;
+use crate::widgets::kit::prelude::*;
 
 use crate::widgets::Meta;
 
@@ -101,8 +101,8 @@ impl RashellWidget for KeyboardWidget {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::widgets::sdk::api::StateUpdate;
-    use crate::widgets::sdk::testing::{Harness, text};
+    use crate::widgets::kit::api::StateUpdate;
+    use crate::widgets::kit::testing::{Harness, text};
 
     #[test]
     fn draws_at_any_size() {

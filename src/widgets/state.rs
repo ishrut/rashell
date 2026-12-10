@@ -3,12 +3,12 @@
 
 use std::sync::Mutex;
 
-use crate::widgets::sdk::api::{
+use crate::widgets::kit::api::{
     self, Action, BluetoothAction, ClipboardAction, CompositorAction, MediaAction, NetworkAction, NotificationAction, Reply,
     Session, ShellAction, StateUpdate, TopicKind, TrayAction, BrightnessAction, PowerAction,
 };
 
-use crate::bus::{Bus, Command};
+use crate::core::bus::{Bus, Command};
 use crate::compositor;
 use crate::services::{Services, Status, Want, bluetooth, brightness, mpris, network, notifications, power, tray};
 
@@ -284,7 +284,7 @@ pub fn act(ctx: &ActCtx, action: Action) -> Result<Reply, String> {
             ShellAction::Launcher(open) => send(Command::Launcher(open)),
             ShellAction::Activate(name) => done((ctx.activate)(&name)),
             ShellAction::Session(session) => done(session_action(session)),
-            ShellAction::Reload => done(crate::daemon::reload(ctx.bus)),
+            ShellAction::Reload => done(crate::core::daemon::reload(ctx.bus)),
             ShellAction::WallpaperPicker => {
                 crate::wallpaper::picker::toggle(ctx.bus);
                 Ok(Reply::Done)
@@ -486,6 +486,6 @@ fn toast(summary: &str, body: &str) {
         Ok(())
     });
     if let Err(e) = result {
-        crate::log::warn!("toast: {e}");
+        crate::core::log::warn!("toast: {e}");
     }
 }

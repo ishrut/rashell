@@ -37,7 +37,7 @@ use pw::spa::pod::serialize::PodSerializer;
 use pw::spa::pod::{Object, Pod, Property, PropertyFlags, Value, ValueArray};
 use pw::spa::sys as spa;
 use pw::types::ObjectType;
-use crate::widgets::sdk::api::audio::{Audio, AudioAction, Device as ApiDevice, Direction, Stream, Target};
+use crate::widgets::kit::api::audio::{Audio, AudioAction, Device as ApiDevice, Direction, Stream, Target};
 
 use super::Shared;
 
@@ -63,7 +63,7 @@ pub fn start(shared: Shared) -> Handle {
             match run(&shared, rx) {
                 Ok(returned) => rx = returned,
                 Err(e) => {
-                    crate::log::warn!("audio disabled: {e}");
+                    crate::core::log::warn!("audio disabled: {e}");
                     return;
                 }
             }
@@ -374,7 +374,7 @@ fn run(shared: &Shared, rx: pw::channel::Receiver<AudioAction>) -> Result<pw::ch
         Ok(core) => core,
         Err(e) => {
             // not up yet: keep the receiver and try again
-            crate::log::debug!("pipewire: {e}");
+            crate::core::log::debug!("pipewire: {e}");
             return Ok(rx);
         }
     };
@@ -385,7 +385,7 @@ fn run(shared: &Shared, rx: pw::channel::Receiver<AudioAction>) -> Result<pw::ch
     let _core_listener = core
         .add_listener_local()
         .error(move |id, _seq, _res, message| {
-            crate::log::debug!("pipewire error on {id}: {message}");
+            crate::core::log::debug!("pipewire error on {id}: {message}");
             if id == 0
                 && let Some(main_loop) = weak_loop.upgrade()
             {
@@ -582,7 +582,7 @@ fn run(shared: &Shared, rx: pw::channel::Receiver<AudioAction>) -> Result<pw::ch
         let op = action_graph.borrow().act(action);
         match op {
             Ok(op) => op.run(),
-            Err(e) => crate::log::warn!("audio: {e}"),
+            Err(e) => crate::core::log::warn!("audio: {e}"),
         }
     });
 

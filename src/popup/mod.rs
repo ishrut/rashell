@@ -12,14 +12,14 @@ use std::time::Duration;
 
 use raclettui::event::{KeyCode, KeyEvent, KeyModifiers};
 use raclettui::{Anchor, KeyboardInteractivity, Layer};
-use crate::widgets::sdk::messages::{Button, Input as WidgetInput, Key, KeyCode as WidgetKey};
-use crate::widgets::sdk::PopupSpec;
+use crate::widgets::kit::messages::{Button, Input as WidgetInput, Key, KeyCode as WidgetKey};
+use crate::widgets::kit::PopupSpec;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::Span;
 use ratatui::widgets::Widget;
 
-use crate::config::Config;
+use crate::core::config::Config;
 use crate::ui::{self, Click, Input, Pointer};
 use crate::widgets::{Status, SurfaceHandle};
 
@@ -77,8 +77,8 @@ pub fn widget_button(click: Click) -> Button {
 /// Shows a widget's popup surface until it closes.
 pub fn show(handle: &SurfaceHandle, spec: &PopupSpec, place: Option<Place>, config: &Config, close: &AtomicBool) -> Result<(), String> {
     let edge = match config.bar.position {
-        crate::config::Position::Top | crate::config::Position::Left | crate::config::Position::Right => Anchor::Top,
-        crate::config::Position::Bottom => Anchor::Bottom,
+        crate::core::config::Position::Top | crate::core::config::Position::Left | crate::core::config::Position::Right => Anchor::Top,
+        crate::core::config::Position::Bottom => Anchor::Bottom,
     };
     let builder = ui::builder(config, "rashell-popup", config.font_size)
         .set_layer(Layer::Overlay)
@@ -90,7 +90,7 @@ pub fn show(handle: &SurfaceHandle, spec: &PopupSpec, place: Option<Place>, conf
     let builder = match spec.side {
         // a full-height panel at the side, the keyboard on demand
         Some(side) => {
-            let side = if side == crate::widgets::sdk::Side::Left { Anchor::Left } else { Anchor::Right };
+            let side = if side == crate::widgets::kit::Side::Left { Anchor::Left } else { Anchor::Right };
             builder.set_anchor(Anchor::Top).set_anchor(Anchor::Bottom).set_anchor(side).set_margin(4, 4, 4, 4).set_keyboard_interactivity(KeyboardInteractivity::OnDemand)
         }
         None => builder.set_height(height).set_anchor(edge),

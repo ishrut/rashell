@@ -58,7 +58,7 @@ pub fn start(shared: Shared) -> Handle {
     let (tx, rx) = mpsc::channel();
     super::spawn("display", move || {
         if let Err(e) = run(&shared, rx) {
-            crate::log::warn!("caffeine and night light are unavailable: {e}");
+            crate::core::log::warn!("caffeine and night light are unavailable: {e}");
         }
     });
     Handle(tx)
@@ -298,7 +298,7 @@ impl Dispatch<ZwlrGammaControlV1, ()> for State {
                 state.apply_gamma();
             }
             zwlr_gamma_control_v1::Event::Failed => {
-                crate::log::warn!("night light: the compositor refused the gamma control");
+                crate::core::log::warn!("night light: the compositor refused the gamma control");
                 state.gamma.retain(|(c, _)| c != control);
             }
             _ => {}
@@ -382,7 +382,7 @@ fn run(shared: &Shared, rx: Receiver<Request>) -> Result<(), String> {
                         (Ok(()), Request::Caffeine(on)) => status.caffeine = on,
                         (Ok(()), Request::NightLight(temperature)) => status.night_light = temperature,
                         (Ok(()), Request::Corners(_)) => {}
-                        (Err(e), _) => crate::log::warn!("{e}"),
+                        (Err(e), _) => crate::core::log::warn!("{e}"),
                     }
                 }
                 Err(mpsc::TryRecvError::Empty) => break,

@@ -22,8 +22,8 @@ use wayland_protocols::ext::idle_notify::v1::client::{
     ext_idle_notifier_v1::ExtIdleNotifierV1,
 };
 
-use crate::bus::{Bus, Command};
-use crate::config::Config;
+use crate::core::bus::{Bus, Command};
+use crate::core::config::Config;
 use crate::services::Shared;
 
 /// The stages, in order.
@@ -112,7 +112,7 @@ wayland_client::delegate_noop!(State: ignore wl_seat::WlSeat);
 wayland_client::delegate_noop!(State: ignore ExtIdleNotifierV1);
 
 fn act(stage: Stage, bus: &Bus, config: &Config) {
-    crate::log::info!("idle: {stage:?}");
+    crate::core::log::info!("idle: {stage:?}");
     let result = match stage {
         Stage::Dim => {
             crate::dim::set(crate::dim::Source::Idle, config.idle.dim_level);
@@ -129,7 +129,7 @@ fn act(stage: Stage, bus: &Bus, config: &Config) {
         }
     };
     if let Err(e) = result {
-        crate::log::warn!("idle {stage:?}: {e}");
+        crate::core::log::warn!("idle {stage:?}: {e}");
     }
 }
 
@@ -144,7 +144,7 @@ pub fn run(bus: &Bus, shared: Shared) {
     while !bus.stopping() {
         if bus.config().get().idle.enabled {
             if let Err(e) = manage(bus, &shared) {
-                crate::log::warn!("idle management stopped: {e}");
+                crate::core::log::warn!("idle management stopped: {e}");
                 std::thread::sleep(Duration::from_secs(10));
             }
         } else {

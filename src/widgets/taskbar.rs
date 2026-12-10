@@ -2,9 +2,9 @@
 //! grouped by workspace, as icons. A click focuses a window, or starts a
 //! pinned application that isn't running.
 
-use crate::widgets::sdk::api::{Compositor, Window};
-use crate::widgets::sdk::desktop::{for_app_id, icon_for_app_id};
-use crate::widgets::sdk::prelude::*;
+use crate::widgets::kit::api::{Compositor, Window};
+use crate::widgets::kit::desktop::{for_app_id, icon_for_app_id};
+use crate::widgets::kit::prelude::*;
 
 use crate::widgets::Meta;
 
@@ -193,8 +193,8 @@ impl RashellWidget for Taskbar {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::widgets::sdk::api::{StateUpdate, Workspace};
-    use crate::widgets::sdk::testing::{Harness, text};
+    use crate::widgets::kit::api::{StateUpdate, Workspace};
+    use crate::widgets::kit::testing::{Harness, text};
 
     fn state() -> StateUpdate {
         let ws = |id, idx, active| Workspace { id, idx, name: None, output: None, is_active: active, is_focused: active, is_urgent: false };

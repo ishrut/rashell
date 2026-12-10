@@ -6,8 +6,8 @@
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
-use crate::widgets::sdk::SurfaceKind;
-use crate::widgets::sdk::messages::{Button, Input};
+use crate::widgets::kit::SurfaceKind;
+use crate::widgets::kit::messages::{Button, Input};
 
 use super::{Ctx, Scene};
 use crate::widgets::{Host, SurfaceHandle};

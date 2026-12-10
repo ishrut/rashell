@@ -3,7 +3,7 @@
 use wayland_client::protocol::wl_registry;
 use wayland_client::{Connection, Dispatch, QueueHandle};
 
-use crate::config::Config;
+use crate::core::config::Config;
 
 /// Result of one check.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -141,7 +141,7 @@ pub fn run() -> Result<(), String> {
         }
         Err(e) => report.line(Level::Fail, "wayland", format!("cannot connect: {e}")),
     }
-    match crate::outputs::current() {
+    match crate::core::outputs::current() {
         Ok(outputs) if !outputs.is_empty() => {
             let names: Vec<String> = outputs
                 .iter()
@@ -184,7 +184,7 @@ pub fn run() -> Result<(), String> {
     // daemon
     report.check(
         "daemon",
-        crate::ipc::request(&["status".into()])
+        crate::core::ipc::request(&["status".into()])
             .map(|s| format!("running, pid {}", s["pid"]))
             .map_err(|e| e.to_string()),
         Level::Warn,
@@ -201,7 +201,7 @@ pub fn run() -> Result<(), String> {
     report.check("notifications", notification_server(), Level::Warn);
     report.check("networkmanager", bus_name(true, "org.freedesktop.NetworkManager"), Level::Warn);
     report.check("bluez", bus_name(true, "org.bluez"), Level::Warn);
-    let pipewire = crate::config::runtime_dir().join("pipewire-0");
+    let pipewire = crate::core::config::runtime_dir().join("pipewire-0");
     report.check(
         "pipewire (volume)",
         if pipewire.exists() { Ok(pipewire.display().to_string()) } else { Err("no PipeWire socket, the volume widget is hidden".into()) },

@@ -2,8 +2,8 @@
 //! bars, on the desktop and in its popup columns as tall as the surface.
 //! Audio is only captured while the visualizer is shown.
 
-use crate::widgets::sdk::api::Spectrum;
-use crate::widgets::sdk::prelude::*;
+use crate::widgets::kit::api::Spectrum;
+use crate::widgets::kit::prelude::*;
 
 use crate::widgets::Meta;
 
@@ -137,8 +137,8 @@ impl RashellWidget for Visualizer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::widgets::sdk::api::StateUpdate;
-    use crate::widgets::sdk::testing::{Harness, text};
+    use crate::widgets::kit::api::StateUpdate;
+    use crate::widgets::kit::testing::{Harness, text};
 
     #[test]
     fn draws_at_any_size() {

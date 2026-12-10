@@ -5,9 +5,9 @@
 
 use std::time::Duration;
 
-use crate::widgets::sdk::api::{Power as PowerState, Session, ShellAction};
-use crate::widgets::sdk::launcher::{Item, Query, fuzzy};
-use crate::widgets::sdk::prelude::*;
+use crate::widgets::kit::api::{Power as PowerState, Session, ShellAction};
+use crate::widgets::kit::launcher::{Item, Query, fuzzy};
+use crate::widgets::kit::prelude::*;
 
 use crate::widgets::{LauncherMeta, Meta};
 
@@ -229,8 +229,8 @@ impl RashellWidget for Power {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::widgets::sdk::messages::Input;
-    use crate::widgets::sdk::testing::{Harness, text};
+    use crate::widgets::kit::messages::Input;
+    use crate::widgets::kit::testing::{Harness, text};
 
     #[test]
     fn draws_at_any_size() {
@@ -245,13 +245,13 @@ mod tests {
         h.render(popup);
         h.input(popup, Input::Click { x: 1, y: 4, button: Button::Left });
         assert!(text(&h.render(popup))[4].contains("reboot in 5"), "{:?}", text(&h.render(popup)));
-        h.event(Event::Timer(crate::widgets::sdk::TimerId(1)));
+        h.event(Event::Timer(crate::widgets::kit::TimerId(1)));
         assert!(text(&h.render(popup))[4].contains("reboot in 4"));
         // Esc cancels
         h.input(popup, Input::Key(Key::new(KeyCode::Esc)));
         assert!(!text(&h.render(popup))[4].contains(" in "));
         // hibernation shows when the system can
-        h.state(crate::widgets::sdk::api::StateUpdate::Power(PowerState { can_hibernate: true, ..Default::default() }));
+        h.state(crate::widgets::kit::api::StateUpdate::Power(PowerState { can_hibernate: true, ..Default::default() }));
         assert!(h.widget().entries.contains(&Entry::Hibernate));
     }
 }

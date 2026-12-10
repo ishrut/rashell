@@ -1,8 +1,8 @@
 //! VPNs (NetworkManager VPN and WireGuard connections): the active one in
 //! the bar, a click lists them to bring up or down. Hidden without VPNs.
 
-use crate::widgets::sdk::api::network::{Network, NetworkAction};
-use crate::widgets::sdk::prelude::*;
+use crate::widgets::kit::api::network::{Network, NetworkAction};
+use crate::widgets::kit::prelude::*;
 
 use crate::widgets::Meta;
 
@@ -76,9 +76,9 @@ impl RashellWidget for Vpn {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::widgets::sdk::api::network::Connection;
-    use crate::widgets::sdk::api::StateUpdate;
-    use crate::widgets::sdk::testing::Harness;
+    use crate::widgets::kit::api::network::Connection;
+    use crate::widgets::kit::api::StateUpdate;
+    use crate::widgets::kit::testing::Harness;
 
     #[test]
     fn draws_at_any_size() {

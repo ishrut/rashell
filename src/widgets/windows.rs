@@ -3,11 +3,11 @@
 //! Click one to focus it.
 //! In the launcher, `@` searches the windows of every workspace.
 
-use crate::widgets::sdk::api::Compositor;
-use crate::widgets::sdk::desktop::icon_for_app_id;
-use crate::widgets::sdk::launcher::{Item, Query, fuzzy};
-use crate::widgets::sdk::prelude::*;
-use crate::widgets::sdk::ui::ellipsize;
+use crate::widgets::kit::api::Compositor;
+use crate::widgets::kit::desktop::icon_for_app_id;
+use crate::widgets::kit::launcher::{Item, Query, fuzzy};
+use crate::widgets::kit::prelude::*;
+use crate::widgets::kit::ui::ellipsize;
 
 use crate::widgets::{LauncherMeta, Meta};
 
@@ -82,11 +82,11 @@ impl Windows {
         let Some(state) = ctx.state::<Compositor>() else { return Vec::new() };
         let icons = self.icons(surface);
         let windows = state.workspace_windows(surface.output());
-        let short = |w: &crate::widgets::sdk::api::Window| {
+        let short = |w: &crate::widgets::kit::api::Window| {
             let app = w.app_id.clone().unwrap_or_default();
             app.rsplit('.').next().unwrap_or(&app).to_lowercase()
         };
-        let other = |w: &crate::widgets::sdk::api::Window| -> Vec<Span<'static>> {
+        let other = |w: &crate::widgets::kit::api::Window| -> Vec<Span<'static>> {
             let color = if w.is_urgent { theme.red } else { theme.dim };
             if icons { vec![Span::raw(" "), Span::raw(ICON)] } else { vec![Span::styled(format!(" {} ", ellipsize(&short(w), 14)), Style::new().fg(color))] }
         };
@@ -130,7 +130,7 @@ impl Windows {
 }
 
 fn ui_width(spans: &[Span]) -> u16 {
-    crate::widgets::sdk::ui::width(spans)
+    crate::widgets::kit::ui::width(spans)
 }
 
 impl RashellWidget for Windows {
@@ -212,8 +212,8 @@ impl RashellWidget for Windows {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::widgets::sdk::api::{StateUpdate, Window, Workspace};
-    use crate::widgets::sdk::testing::{Harness, text};
+    use crate::widgets::kit::api::{StateUpdate, Window, Workspace};
+    use crate::widgets::kit::testing::{Harness, text};
 
     fn state() -> StateUpdate {
         let window = |id, app: &str, focused| Window {

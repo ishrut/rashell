@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use crate::widgets::sdk::api::tray::{MenuEntry, Tray, TrayIcon, TrayItem};
+use crate::widgets::kit::api::tray::{MenuEntry, Tray, TrayIcon, TrayItem};
 use zbus::blocking::{Connection, Proxy};
 use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
 
@@ -32,7 +32,7 @@ impl Watcher {
         let item = if service.starts_with('/') { format!("{sender}{service}") } else { format!("{service}/StatusNotifierItem") };
         let mut items = self.0.lock().unwrap_or_else(|e| e.into_inner());
         if !items.contains(&item) {
-            crate::log::debug!("tray item {item}");
+            crate::core::log::debug!("tray item {item}");
             items.push(item);
         }
     }
@@ -79,7 +79,7 @@ fn start() -> zbus::Result<Source> {
         .build();
     match own {
         Ok(conn) => {
-            crate::log::info!("serving the tray watcher");
+            crate::core::log::info!("serving the tray watcher");
             Ok(Source::Own(watcher, conn))
         }
         Err(zbus::Error::NameTaken) => {
@@ -87,7 +87,7 @@ fn start() -> zbus::Result<Source> {
             let host = format!("org.kde.StatusNotifierHost-{}", std::process::id());
             conn.request_name(host.as_str())?;
             let _ = Proxy::new(&conn, WATCHER, WATCHER_PATH, WATCHER)?.call_method("RegisterStatusNotifierHost", &(host.as_str(),));
-            crate::log::info!("using the tray watcher of another program");
+            crate::core::log::info!("using the tray watcher of another program");
             Ok(Source::Other(conn))
         }
         Err(e) => Err(e),
@@ -98,7 +98,7 @@ pub fn run(shared: Shared, kick: Kick) {
     let source = match start() {
         Ok(source) => source,
         Err(e) => {
-            crate::log::warn!("no tray: {e}");
+            crate::core::log::warn!("no tray: {e}");
             return;
         }
     };

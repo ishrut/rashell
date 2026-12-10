@@ -18,7 +18,7 @@ pub fn system_signals(name: &'static str, sender: &'static str, kick: Kick) {
     super::spawn(name, move || {
         loop {
             if let Err(e) = follow(sender, &kick) {
-                crate::log::debug!("signals of {sender}: {e}");
+                crate::core::log::debug!("signals of {sender}: {e}");
             }
             std::thread::sleep(Duration::from_secs(30));
         }
@@ -48,7 +48,7 @@ pub fn uevents(name: &'static str, wanted: &'static str, kick: Kick) {
         unsafe {
             let fd = libc::socket(libc::AF_NETLINK, libc::SOCK_DGRAM | libc::SOCK_CLOEXEC, libc::NETLINK_KOBJECT_UEVENT);
             if fd < 0 {
-                crate::log::debug!("no uevents: {}", std::io::Error::last_os_error());
+                crate::core::log::debug!("no uevents: {}", std::io::Error::last_os_error());
                 return;
             }
             let mut addr: libc::sockaddr_nl = std::mem::zeroed();
@@ -56,7 +56,7 @@ pub fn uevents(name: &'static str, wanted: &'static str, kick: Kick) {
             // group 1: the kernel's own events
             addr.nl_groups = 1;
             if libc::bind(fd, (&raw const addr).cast(), std::mem::size_of::<libc::sockaddr_nl>() as u32) < 0 {
-                crate::log::debug!("no uevents: {}", std::io::Error::last_os_error());
+                crate::core::log::debug!("no uevents: {}", std::io::Error::last_os_error());
                 libc::close(fd);
                 return;
             }

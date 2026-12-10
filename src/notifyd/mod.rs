@@ -27,7 +27,7 @@ use image::DynamicImage;
 use raclettui::event::KeyCode;
 use raclettui::widgets::image::{FontSize, Image, Picker, Protocol, Resize};
 use raclettui::{Anchor, KeyboardInteractivity, Layer};
-use crate::widgets::sdk::image::ImageSource;
+use crate::widgets::kit::image::ImageSource;
 use ratatui::layout::{Rect, Size};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
@@ -36,8 +36,8 @@ use serde::{Deserialize, Serialize};
 use zbus::object_server::SignalEmitter;
 use zbus::zvariant::OwnedValue;
 
-use crate::bus::Bus;
-use crate::config::{Config, Theme};
+use crate::core::bus::Bus;
+use crate::core::config::{Config, Theme};
 use crate::services::notifications::{BUS, CENTER, PATH, Wire};
 use crate::ui::{self, Click, Hitboxes, Input, Pointer};
 
@@ -387,7 +387,7 @@ impl CenterServer {
 }
 
 fn history_path() -> PathBuf {
-    crate::config::state_dir().join("notifications.json")
+    crate::core::config::state_dir().join("notifications.json")
 }
 
 /// The history saved by the last run.
@@ -405,10 +405,10 @@ fn save_history(history: &VecDeque<Notification>) {
         Ok(text) => {
             let tmp = path.with_extension("json.tmp");
             if std::fs::write(&tmp, text).and_then(|()| std::fs::rename(&tmp, &path)).is_err() {
-                crate::log::warn!("could not save the notification history to {}", path.display());
+                crate::core::log::warn!("could not save the notification history to {}", path.display());
             }
         }
-        Err(e) => crate::log::warn!("notification history: {e}"),
+        Err(e) => crate::core::log::warn!("notification history: {e}"),
     }
 }
 
@@ -450,7 +450,7 @@ pub fn run(bus: &Bus) -> Result<(), String> {
         dirty: false,
     })));
 
-    crate::log::debug!("requesting {BUS}");
+    crate::core::log::debug!("requesting {BUS}");
     let conn = zbus::blocking::connection::Builder::session()
         .and_then(|b| b.serve_at(PATH, Server(handle.clone())))
         .and_then(|b| b.serve_at(PATH, CenterServer(handle.clone())))
@@ -464,7 +464,7 @@ pub fn run(bus: &Bus) -> Result<(), String> {
             e => format!("could not start the notification daemon: {e}"),
         })?;
     let _ = CENTER;
-    crate::log::info!("serving notifications");
+    crate::core::log::info!("serving notifications");
 
     Popups { config, handle, conn, bus: bus.clone(), protocols: HashMap::new() }.run()
 }
@@ -683,7 +683,7 @@ impl Popups {
                 match ui::open(builder) {
                     Ok((term, events)) => window = Some((term, events, shape)),
                     Err(e) => {
-                        crate::log::warn!("could not show notifications: {e}");
+                        crate::core::log::warn!("could not show notifications: {e}");
                         std::thread::sleep(Duration::from_secs(1));
                         continue;
                     }
@@ -892,10 +892,10 @@ mod tests {
         assert_eq!(quiet(&hours, 12 * 60), Some(false));
         assert_eq!(quiet(&[], 0), None);
         assert!(minutes_until(7, 0) < 1440);
-        let rule = crate::config::NotificationRule { app: "slack*".into(), summary: Some("standup".into()), ..Default::default() };
+        let rule = crate::core::config::NotificationRule { app: "slack*".into(), summary: Some("standup".into()), ..Default::default() };
         assert!(rule.matches("Slack Desktop", "Daily STANDUP"));
         assert!(!rule.matches("Slack", "lunch"));
-        assert!(crate::config::glob("*fox", "firefox") && crate::config::glob("a*c*e", "abcde") && !crate::config::glob("a*c", "ab"));
+        assert!(crate::core::config::glob("*fox", "firefox") && crate::core::config::glob("a*c*e", "abcde") && !crate::core::config::glob("a*c", "ab"));
     }
 
     #[test]

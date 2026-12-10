@@ -10,9 +10,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use image::{DynamicImage, RgbaImage};
-use crate::widgets::sdk::image::ImageSource;
+use crate::widgets::kit::image::ImageSource;
 
-use crate::config;
+use crate::core::config;
 
 /// SVG icons are rasterized at this size; the shell scales them down crisply.
 const SVG_SIZE: u32 = 256;

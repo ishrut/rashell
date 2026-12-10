@@ -10,7 +10,7 @@ use std::time::Duration;
 use raclettui::{Anchor, KeyboardInteractivity, Layer};
 use ratatui::style::{Color, Style};
 
-use crate::bus::Bus;
+use crate::core::bus::Bus;
 use crate::ui;
 
 /// Who asks for dimming.
@@ -100,7 +100,7 @@ pub fn start(bus: &Bus) {
                         });
                         overlays.push((term, events));
                     }
-                    Err(e) => crate::log::warn!("cannot dim: {e}"),
+                    Err(e) => crate::core::log::warn!("cannot dim: {e}"),
                 }
             }
         }

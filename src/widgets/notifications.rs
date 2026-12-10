@@ -11,9 +11,9 @@
 
 use std::collections::HashSet;
 
-use crate::widgets::sdk::api::notifications::{Notification, NotificationAction, Notifications};
-use crate::widgets::sdk::prelude::*;
-use crate::widgets::sdk::ui::ellipsize;
+use crate::widgets::kit::api::notifications::{Notification, NotificationAction, Notifications};
+use crate::widgets::kit::prelude::*;
+use crate::widgets::kit::ui::ellipsize;
 
 use crate::widgets::Meta;
 
@@ -397,9 +397,9 @@ impl RashellWidget for Center {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::widgets::sdk::api::StateUpdate;
-    use crate::widgets::sdk::messages::Input;
-    use crate::widgets::sdk::testing::{Harness, text};
+    use crate::widgets::kit::api::StateUpdate;
+    use crate::widgets::kit::messages::Input;
+    use crate::widgets::kit::testing::{Harness, text};
 
     fn note(id: u32, app: &str) -> Notification {
         Notification { id, app: app.into(), summary: format!("from {app} {id}"), body: "body text".into(), time: now() - 120, urgency: 1, actions: vec![], icon: None }

@@ -8,13 +8,13 @@ use std::time::Duration;
 
 use raclettui::event::EventReader;
 use raclettui::{Anchor, KeyboardInteractivity, Layer};
-use crate::widgets::sdk::SurfaceKind;
-use crate::widgets::sdk::messages::Input as WidgetInput;
+use crate::widgets::kit::SurfaceKind;
+use crate::widgets::kit::messages::Input as WidgetInput;
 use ratatui::layout::Position;
 use ratatui::style::Style;
 
-use crate::config::{Config, DesktopConfig};
-use crate::daemon::Instance;
+use crate::core::config::{Config, DesktopConfig};
+use crate::core::daemon::Instance;
 use crate::popup::widget_button;
 use crate::ui::{self, Input, Pointer, Term};
 use crate::widgets::{Host, Status, SurfaceHandle};
@@ -66,7 +66,7 @@ pub fn run(instance: &Instance, host: Host) -> Result<(), String> {
     let mut panels = Vec::new();
     for (index, entry) in entries(config, instance.output.as_deref()) {
         if !host.exists(&entry.widget, config) {
-            crate::log::warn!("desktop: no widget named `{}`", entry.widget);
+            crate::core::log::warn!("desktop: no widget named `{}`", entry.widget);
             continue;
         }
         let builder = instance

@@ -2,8 +2,8 @@
 //! (peripherals too: mice, headsets) and the power profile. Hidden on
 //! machines without a battery.
 
-use crate::widgets::sdk::api::hardware::{Battery, Power, PowerAction};
-use crate::widgets::sdk::prelude::*;
+use crate::widgets::kit::api::hardware::{Battery, Power, PowerAction};
+use crate::widgets::kit::prelude::*;
 
 use crate::widgets::Meta;
 
@@ -75,7 +75,7 @@ impl BatteryWidget {
             };
             let line = Line::from(vec![
                 Span::styled(format!("{:>4.0}% ", b.percent), Style::new().fg(self.color(&theme, b))),
-                ui.text(format!("{} ", crate::widgets::sdk::ui::ellipsize(&b.name, 20))),
+                ui.text(format!("{} ", crate::widgets::kit::ui::ellipsize(&b.name, 20))),
                 ui.dim(format!("{} {}{time}", b.kind, b.state)),
             ]);
             buf.set_line(0, y, &line, w);
@@ -144,8 +144,8 @@ impl RashellWidget for BatteryWidget {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::widgets::sdk::api::StateUpdate;
-    use crate::widgets::sdk::testing::{Harness, text};
+    use crate::widgets::kit::api::StateUpdate;
+    use crate::widgets::kit::testing::{Harness, text};
 
     fn state() -> StateUpdate {
         let b = |name: &str, kind: &str, percent, system| Battery { name: name.into(), kind: kind.into(), percent, state: "discharging".into(), time_to_empty: Some(3900), time_to_full: None, system, capacity: None };

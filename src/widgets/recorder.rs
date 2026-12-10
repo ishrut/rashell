@@ -2,8 +2,8 @@
 //! screen (screen sharing, OBS, wf-recorder through the portal). Hidden
 //! otherwise.
 
-use crate::widgets::sdk::api::Audio;
-use crate::widgets::sdk::prelude::*;
+use crate::widgets::kit::api::Audio;
+use crate::widgets::kit::prelude::*;
 
 use crate::widgets::Meta;
 
@@ -52,8 +52,8 @@ impl RashellWidget for Recorder {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::widgets::sdk::api::StateUpdate;
-    use crate::widgets::sdk::testing::Harness;
+    use crate::widgets::kit::api::StateUpdate;
+    use crate::widgets::kit::testing::Harness;
 
     #[test]
     fn draws_at_any_size() {

@@ -6,16 +6,16 @@ use std::time::Duration;
 
 use raclettui::{KeyboardInteractivity, Layer};
 use raclettui::event::KeyCode;
-use crate::widgets::sdk::SurfaceKind;
-use crate::widgets::sdk::messages::{Button, Input as WidgetInput};
+use crate::widgets::kit::SurfaceKind;
+use crate::widgets::kit::messages::{Button, Input as WidgetInput};
 use ratatui::layout::{Position, Rect};
 use ratatui::style::Style;
 use ratatui::text::Line;
 use ratatui::widgets::{Paragraph, Widget};
 
 use super::{Host, Status};
-use crate::bus::{Bus, Command};
-use crate::config::Config;
+use crate::core::bus::{Bus, Command};
+use crate::core::config::Config;
 use crate::services::Services;
 use crate::ui::{self, Click, Input, Pointer};
 
@@ -26,7 +26,7 @@ const COLUMNS: u16 = 80;
 /// when one runs.
 pub fn standalone_host(config: &Config) -> (Bus, Host) {
     let (bus, commands) = Bus::new(config.clone());
-    if let Ok(list) = crate::outputs::current() {
+    if let Ok(list) = crate::core::outputs::current() {
         bus.outputs().set(list);
     }
     std::thread::spawn(move || {
@@ -37,8 +37,8 @@ pub fn standalone_host(config: &Config) -> (Bus, Host) {
                 Command::Quit => return,
             };
             let args: Vec<&str> = args.iter().map(String::as_str).collect();
-            if crate::ipc::forward(&args).is_none() {
-                crate::log::info!("{} (no daemon running, ignored)", args.join(" "));
+            if crate::core::ipc::forward(&args).is_none() {
+                crate::core::log::info!("{} (no daemon running, ignored)", args.join(" "));
             }
         }
     });

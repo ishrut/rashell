@@ -14,7 +14,7 @@ use ratatui::style::{Modifier, Style};
 use ratatui::widgets::Widget;
 
 use super::{Ctx, Scene, Signals};
-use crate::bus::Bus;
+use crate::core::bus::Bus;
 use crate::ui::{self, Click, Hitboxes, Input, Pointer};
 
 /// Width and height of a tile, its name included.
@@ -90,7 +90,7 @@ pub fn toggle(bus: &Bus) {
     let bus = bus.clone();
     crate::services::spawn("wallpaper-picker", move || {
         if let Err(e) = run(&bus) {
-            crate::log::warn!("wallpaper picker: {e}");
+            crate::core::log::warn!("wallpaper picker: {e}");
         }
         OPEN.store(false, Ordering::SeqCst);
     });
@@ -160,7 +160,7 @@ fn run(bus: &Bus) -> Result<(), String> {
         {
             match super::select(&config, "set", Some(&tile.name)) {
                 Ok(_) => bus.wallpaper_changed(),
-                Err(e) => crate::log::warn!("{e}"),
+                Err(e) => crate::core::log::warn!("{e}"),
             }
             return Ok(());
         }
@@ -171,7 +171,7 @@ fn run(bus: &Bus) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::Theme;
+    use crate::core::config::Theme;
 
     #[test]
     fn draws_at_any_size() {

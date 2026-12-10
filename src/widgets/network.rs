@@ -3,12 +3,12 @@
 //! is open). Enter or a click connects, asking for a password (and an
 //! identity for enterprise networks) when needed.
 
-use crate::widgets::sdk::api::network::{AccessPoint, Enterprise, HotspotConfig, Network, NetworkAction};
-use crate::widgets::sdk::api::{NetworkScan, Shell};
-use crate::widgets::sdk::icons::signal_bars;
-use crate::widgets::sdk::prelude::*;
-use crate::widgets::sdk::ui::{ellipsize, scroll_offset};
-use crate::widgets::sdk::RequestId;
+use crate::widgets::kit::api::network::{AccessPoint, Enterprise, HotspotConfig, Network, NetworkAction};
+use crate::widgets::kit::api::{NetworkScan, Shell};
+use crate::widgets::kit::icons::signal_bars;
+use crate::widgets::kit::prelude::*;
+use crate::widgets::kit::ui::{ellipsize, scroll_offset};
+use crate::widgets::kit::RequestId;
 
 use crate::widgets::Meta;
 
@@ -298,7 +298,7 @@ impl RashellWidget for NetworkWidget {
             Event::Reply { request, result } if Some(request) == self.pending => {
                 self.pending = None;
                 self.message = match result {
-                    Ok(crate::widgets::sdk::api::Reply::Message(m)) => Some(m),
+                    Ok(crate::widgets::kit::api::Reply::Message(m)) => Some(m),
                     Ok(_) => None,
                     Err(e) => Some(e),
                 };
@@ -381,10 +381,10 @@ impl RashellWidget for NetworkWidget {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::widgets::sdk::api::network::{Connection, Device};
-    use crate::widgets::sdk::api::StateUpdate;
-    use crate::widgets::sdk::messages::Input;
-    use crate::widgets::sdk::testing::{Harness, text};
+    use crate::widgets::kit::api::network::{Connection, Device};
+    use crate::widgets::kit::api::StateUpdate;
+    use crate::widgets::kit::messages::Input;
+    use crate::widgets::kit::testing::{Harness, text};
 
     fn state() -> StateUpdate {
         let ap = |ssid: &str, signal, in_use, secure, enterprise| AccessPoint { ssid: ssid.into(), signal, secure, in_use, saved: in_use, enterprise };

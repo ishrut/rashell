@@ -29,8 +29,8 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Style};
 
-use crate::config::{self, Config, Theme};
-use crate::daemon::Instance;
+use crate::core::config::{self, Config, Theme};
+use crate::core::daemon::Instance;
 use crate::ui;
 
 /// What a scene draws with.
@@ -136,7 +136,7 @@ fn make(name: &str) -> Option<Box<dyn Scene>> {
         return match image::ImageScene::load(&path) {
             Ok(scene) => Some(Box::new(scene)),
             Err(e) => {
-                crate::log::warn!("{e}");
+                crate::core::log::warn!("{e}");
                 None
             }
         };
@@ -319,7 +319,7 @@ pub fn run(instance: &Instance, host: Option<crate::widgets::Host>) -> Result<()
                 if name != current
                     && let Some(new) = make_with(&name, host.as_ref(), output)
                 {
-                    crate::log::info!("showing {name}");
+                    crate::core::log::info!("showing {name}");
                     // from the frame shown to the new scene; never from a
                     // picture, whose cells mean nothing without it
                     let from_picture = picture(&current).is_some();
