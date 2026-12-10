@@ -207,6 +207,8 @@ name = "matrix"                    # see `rashell wallpaper list`
 fps = 15
 # font_size = 16.0
 
+transition = "random"              # "dissolve", "wipe", "melt", "scramble", "crt", "random" or "none"
+transition_ms = 1200
 slideshow = []                     # rotate: names, pictures, folders ("~/Pictures/walls")
 interval = 600                     # seconds between them; paused while locked or fullscreen
 shuffle = false

@@ -448,6 +448,11 @@ folders of pictures) every `interval` seconds, in order or shuffled, and
 waits while the screen is locked or a window is fullscreen. `dark` and
 `light` pick the wallpaper whenever the theme switches modes.
 
+Switching wallpapers plays a transition made of cells (`transition`):
+`dissolve`, `wipe` with a bright edge, `melt` dripping down column by
+column, `scramble` through random glyphs, `crt` collapsing into a line,
+or a `random` one each time.
+
 ### Administrator prompts (polkit)
 
 When a program needs administrator rights through polkit (`pkexec`,

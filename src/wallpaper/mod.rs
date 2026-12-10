@@ -15,6 +15,7 @@ pub mod image;
 mod scenes;
 pub mod signals;
 pub mod slideshow;
+pub mod transition;
 
 pub use signals::Signals;
 
@@ -287,6 +288,11 @@ pub fn run(instance: &Instance) -> Result<(), String> {
     let mut start = Instant::now();
     let mut last_draw: Option<Instant> = None;
     let mut last_check = Instant::now();
+    // the last frame shown, and the transition from it to a new scene
+    let mut shown = Buffer::empty(Rect::default());
+    let mut fading: Option<(&'static str, Instant, Buffer, u32)> = None;
+    let mut rng = Rng::seeded();
+    let fade_for = Duration::from_millis(config.wallpaper.transition_ms.max(1));
 
     while !instance.life.over() {
         let frame_start = Instant::now();
@@ -302,37 +308,60 @@ pub fn run(instance: &Instance) -> Result<(), String> {
                     && let Some(new) = make(&name)
                 {
                     crate::log::info!("showing {name}");
+                    // from the frame shown to the new scene; never from a
+                    // picture, whose cells mean nothing without it
+                    let from_picture = picture(&current).is_some();
+                    fading = transition::pick(&config.wallpaper.transition, rng.next())
+                        .filter(|_| !from_picture && !shown.area.is_empty())
+                        .map(|kind| (kind, Instant::now(), shown.clone(), rng.next() as u32));
                     scene = new;
                     current = name;
                     start = Instant::now();
                     last_draw = None;
-                    term.clear().map_err(|e| e.to_string())?;
+                    if fading.is_none() {
+                        term.clear().map_err(|e| e.to_string())?;
+                    }
                 }
             }
         }
 
         // static scenes are redrawn rarely, to pick up output size changes
-        let due = scene.animated() || last_draw.is_none_or(|t| t.elapsed() >= Duration::from_secs(30)) || !signals.clicks.is_empty();
+        let due = scene.animated() || fading.is_some() || last_draw.is_none_or(|t| t.elapsed() >= Duration::from_secs(30)) || !signals.clicks.is_empty();
         if due {
             let dt = last_frame.elapsed().as_secs_f32().min(0.5);
             last_frame = Instant::now();
             update_signals(&mut signals, output, scene.wants_audio(), dt);
             let params = config.wallpaper.params.get(&current).and_then(toml::Value::as_table).cloned().unwrap_or_default();
             let cx = Ctx { t: start.elapsed().as_secs_f32(), dt, theme: &theme, cell: term.backend().cell_size(), signals: &signals, params: &params };
+            let progress = fading.as_ref().map(|(_, at, ..)| at.elapsed().as_secs_f32() / fade_for.as_secs_f32());
             term.draw(|f| {
                 let area = f.area();
                 let buf = f.buffer_mut();
                 buf.set_style(area, Style::new().bg(theme.bg).fg(theme.fg));
                 render(scene.as_mut(), buf, area, &cx);
+                if let (Some((kind, _, old, salt)), Some(p)) = (&fading, progress) {
+                    transition::apply(kind, p, old, buf, &theme, *salt);
+                }
+                shown = buf.clone();
             })
             .map_err(|e| e.to_string())?;
+            if progress.is_some_and(|p| p >= 1.0) {
+                fading = None;
+            }
             signals.clicks.clear();
             last_draw = Some(Instant::now());
         }
 
         // the next frame, later when nothing is animated or nobody sees it
         let hidden = term.backend().is_hidden();
-        let period = if !scene.animated() || hidden { Duration::from_millis(500) } else { period };
+        let period = if fading.is_some() && !hidden {
+            // transitions run smoothly whatever the scene's pace
+            Duration::from_millis(33)
+        } else if !scene.animated() || hidden {
+            Duration::from_millis(500)
+        } else {
+            period
+        };
         let wait = period.saturating_sub(frame_start.elapsed());
         for input in pointer.wait(&events, wait)? {
             match input {

@@ -190,7 +190,7 @@ and `docs/decisions/0001`–`0003`.
   - [ ] notifications
   - [ ] idle
 - [x] Interactive scenes that use pointer input on the exposed desktop (R): life, aquarium.
-- [ ] Cell-space transitions: scramble, melt, dissolve, wipe, crt (N D, done the rashell way).
+- [x] Cell-space transitions: scramble, melt, dissolve, wipe, crt (N D, done the rashell way).
 - [ ] Cell shaders, on CPU first, then GPU via the raclettui wgpu path (R).
 - [ ] `exec` source: any TUI program as a wallpaper via a PTY (cbonsai, asciiquarium, cava) (R).
 - [ ] Socket source for external scene clients (R).

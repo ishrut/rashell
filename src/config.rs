@@ -555,6 +555,9 @@ pub struct WallpaperConfig {
     pub font_size: Option<f32>,
     /// Settings of scenes: `[wallpaper.params.<scene>]`.
     pub params: toml::Table,
+    /// `dissolve`, `wipe`, `melt`, `scramble`, `crt`, `random` or `none`.
+    pub transition: String,
+    pub transition_ms: u64,
     /// Wallpapers to rotate through: names, pictures, folders of pictures.
     pub slideshow: Vec<String>,
     /// Seconds between slideshow changes.
@@ -572,6 +575,8 @@ impl Default for WallpaperConfig {
             fps: 15,
             font_size: None,
             params: toml::Table::new(),
+            transition: "random".into(),
+            transition_ms: 1200,
             slideshow: Vec::new(),
             interval: 600,
             shuffle: false,
