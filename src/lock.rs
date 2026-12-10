@@ -137,6 +137,76 @@ impl Drop for Secret {
     }
 }
 
+/// What the lock shows besides the clock: local facts only (D-Bus,
+/// the compositor), never anything from the network or scripts.
+#[derive(Debug, Clone, Default, PartialEq)]
+struct Info {
+    /// Percent and whether charging.
+    battery: Option<(f32, bool)>,
+    /// `title — artist` of what plays.
+    media: Option<String>,
+    /// Notifications waiting, in rashell's notification center.
+    notifications: Option<usize>,
+    /// The active keyboard layout.
+    layout: Option<String>,
+}
+
+/// Reads `Info` (blocking: from a thread).
+fn read_info(show: &[String]) -> Info {
+    let wants = |k: &str| show.iter().any(|s| s == k);
+    let mut info = Info::default();
+    if wants("battery")
+        && let Ok(conn) = zbus::blocking::Connection::system()
+        && let Ok(display) = zbus::blocking::Proxy::new(&conn, "org.freedesktop.UPower", "/org/freedesktop/UPower/devices/DisplayDevice", "org.freedesktop.UPower.Device")
+        && display.get_property::<bool>("IsPresent").unwrap_or(false)
+    {
+        let percent = display.get_property::<f64>("Percentage").unwrap_or(0.0) as f32;
+        // 1 charging, 4 fully charged
+        let state = display.get_property::<u32>("State").unwrap_or(0);
+        info.battery = Some((percent, matches!(state, 1 | 4)));
+    }
+    if let Ok(conn) = zbus::blocking::Connection::session() {
+        if wants("media") {
+            info.media = crate::services::mpris::read_all(&conn).into_iter().find(|p| p.status == "Playing").map(|p| {
+                if p.artist.is_empty() { p.title } else { format!("{} — {}", p.title, p.artist) }
+            });
+        }
+        if wants("notifications") {
+            let proxy = zbus::blocking::Proxy::new(&conn, "org.freedesktop.Notifications", "/org/freedesktop/Notifications", "dev.rashell.Notifications");
+            let history: Option<Vec<crate::services::notifications::Wire>> = proxy.ok().and_then(|p| p.call("History", &()).ok());
+            info.notifications = history.map(|h| h.len());
+        }
+    }
+    if wants("layout") {
+        info.layout = crate::compositor::get().keyboard_layout();
+    }
+    info
+}
+
+/// How the lock is arranged.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Layout {
+    /// Clock, date and password box in the middle.
+    Center,
+    /// The same at the bottom left.
+    Corner,
+    /// The clock on the left half, the box on the right.
+    Split,
+    /// A small clock in a corner and a password line.
+    Minimal,
+}
+
+impl Layout {
+    fn parse(name: &str) -> Self {
+        match name {
+            "corner" => Layout::Corner,
+            "split" => Layout::Split,
+            "minimal" => Layout::Minimal,
+            _ => Layout::Center,
+        }
+    }
+}
+
 /// What the lock screen shows.
 struct View<'a> {
     theme: &'a Theme,
@@ -146,9 +216,25 @@ struct View<'a> {
     message: Option<(&'a str, Color)>,
     caps: bool,
     t: f32,
+    layout: Layout,
+    /// How visible everything is: 0 black, 1 fully shown (fading in and out).
+    fade: f32,
+    /// Shaking after a wrong password, from 1 down to 0.
+    shake: f32,
+    /// A glow after each keystroke, from 1 down to 0.
+    pulse: f32,
+    info: &'a Info,
 }
 
-pub fn run(config: &Config) -> Result<(), String> {
+/// How long the fades in and out take.
+const FADE: Duration = Duration::from_millis(500);
+
+/// `rashell lock [--grace] [--off]`: `--grace` lets a keypress in the first
+/// `[lock] grace_seconds` unlock without a password (locks by the idle
+/// manager use it), `--off` turns the screens off once locked.
+pub fn run(config: &Config, args: &[String]) -> Result<(), String> {
+    let grace = if args.iter().any(|a| a == "--grace") { Duration::from_secs(config.lock.grace_seconds) } else { Duration::ZERO };
+    let screens_off_now = args.iter().any(|a| a == "--off");
     // everything that can fail happens before locking, a locker that dies
     // after locking leaves the session locked
     let helper = helper().ok_or("no setuid unix_chkpwd helper found, refusing to lock (passwords could not be checked)")?;
@@ -177,6 +263,20 @@ pub fn run(config: &Config) -> Result<(), String> {
     let mut signals = Signals::default();
     let params = config.wallpaper.params.get(&scene_name).and_then(toml::Value::as_table).cloned().unwrap_or_default();
     let mut last_frame = Instant::now();
+    let layout = Layout::parse(&config.lock.layout);
+
+    // facts for the information line, read on a thread
+    let info = std::sync::Arc::new(std::sync::Mutex::new(Info::default()));
+    {
+        let (info, show) = (info.clone(), config.lock.show.clone());
+        let _ = std::thread::Builder::new().name("lock-info".into()).spawn(move || {
+            loop {
+                let fresh = read_info(&show);
+                *info.lock().unwrap_or_else(|e| e.into_inner()) = fresh;
+                std::thread::sleep(Duration::from_secs(5));
+            }
+        });
+    }
 
     let theme = config.theme;
     let (tx, rx) = mpsc::channel::<bool>();
@@ -186,6 +286,14 @@ pub fn run(config: &Config) -> Result<(), String> {
     let mut caps = false;
     let mut message: Option<(String, Color)> = None;
     let start = Instant::now();
+    let mut failed_at: Option<Instant> = None;
+    let mut typed_at: Option<Instant> = None;
+    // set once the password was accepted: fade out, then unlock
+    let mut unlocking: Option<Instant> = None;
+    let mut last_input = Instant::now();
+    let mut screens_off = false;
+    // `--off`: once, a second after locking, so the lock is up first
+    let mut off_pending = screens_off_now;
 
     // from here on errors are logged, never returned: returning would leave
     // the session locked without a way to unlock
@@ -201,10 +309,16 @@ pub fn run(config: &Config) -> Result<(), String> {
         if let Ok(ok) = rx.try_recv() {
             verifying = false;
             if ok {
-                break;
+                unlocking = Some(Instant::now());
+            } else {
+                failures += 1;
+                failed_at = Some(Instant::now());
+                message = Some((format!("wrong password ({failures})"), theme.red));
             }
-            failures += 1;
-            message = Some((format!("wrong password ({failures})"), theme.red));
+        }
+        // the password was right: unlock once faded out
+        if unlocking.is_some_and(|at| at.elapsed() >= FADE) {
+            break;
         }
 
         // a window per output, also for outputs plugged in while locked
@@ -222,6 +336,26 @@ pub fn run(config: &Config) -> Result<(), String> {
         }
         terminals.retain(|(t, _)| !t.backend().is_closed());
 
+        // screens off after a while without input (or at once with --off)
+        let off_after = config.lock.screens_off_after;
+        let now_off = off_pending && start.elapsed() > Duration::from_secs(1);
+        let idle_off = off_after > 0 && last_input.elapsed() >= Duration::from_secs(off_after);
+        if (now_off || idle_off) && !screens_off {
+            off_pending = false;
+            screens_off = true;
+            if let Err(e) = crate::compositor::get().power_off_monitors() {
+                crate::log::debug!("screens off: {e}");
+            }
+        }
+
+        let fade = match unlocking {
+            Some(at) => 1.0 - at.elapsed().as_secs_f32() / FADE.as_secs_f32(),
+            None => start.elapsed().as_secs_f32() / FADE.as_secs_f32(),
+        }
+        .clamp(0.0, 1.0);
+        let shake = failed_at.map_or(0.0, |at| 1.0 - at.elapsed().as_secs_f32() / 0.5).max(0.0);
+        let pulse = typed_at.map_or(0.0, |at| 1.0 - at.elapsed().as_secs_f32() / 0.3).max(0.0);
+        let info_now = info.lock().unwrap_or_else(|e| e.into_inner()).clone();
         // only the changed cells are rendered, so drawing every tick is cheap
         let view = View {
             theme: &theme,
@@ -231,6 +365,11 @@ pub fn run(config: &Config) -> Result<(), String> {
             message: message.as_ref().map(|(m, c)| (m.as_str(), *c)),
             caps,
             t: start.elapsed().as_secs_f32(),
+            layout,
+            fade,
+            shake,
+            pulse,
+            info: &info_now,
         };
         let dt = last_frame.elapsed().as_secs_f32().min(0.5);
         last_frame = Instant::now();
@@ -256,13 +395,23 @@ pub fn run(config: &Config) -> Result<(), String> {
             }
         }
 
-        let mut next = events.poll(Duration::from_millis(100));
+        // faster while animating
+        let tick = if fade < 1.0 || shake > 0.0 || pulse > 0.0 { 33 } else { 100 };
+        let mut next = events.poll(Duration::from_millis(tick));
         while let Ok(true) = next {
             let Ok(event) = events.read() else { break };
             next = events.poll(Duration::ZERO);
+            last_input = Instant::now();
+            screens_off = false;
             let Event::Key(key) = event else { continue };
             caps = key.state.contains(KeyEventState::CAPS_LOCK);
-            if verifying || key.kind == KeyEventKind::Release {
+            if verifying || unlocking.is_some() || key.kind == KeyEventKind::Release {
+                continue;
+            }
+            // the grace period after an idle lock: any key unlocks
+            if !grace.is_zero() && start.elapsed() < grace {
+                crate::log::info!("unlocked within the grace period");
+                unlocking = Some(Instant::now());
                 continue;
             }
             match &key.code {
@@ -279,6 +428,7 @@ pub fn run(config: &Config) -> Result<(), String> {
                 KeyCode::Char('u') if ui::ctrl(&key) => password.clear(),
                 KeyCode::Char(c) if !ui::ctrl(&key) => {
                     password.push(*c);
+                    typed_at = Some(Instant::now());
                     if message.as_ref().is_some_and(|m| m.1 == theme.red) {
                         message = None;
                     }
@@ -332,20 +482,21 @@ fn stars(buf: &mut Buffer, area: Rect, v: &View) {
     }
 }
 
-/// The clock, the date and the password box, over the background.
-fn draw(buf: &mut Buffer, area: Rect, v: &View) {
-    let theme = v.theme;
-
-    let now = chrono::Local::now();
-    let time = now.format("%H:%M").to_string();
-    let scale: u16 = if area.width >= 80 && area.height >= 30 { 2 } else { 1 };
+/// Width and height in cells of the clock at `scale`.
+fn clock_size(time: &str, scale: u16) -> (u16, u16) {
     let glyph_w = 3 * 2 * scale;
-    let clock_w = time.len() as u16 * (glyph_w + 2 * scale) - 2 * scale;
-    let clock_h = 5 * scale;
-    let box_h = 7;
-    let total = clock_h + 2 + 1 + 2 + box_h;
-    let mut y = area.y + area.height.saturating_sub(total) / 2;
-    let mut x = area.x + area.width.saturating_sub(clock_w) / 2;
+    (time.len() as u16 * (glyph_w + 2 * scale) - 2 * scale, 5 * scale)
+}
+
+/// The largest clock scale (1 or 2) that fits `width` and `height`.
+fn fitting_scale(time: &str, width: u16, height: u16) -> u16 {
+    let (w2, h2) = clock_size(time, 2);
+    if w2 + 4 <= width && h2 + 16 <= height { 2 } else { 1 }
+}
+
+/// Draws the big clock with its top left at `(x, y)`.
+fn draw_clock(buf: &mut Buffer, area: Rect, time: &str, mut x: u16, y: u16, scale: u16, theme: &Theme) {
+    let glyph_w = 3 * 2 * scale;
     for c in time.chars() {
         let index = c.to_digit(10).map(|d| d as usize).unwrap_or(10);
         for (py, row) in DIGITS[index].iter().enumerate() {
@@ -366,19 +517,48 @@ fn draw(buf: &mut Buffer, area: Rect, v: &View) {
         }
         x += glyph_w + 2 * scale;
     }
-    y += clock_h + 2;
-    let date = now.format("%A, %d %B %Y").to_string();
-    let date_rect = Rect::new(area.x + area.width.saturating_sub(date.len() as u16 + 4) / 2, y, date.len() as u16 + 4, 1).intersection(area);
-    Clear.render(date_rect, buf);
-    buf.set_style(date_rect, Style::new().bg(theme.bg));
-    Paragraph::new(date).centered().style(Style::new().fg(theme.fg)).render(Rect::new(area.x, y, area.width, 1), buf);
-    y += 3;
+}
 
-    let box_w = 44.min(area.width);
-    let rect = Rect::new(area.x + area.width.saturating_sub(box_w) / 2, y, box_w, box_h).intersection(area);
+/// The information line: battery, media, notifications, layout.
+fn info_line(v: &View) -> String {
+    let i = v.info;
+    let mut parts = Vec::new();
+    if let Some((percent, charging)) = i.battery {
+        parts.push(format!("{}{percent:.0}%", if charging { "⚡ " } else { "▮ " }));
+    }
+    if let Some(media) = &i.media {
+        parts.push(format!("♫ {media}"));
+    }
+    if let Some(n) = i.notifications.filter(|n| *n > 0) {
+        parts.push(format!("✉ {n}"));
+    }
+    if let Some(layout) = &i.layout {
+        parts.push(format!("⌨ {layout}"));
+    }
+    parts.join("   ")
+}
+
+/// A line of text over a cleared strip, centered on `x` (or from it).
+fn label(buf: &mut Buffer, area: Rect, text: &str, (x, y): (u16, u16), centered: bool, style: Style, theme: &Theme) {
+    if text.is_empty() || y >= area.bottom() || y < area.y {
+        return;
+    }
+    let w = (text.chars().count() as u16 + 4).min(area.width);
+    let left = if centered { x.saturating_sub(w / 2).max(area.x) } else { x };
+    let rect = Rect::new(left, y, w, 1).intersection(area);
+    Clear.render(rect, buf);
+    buf.set_style(rect, Style::new().bg(theme.bg));
+    buf.set_stringn(rect.x + 2.min(rect.width), y, ui::ellipsize(text, rect.width.saturating_sub(4) as usize), rect.width.saturating_sub(2) as usize, style);
+}
+
+/// The password box at `rect`.
+fn password_box(buf: &mut Buffer, rect: Rect, v: &View) {
+    let theme = v.theme;
+    // a keystroke brightens the border, a failure turns it red
+    let border = if v.shake > 0.0 { theme.red } else { crate::wallpaper::mix(theme.accent, Color::Rgb(255, 255, 255), v.pulse * 0.6) };
     let block = theme
         .block()
-        .border_style(Style::new().fg(theme.accent))
+        .border_style(Style::new().fg(border))
         .title(Span::styled(format!(" locked · {}@{} ", v.user, v.host), Style::new().fg(theme.accent).add_modifier(Modifier::BOLD)))
         .style(Style::new().bg(theme.surface));
     let inner = block.inner(rect);
@@ -390,7 +570,7 @@ fn draw(buf: &mut Buffer, area: Rect, v: &View) {
     let cursor = if ((v.t * 2.0) as u64).is_multiple_of(2) { "▏" } else { " " };
     let message = match (v.message, v.caps) {
         (Some((m, c)), _) => Span::styled(m.to_string(), Style::new().fg(c)),
-        (None, true) => Span::styled("caps lock is on", Style::new().fg(theme.yellow)),
+        (None, true) => Span::styled("caps lock is on", Style::new().fg(theme.yellow).add_modifier(Modifier::BOLD)),
         (None, false) => Span::styled("type your password", Style::new().fg(theme.dim)),
     };
     let lines = vec![
@@ -404,8 +584,91 @@ fn draw(buf: &mut Buffer, area: Rect, v: &View) {
         Line::from(vec![Span::raw(" "), message]),
     ];
     Paragraph::new(lines).style(Style::new().bg(theme.surface)).render(inner, buf);
-    let hint = Rect::new(area.x, rect.bottom() + 1, area.width, 1).intersection(area);
-    Paragraph::new("enter unlock · esc clear").centered().style(Style::new().fg(theme.dim)).render(hint, buf);
+}
+
+/// The clock, the date, the password box and the information line over
+/// the background, arranged by the layout, then faded.
+fn draw(buf: &mut Buffer, area: Rect, v: &View) {
+    let theme = v.theme;
+    if area.is_empty() {
+        return;
+    }
+    let now = chrono::Local::now();
+    let time = now.format("%H:%M").to_string();
+    let date = now.format("%A, %d %B %Y").to_string();
+    let info = info_line(v);
+    // a wrong password shakes the box sideways
+    let shake = ((v.shake * 40.0).sin() * v.shake * 3.0).round() as i32;
+    let box_w = 44.min(area.width);
+    let box_h = 7.min(area.height);
+    let moved = |x: u16| (i32::from(x) + shake).clamp(i32::from(area.x), i32::from(area.right().saturating_sub(box_w))) as u16;
+    let text = Style::new().fg(theme.fg);
+    let dim = Style::new().fg(theme.dim);
+    match v.layout {
+        Layout::Center | Layout::Corner => {
+            let scale = if v.layout == Layout::Center { fitting_scale(&time, area.width, area.height) } else { 1 };
+            let (clock_w, clock_h) = clock_size(&time, scale);
+            let total = clock_h + 2 + 1 + 2 + box_h + 2;
+            let (x_of, mut y) = if v.layout == Layout::Center {
+                (Box::new(|w: u16| area.x + area.width.saturating_sub(w) / 2) as Box<dyn Fn(u16) -> u16>, area.y + area.height.saturating_sub(total) / 2)
+            } else {
+                (Box::new(|_: u16| area.x + 3) as Box<dyn Fn(u16) -> u16>, area.y + area.height.saturating_sub(total + 2))
+            };
+            draw_clock(buf, area, &time, x_of(clock_w), y, scale, theme);
+            y += clock_h + 2;
+            let centered = v.layout == Layout::Center;
+            let anchor = if centered { area.x + area.width / 2 } else { x_of(0) };
+            label(buf, area, &date, (anchor, y), centered, text, theme);
+            y += 3;
+            let rect = Rect::new(moved(x_of(box_w)), y, box_w, box_h).intersection(area);
+            password_box(buf, rect, v);
+            y += box_h + 1;
+            label(buf, area, &info, (anchor, y), centered, dim, theme);
+        }
+        Layout::Split => {
+            let half = area.width / 2;
+            let left = Rect::new(area.x, area.y, half, area.height);
+            let scale = fitting_scale(&time, half, area.height);
+            let (clock_w, clock_h) = clock_size(&time, scale);
+            let y = area.y + area.height.saturating_sub(clock_h + 3) / 2;
+            draw_clock(buf, left, &time, left.x + half.saturating_sub(clock_w) / 2, y, scale, theme);
+            label(buf, left, &date, (left.x + half / 2, y + clock_h + 2), true, text, theme);
+            let right_x = area.x + half + (area.width - half).saturating_sub(box_w) / 2;
+            let by = area.y + area.height.saturating_sub(box_h + 2) / 2;
+            password_box(buf, Rect::new(moved(right_x), by, box_w, box_h).intersection(area), v);
+            label(buf, area, &info, (area.x + half + (area.width - half) / 2, by + box_h + 1), true, dim, theme);
+        }
+        Layout::Minimal => {
+            label(buf, area, &format!("{time}  ·  {date}"), (area.x + 1, area.y + 1), false, text, theme);
+            let dots: String = "•".repeat(v.typed.min(area.width.saturating_sub(16) as usize));
+            let prompt = match (v.message, v.caps) {
+                (Some((m, _)), _) => m.to_string(),
+                (None, true) => "caps lock is on".into(),
+                (None, false) => format!("{}@{} › {dots}▏", v.user, v.host),
+            };
+            let color = match (v.message, v.caps, v.shake > 0.0) {
+                (_, _, true) => theme.red,
+                (Some((_, c)), _, _) => c,
+                (None, true, _) => theme.yellow,
+                _ => crate::wallpaper::mix(theme.accent, Color::Rgb(255, 255, 255), v.pulse * 0.6),
+            };
+            let y = area.bottom().saturating_sub(3);
+            label(buf, area, &prompt, ((i32::from(area.x + area.width / 2) + shake).max(0) as u16, y), true, Style::new().fg(color), theme);
+            label(buf, area, &info, (area.x + area.width / 2, y + 1), true, dim, theme);
+        }
+    }
+    // the corner layout has its text at the bottom already
+    let hint = if matches!(v.layout, Layout::Minimal | Layout::Corner) { "" } else { "enter unlock · esc clear" };
+    label(buf, area, hint, (area.x + area.width / 2, area.bottom().saturating_sub(2)), true, dim, theme);
+
+    // fading in on lock and out on unlock
+    if v.fade < 1.0 {
+        let black = Color::Rgb(0, 0, 0);
+        for cell in buf.content.iter_mut() {
+            cell.fg = crate::wallpaper::mix(cell.fg, black, 1.0 - v.fade);
+            cell.bg = crate::wallpaper::mix(cell.bg, black, 1.0 - v.fade);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -426,15 +689,22 @@ mod tests {
     fn lock_screen_draws_at_any_size() {
         let theme = Theme::default();
         let preview = std::env::var_os("RASHELL_PREVIEW_DIR").map(PathBuf::from);
-        for (w, h) in [(120, 40), (30, 10), (1, 1)] {
-            let area = Rect::new(0, 0, w, h);
-            let mut buf = Buffer::empty(area);
-            let view = View { theme: &theme, user: "ishrut", host: "alice", typed: 7, message: None, caps: true, t: 1.0 };
-            stars(&mut buf, area, &view);
-            draw(&mut buf, area, &view);
-            if let (Some(dir), 120) = (&preview, w) {
-                crate::wallpaper::tests::write_png(&buf, &dir.join("lock.png"));
+        let info = Info { battery: Some((64.0, false)), media: Some("Song — Band".into()), notifications: Some(3), layout: Some("English (US)".into()) };
+        for layout in [Layout::Center, Layout::Corner, Layout::Split, Layout::Minimal] {
+            for (w, h) in [(120, 40), (30, 10), (1, 1), (0, 0)] {
+                let area = Rect::new(0, 0, w, h);
+                let mut buf = Buffer::empty(area);
+                for (fade, shake, pulse) in [(1.0, 0.0, 0.0), (0.3, 0.7, 1.0)] {
+                    let view = View { theme: &theme, user: "ishrut", host: "alice", typed: 7, message: None, caps: true, t: 1.0, layout, fade, shake, pulse, info: &info };
+                    stars(&mut buf, area, &view);
+                    draw(&mut buf, area, &view);
+                }
+                if let (Some(dir), 120) = (&preview, w) {
+                    crate::wallpaper::tests::write_png(&buf, &dir.join(format!("lock-{layout:?}.png")));
+                }
             }
         }
+        assert_eq!(Layout::parse("split"), Layout::Split);
+        assert_eq!(Layout::parse("nonsense"), Layout::Center);
     }
 }

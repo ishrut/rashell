@@ -79,6 +79,10 @@ pub trait Backend: Send + Sync {
     fn configure_output(&self, _name: &str, _settings: &crate::config::OutputSettings) -> Result<(), String> {
         Err("not supported on this compositor".into())
     }
+    /// The name of the active keyboard layout.
+    fn keyboard_layout(&self) -> Option<String> {
+        None
+    }
     /// Logical sizes of the outputs, by name.
     fn output_sizes(&self) -> Vec<(String, (u32, u32))> {
         Vec::new()

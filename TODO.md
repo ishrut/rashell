@@ -206,14 +206,14 @@ and `docs/decisions/0001`–`0003`.
 
 - [x] ext-session-lock-v1, unix_chkpwd auth, all outputs, SIGUSR1 escape hatch.
 - [x] Run wallpaper scenes on the lock (shared `Scene` path, lock-safe only) (R).
-- [ ] Lock-reactive effects: keystrokes, wrong password, caps lock (R).
-- [ ] Lock/unlock transitions (fade from the desktop scene) (R D).
-- [ ] Multiple lock layouts/designs (M has 6).
-- [ ] Widgets on the lock: media controls, battery, notifications count, weather (N D M).
+- [x] Lock-reactive effects: keystrokes, wrong password, caps lock (R).
+- [x] Lock/unlock transitions (R D): fades in and out (the scene behind is the desktop's).
+- [x] Multiple lock layouts/designs (M has 6): center, corner, split, minimal.
+- [~] Widgets on the lock: media controls, battery, notifications count, weather (N D M). Battery, playing track, notification count and layout show; no weather (no network on the lock) and no media controls yet.
 - [ ] Proper PAM support: a service file, fingerprint (fprintd), U2F keys (D).
 - [x] `loginctl lock-session` integration, plus lock before suspend (D). With `[idle] enabled`.
-- [ ] lockAndOutputsOff, and a grace period with fade-to-lock (D).
-- [ ] Keyboard layout indicator on the lock (M).
+- [x] lockAndOutputsOff, and a grace period with fade-to-lock (D): `rashell lock --off`, `screens_off_after`, `grace_seconds` for idle locks.
+- [x] Keyboard layout indicator on the lock (M).
 - [x] Share the renderer with raclettui instead of the duplicated wl_shm path in `lock.rs` (it uses raclettui's `SessionLock`).
 
 ## 8. Idle and power

@@ -223,6 +223,10 @@ light = ""                         # …and when it goes light
 [lock]
 font_size = 20.0
 scene = "wallpaper"                # the desktop's scene or picture, another scene, or "stars"
+layout = "center"                  # "center", "corner", "split" or "minimal"
+show = ["battery", "media", "notifications", "layout"]   # the information line
+grace_seconds = 0                  # after an idle lock, any key unlocks within this time
+screens_off_after = 0              # seconds without input on the lock before the screens go off
 
 # Per-output overrides, by connector name (see `rashell msg outputs`).
 # Every output gets a bar and the selected wallpaper unless changed here.

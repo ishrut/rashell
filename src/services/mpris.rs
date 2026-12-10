@@ -82,6 +82,11 @@ fn get<T: TryFrom<OwnedValue>>(props: &HashMap<String, OwnedValue>, key: &str) -
     props.get(key).and_then(|v| v.try_clone().ok()).and_then(|v| T::try_from(v).ok())
 }
 
+/// Every player on the session bus, once.
+pub fn read_all(conn: &Connection) -> Vec<Player> {
+    read(conn)
+}
+
 fn read(conn: &Connection) -> Vec<Player> {
     let Ok(dbus) = Proxy::new(conn, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus") else {
         return Vec::new();

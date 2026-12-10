@@ -594,11 +594,27 @@ pub struct LockConfig {
     /// The scene behind the lock: `wallpaper` (the desktop's, when it is a
     /// built-in scene or a picture), a scene's name, or `stars`.
     pub scene: String,
+    /// `center`, `corner`, `split` or `minimal`.
+    pub layout: String,
+    /// What the information line shows: battery, media, notifications, layout.
+    pub show: Vec<String>,
+    /// Seconds after an idle lock in which any key unlocks, 0 for none.
+    pub grace_seconds: u64,
+    /// Turns the screens off after this many seconds without input on the
+    /// lock, 0 for never.
+    pub screens_off_after: u64,
 }
 
 impl Default for LockConfig {
     fn default() -> Self {
-        Self { font_size: Some(20.0), scene: "wallpaper".into() }
+        Self {
+            font_size: Some(20.0),
+            scene: "wallpaper".into(),
+            layout: "center".into(),
+            show: ["battery", "media", "notifications", "layout"].map(String::from).to_vec(),
+            grace_seconds: 0,
+            screens_off_after: 0,
+        }
     }
 }
 

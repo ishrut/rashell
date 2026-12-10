@@ -55,7 +55,7 @@ commands:
   look export            the look of your configuration, to keep or share
   popup <widget>         toggle a widget's popup: clock, player, clipboard,
                          bluetooth, network, volume, notifications, power, …
-  lock                   lock the session
+  lock [--off]           lock the session (and turn the screens off)
   widget list            the widgets: bundled, yours and configured ones
   widget new <name>      start a widget in ~/.config/rashell/widgets/<name>.rs
   widget build <w>       compile a widget (a name or a .rs file), showing errors
@@ -102,7 +102,7 @@ fn main() {
             },
             None => Err("usage: rashell popup <widget>".into()),
         },
-        "lock" => lock::run(&Config::load()),
+        "lock" => lock::run(&Config::load(), &args[1..]),
         "msg" => msg(&args[1..]),
         "widget" | "widgets" => widget_command(&args[1..]),
         "outputs" => outputs::current().map(|list| {

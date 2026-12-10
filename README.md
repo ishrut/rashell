@@ -527,6 +527,16 @@ distributions without configuring a PAM service, but bypasses the rest of
 the PAM stack (fingerprint, LDAP, `faillock`). `rashell lock` refuses to
 lock when the helper is missing.
 
+The lock runs your wallpaper behind it when it is a built-in scene or a
+picture (`[lock] scene`; scripts never run there) and fades in and out.
+Each key press makes the box glow, a wrong password shakes it, and caps
+lock is pointed out. `layout` arranges it (`center`, `corner`, `split`,
+`minimal`), and a line shows the battery, what plays, waiting
+notifications and the keyboard layout, all read locally. `rashell lock
+--off` also turns the screens off; `screens_off_after` does it after a
+pause, and `grace_seconds` lets a key dismiss locks made by the idle
+manager during their first seconds.
+
 If you ever cannot unlock, switch to a TTY and run
 `pkill -USR1 -f 'rashell lock'`.
 

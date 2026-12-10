@@ -455,6 +455,7 @@ impl Daemon {
         match command {
             Command::Launcher(open) => self.launcher(open),
             Command::Lock => bar::spawn_self(&["lock"]),
+            Command::IdleLock => bar::spawn_self(&["lock", "--grace"]),
             Command::Quit => {}
         }
     }

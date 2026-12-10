@@ -119,7 +119,7 @@ fn act(stage: Stage, bus: &Bus, config: &Config) {
             Ok(())
         }
         Stage::Lock => {
-            bus.send(Command::Lock);
+            bus.send(Command::IdleLock);
             Ok(())
         }
         Stage::ScreenOff => crate::compositor::get().power_off_monitors(),

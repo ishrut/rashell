@@ -350,6 +350,13 @@ impl Backend for Niri {
         Ok(())
     }
 
+    fn keyboard_layout(&self) -> Option<String> {
+        let layouts = request(json!("KeyboardLayouts")).ok()?;
+        let layouts = &layouts["KeyboardLayouts"];
+        let index = layouts["current_idx"].as_u64()? as usize;
+        layouts["names"].get(index)?.as_str().map(String::from)
+    }
+
     fn output_sizes(&self) -> Vec<(String, (u32, u32))> {
         let Ok(Value::Object(outputs)) = request(json!("Outputs")).map(|r| r["Outputs"].clone()) else { return Vec::new() };
         outputs
