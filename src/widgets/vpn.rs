@@ -1,7 +1,14 @@
-//! VPNs (NetworkManager VPN and WireGuard connections): the active one in
-//! the bar, a click lists them to bring up or down. Hidden without VPNs.
+//! Whether the connection goes through a VPN: a closed padlock (green)
+//! when it does, an open one (dimmed) when it doesn't. Status only: no
+//! clicks, no popup.
+//!
+//! A VPN is up when NetworkManager has a VPN or WireGuard connection
+//! active, or when a tunnel interface (`wg0`, `tun0`, `tailscale0`, …) is
+//! up, which covers VPNs started outside NetworkManager.
 
-use crate::widgets::kit::api::network::{Network, NetworkAction};
+use std::time::Duration;
+
+use crate::widgets::kit::api::network::Network;
 use crate::widgets::kit::prelude::*;
 
 use crate::widgets::Meta;
@@ -9,22 +16,45 @@ use crate::widgets::Meta;
 /// The widget's name, surfaces and params defaults.
 pub const META: Meta = Meta {
     name: "vpn",
-    surfaces: &["bar", "popup"],
+    surfaces: &["bar"],
     launcher: None,
     params: r#"
-
 "#,
 };
 
-pub struct Vpn;
+/// `type` of interfaces without hardware addresses in `/sys/class/net`
+/// (`ARPHRD_NONE`): tun devices and WireGuard.
+const ARPHRD_NONE: &str = "65534";
+
+/// Whether a tunnel interface is up, in `dir` (`/sys/class/net`).
+fn tunnel_up(dir: &std::path::Path) -> bool {
+    let Ok(entries) = std::fs::read_dir(dir) else { return false };
+    entries.flatten().any(|entry| {
+        let path = entry.path();
+        let read = |file: &str| std::fs::read_to_string(path.join(file)).map(|s| s.trim().to_string()).unwrap_or_default();
+        let tunnel = read("type") == ARPHRD_NONE || read("uevent").lines().any(|l| l == "DEVTYPE=wireguard");
+        // tunnels report `unknown` while carrying traffic
+        tunnel && matches!(read("operstate").as_str(), "up" | "unknown")
+    })
+}
+
+pub struct Vpn {
+    /// A tunnel interface is up.
+    tunnel: bool,
+}
 
 impl Vpn {
-    fn spans(ctx: &Ctx<Self>) -> Vec<Span<'static>> {
-        let Some(net) = ctx.state::<Network>().filter(|n| !n.vpns.is_empty()) else { return Vec::new() };
+    fn connected(&self, ctx: &Ctx<Self>) -> bool {
+        self.tunnel || ctx.state::<Network>().is_some_and(|n| n.vpns.iter().any(|v| v.active))
+    }
+
+    fn spans(&self, ctx: &Ctx<Self>) -> Vec<Span<'static>> {
         let theme = ctx.theme();
-        match net.vpns.iter().find(|v| v.active) {
-            Some(v) => vec![Span::styled(format!(" {} {} ", theme.icons().vpn, v.name), Style::new().fg(theme.green))],
-            None => vec![Span::styled(format!(" {} ", theme.icons().vpn), theme.dimmed())],
+        let icons = theme.icons();
+        if self.connected(ctx) {
+            vec![Span::styled(format!(" {} ", icons.lock), Style::new().fg(theme.green))]
+        } else {
+            vec![Span::styled(format!(" {} ", icons.unlocked), theme.dimmed())]
         }
     }
 }
@@ -34,58 +64,75 @@ impl RashellWidget for Vpn {
 
     fn new(ctx: &mut Ctx<Self>) -> Self {
         ctx.subscribe::<Network>();
-        Vpn
+        // tunnels started outside NetworkManager don't announce themselves
+        ctx.every(Duration::from_secs(5));
+        Vpn { tunnel: tunnel_up(std::path::Path::new("/sys/class/net")) }
     }
 
-    fn update(&mut self, ctx: &mut Ctx<Self>, event: Event<()>) -> Redraw {
-        let popup = |ctx: &Ctx<Self>, s: SurfaceId| ctx.surface(s).is_some_and(SurfaceInfo::is_popup);
+    fn update(&mut self, _ctx: &mut Ctx<Self>, event: Event<()>) -> Redraw {
         match event {
+            Event::Timer(_) => {
+                let tunnel = tunnel_up(std::path::Path::new("/sys/class/net"));
+                let changed = tunnel != self.tunnel;
+                self.tunnel = tunnel;
+                changed.into()
+            }
             Event::State(_) | Event::Theme => Redraw::Yes,
-            Event::Click { surface, hit: Some(i), .. } if popup(ctx, surface) => {
-                if let Some(v) = ctx.state::<Network>().and_then(|n| n.vpns.get(i as usize)).cloned() {
-                    ctx.request(NetworkAction::SetConnection { name: v.name, active: !v.active });
-                }
-                Redraw::No
-            }
-            Event::Click { .. } | Event::Activate { .. } => {
-                let rows = ctx.state::<Network>().map_or(1, |n| n.vpns.len().max(1));
-                ctx.toggle_popup(PopupSpec::new("vpn", (36, rows as u16)));
-                Redraw::No
-            }
             _ => Redraw::No,
         }
     }
 
     fn size(&self, ctx: &Ctx<Self>, surface: &SurfaceInfo) -> (u16, u16) {
-        if surface.is_popup() { surface.max } else { surface.extent(&Self::spans(ctx)) }
+        surface.extent(&self.spans(ctx))
     }
 
-    fn render(&mut self, ctx: &Ctx<Self>, surface: &SurfaceInfo, buf: &mut Buffer, ui: &mut Ui) {
-        if !surface.is_popup() {
-            ui.segment(buf, 0, 0, &Self::spans(ctx), Some(u64::MAX));
-            return;
-        }
-        let theme = *ui.theme();
-        for (i, v) in ctx.state::<Network>().map(|n| n.vpns.clone()).unwrap_or_default().iter().enumerate() {
-            let mark = if v.active { Span::styled(" ● ", Style::new().fg(theme.green)) } else { ui.dim(" ○ ") };
-            ui.row(buf, Rect::new(0, i as u16, buf.area.width, 1), Line::from(vec![mark, ui.text(v.name.clone()), ui.dim(format!("  {}", v.kind))]), i as u64, false);
-        }
+    fn render(&mut self, ctx: &Ctx<Self>, _surface: &SurfaceInfo, buf: &mut Buffer, ui: &mut Ui) {
+        ui.segment(buf, 0, 0, &self.spans(ctx), None);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::widgets::kit::api::network::Connection;
     use crate::widgets::kit::api::StateUpdate;
-    use crate::widgets::kit::testing::Harness;
+    use crate::widgets::kit::api::network::Connection;
+    use crate::widgets::kit::testing::{Harness, text};
 
     #[test]
     fn draws_at_any_size() {
-        Harness::<Vpn>::new("{}").assert_any_size().assert_popup_any_size();
-        let net = Network { available: true, vpns: vec![Connection { name: "office".into(), kind: "wireguard".into(), active: true }], ..Default::default() };
+        Harness::<Vpn>::new("{}").assert_any_size();
+    }
+
+    #[test]
+    fn a_padlock_closed_through_a_vpn() {
+        let theme = Theme::default();
         let mut h = Harness::<Vpn>::new("{}");
-        h.state(StateUpdate::Network(net)).assert_any_size().assert_popup_any_size();
-        assert!(h.render_bar((30, 1)).area.width > 3);
+        h.widget_mut().tunnel = false;
+        let off = h.render_bar((10, 1));
+        assert_eq!(text(&off)[0], format!(" {} ", theme.icons().unlocked));
+        let net = Network { available: true, vpns: vec![Connection { name: "office".into(), kind: "wireguard".into(), active: true }], ..Default::default() };
+        h.state(StateUpdate::Network(net));
+        let on = h.render_bar((10, 1));
+        assert_eq!(text(&on)[0], format!(" {} ", theme.icons().lock));
+        assert_eq!(on[(1, 0)].fg, theme.green);
+    }
+
+    #[test]
+    fn tunnels_are_found() {
+        let dir = std::env::temp_dir().join(format!("rashell-vpn-{}", std::process::id()));
+        let iface = |name: &str, kind: &str, state: &str| {
+            let d = dir.join(name);
+            std::fs::create_dir_all(&d).unwrap();
+            std::fs::write(d.join("type"), kind).unwrap();
+            std::fs::write(d.join("operstate"), state).unwrap();
+            std::fs::write(d.join("uevent"), "").unwrap();
+        };
+        iface("enp7s0", "1", "up");
+        assert!(!tunnel_up(&dir), "ethernet isn't a tunnel");
+        iface("wg0", "65534", "down");
+        assert!(!tunnel_up(&dir), "a tunnel that is down");
+        iface("tun0", "65534", "unknown");
+        assert!(tunnel_up(&dir));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

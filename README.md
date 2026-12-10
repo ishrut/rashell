@@ -206,7 +206,7 @@ The names in `left`, `center` and `right` are widgets (see
 | color-picker | pick and copy a color | forget it | |
 | taskbar | focus a window, start a pinned app | | |
 | pomodoro | start/pause | reset | minutes |
-| vpn | VPN list | | |
+| vpn | (status only: a closed padlock through a VPN, open otherwise) | | |
 | recorder | | | |
 | visualizer | spectrum popup | | |
 | window | | | |

@@ -65,6 +65,8 @@ pub struct Icons {
     pub temperature: &'static str,
     /// Closes or dismisses something.
     pub close: &'static str,
+    /// An open padlock: not protected (the `vpn` widget when it's down).
+    pub unlocked: &'static str,
 }
 
 const ASCII: Icons = Icons {
@@ -114,6 +116,7 @@ const ASCII: Icons = Icons {
     gpu: "gpu",
     temperature: "tmp",
     close: "x",
+    unlocked: "-",
 };
 
 const UNICODE: Icons = Icons {
@@ -163,6 +166,7 @@ const UNICODE: Icons = Icons {
     gpu: "▧",
     temperature: "°",
     close: "×",
+    unlocked: "□",
 };
 
 const NERD: Icons = Icons {
@@ -212,6 +216,7 @@ const NERD: Icons = Icons {
     gpu: "\u{f08ae}",
     temperature: "\u{f050f}",
     close: "\u{f0156}",
+    unlocked: "\u{f09c}",
 };
 
 /// The glyphs of `set`.
