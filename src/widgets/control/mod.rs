@@ -569,10 +569,10 @@ impl ControlCenter {
             if rect.is_empty() {
                 break;
             }
-            // only the icon's color tells: a background behind Nerd Font
-            // icons draws badly
+            // only the icon's color tells: a background or bold behind Nerd
+            // Font icons draws badly
             let style = if i == self.tab {
-                Style::new().fg(theme.accent).add_modifier(Modifier::BOLD)
+                Style::new().fg(theme.accent)
             } else if ui.hovered(rect) {
                 Style::new().fg(theme.fg)
             } else {
