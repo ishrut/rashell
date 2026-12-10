@@ -173,27 +173,27 @@ impl Notes {
         false
     }
 
-    /// The panel on the desktop: the notes, wrapped.
+    /// The panel on the desktop: the notes, wrapped, in the theme's main
+    /// color inside a border of it (the title in the border).
     fn draw_panel(&self, buf: &mut Buffer, ui: &mut Ui) {
+        use ratatui::widgets::{Block, BorderType, Widget};
         let theme = *ui.theme();
-        let area = buf.area;
-        let mut y = area.y;
-        if !self.params.title.is_empty() && y < area.bottom() {
-            buf.set_stringn(area.x, y, ellipsize(&self.params.title, area.width as usize), area.width as usize, Style::new().fg(theme.accent).add_modifier(Modifier::BOLD));
-            y += 1;
+        let mut block = Block::bordered().border_type(BorderType::Rounded).border_style(Style::new().fg(theme.accent));
+        if !self.params.title.is_empty() {
+            let title = ellipsize(&self.params.title, buf.area.width.saturating_sub(4) as usize);
+            block = block.title(Span::styled(format!(" {title} "), Style::new().fg(theme.accent).add_modifier(Modifier::BOLD)));
         }
+        let area = block.inner(buf.area);
+        block.render(buf.area, buf);
         if self.text().trim().is_empty() {
-            if y < area.bottom() {
-                buf.set_stringn(area.x, y, "✎ click to write a note", area.width as usize, theme.dimmed());
+            if !area.is_empty() {
+                buf.set_stringn(area.x, area.y, "✎ click to write a note", area.width as usize, theme.dimmed());
             }
             return;
         }
-        for row in self.lines.iter().flat_map(|l| wrap(l, area.width as usize)) {
-            if y >= area.bottom() {
-                break;
-            }
-            buf.set_stringn(area.x, y, &row, area.width as usize, theme.text());
-            y += 1;
+        let rows = self.lines.iter().flat_map(|l| wrap(l, area.width as usize));
+        for (y, row) in (area.y..area.bottom()).zip(rows) {
+            buf.set_stringn(area.x, y, &row, area.width as usize, Style::new().fg(theme.accent));
         }
     }
 
@@ -226,7 +226,7 @@ impl Notes {
             self.scroll = cursor.0 + 1 - rows;
         }
         for (i, row) in all.iter().enumerate().skip(self.scroll).take(rows) {
-            buf.set_stringn(area.x, area.y + (i - self.scroll) as u16, row, width, theme.text());
+            buf.set_stringn(area.x, area.y + (i - self.scroll) as u16, row, width, Style::new().fg(theme.accent));
         }
         let (cy, cx) = (cursor.0.saturating_sub(self.scroll), cursor.1.min(width.saturating_sub(1)));
         if cy < rows
@@ -357,8 +357,11 @@ mod tests {
         // a new widget, as after a reboot: the same notes
         let mut again = harness(&path);
         let panel = again.open(SurfaceKind::Desktop { output: None, name: "n".into() }, (30, 4));
-        let rows = text(&again.render(panel));
-        assert_eq!(rows[0].trim_end(), "buy milk call mum", "{rows:?}");
+        let buf = again.render(panel);
+        let rows = text(&buf);
+        // inside a border, in the theme's main color
+        assert!(rows[0].starts_with('╭') && rows[1].starts_with("│buy milk call mum"), "{rows:?}");
+        assert_eq!(buf[(1, 1)].fg, Theme::default().accent);
     }
 
     #[test]
