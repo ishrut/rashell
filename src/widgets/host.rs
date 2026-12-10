@@ -789,7 +789,9 @@ fn handle(widget: &Arc<Widget>, conn: &Arc<Conn>, bus: &Bus, msg: WidgetMsg) {
             let (widget, conn) = (widget.clone(), conn.clone());
             let theme = crate::images::theme_name(&bus.config().get());
             std::thread::spawn(move || {
-                let result = crate::images::load(&source, &theme);
+                // widgets show pictures at most this big: a folder of
+                // photos would take tens of megabytes each otherwise
+                let result = crate::images::load(&source, &theme).map(|image| if image.width().max(image.height()) > 640 { image.thumbnail(640, 640) } else { image });
                 if let Err(e) = &result {
                     crate::core::log::debug!("widget {}: image: {e}", widget.name);
                 }

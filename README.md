@@ -326,7 +326,8 @@ power profile), volume, microphone and brightness sliders, what plays and
 the next events, and tabs for audio devices and per-app streams, a
 neofetch-style summary of the system (`fetch`), the theme (dark, light
 or by the schedule, and every palette with its colors), the wallpaper
-(previous, next, the picker, every wallpaper), bluetooth pairing, the
+(previous, next, the picker; a folder of pictures you type in, shown as
+previews to choose from; the scenes), bluetooth pairing, the
 weather forecast,
 and batteries with their health. `tabs` picks and orders them. `sidebar = "right"`
 makes it a full-height side panel; `rashell popup control` opens it

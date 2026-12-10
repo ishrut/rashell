@@ -11,6 +11,10 @@ pub struct Shell {
     pub wallpaper: String,
     /// Every wallpaper name.
     pub wallpapers: Vec<String>,
+    /// The folder of pictures chosen in the shell (`~/…`), empty when none,
+    /// and its pictures (full paths, sorted).
+    pub wallpaper_folder: String,
+    pub pictures: Vec<String>,
     /// The user's name and host, for greetings.
     pub user: String,
     pub host: String,
@@ -110,4 +114,7 @@ pub enum ShellAction {
     Toast(String),
     /// Changes the shell's palette or dark/light mode.
     Theme(ThemeChoice),
+    /// Chooses the folder of pictures offered as wallpapers (`~/…`); empty
+    /// forgets it.
+    WallpaperFolder(String),
 }

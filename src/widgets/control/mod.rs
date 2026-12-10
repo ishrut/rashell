@@ -143,6 +143,10 @@ const THEME_RESET: u64 = 24;
 const WALLPAPER: u64 = 25;
 /// Previous, next, the picker.
 const WALLPAPER_NAV: u64 = 26;
+/// The wallpaper tab's folder field, its pictures, and pictures or scenes.
+const FOLDER: u64 = 27;
+const PICTURE: u64 = 28;
+const WALL_LIST: u64 = 29;
 
 /// The modes the theme tab offers.
 const MODES: [&str; 3] = ["dark", "light", "auto"];
@@ -222,6 +226,13 @@ pub struct ControlCenter {
     /// Rows the list showed in the last render, to keep the keyboard's
     /// selection in view and stop the wheel at the end.
     rows_shown: std::cell::Cell<usize>,
+    /// The wallpaper folder being typed, and why the last one was refused.
+    folder_edit: Option<String>,
+    folder_error: Option<String>,
+    /// The wallpaper tab lists the scenes instead of the folder's pictures.
+    show_scenes: bool,
+    /// Columns and rows of picture tiles in the last render.
+    grid: std::cell::Cell<(usize, usize)>,
 }
 
 impl ControlCenter {
@@ -304,7 +315,7 @@ impl ControlCenter {
     fn hover(&mut self, ctx: &Ctx<Self>, hit: u64) {
         let (kind, index) = split_id(hit);
         let row = match kind {
-            BT | PALETTE | WALLPAPER | SINK => Some(index),
+            BT | PALETTE | WALLPAPER | PICTURE | SINK => Some(index),
             SOURCE => Some(ctx.state::<Audio>().map_or(0, |a| a.sinks.len()) + index),
             _ => None,
         };
@@ -317,6 +328,7 @@ impl ControlCenter {
         self.tab = tab.min(self.tabs().len() - 1);
         self.selected = 0;
         self.scroll = 0;
+        self.folder_edit = None;
         self.armed = None;
         self.follow_scans(ctx);
     }
@@ -406,7 +418,9 @@ impl ControlCenter {
             Tab::Bluetooth => ctx.state::<Bluetooth>().map_or(0, |b| b.devices.len()),
             Tab::Audio => ctx.state::<Audio>().map_or(0, |a| a.sinks.len() + a.sources.len()),
             Tab::Theme => ctx.state::<Shell>().map_or(0, |s| s.palettes.len()),
-            Tab::Wallpaper => ctx.state::<Shell>().map_or(0, |s| s.wallpapers.len()),
+            Tab::Wallpaper if self.show_scenes => ctx.state::<Shell>().map_or(0, |s| s.wallpapers.len()),
+            // pictures scroll by rows of tiles
+            Tab::Wallpaper => ctx.state::<Shell>().map_or(0, |s| s.pictures.len().div_ceil(self.grid.get().0.max(1))),
             _ => 0,
         }
     }
@@ -416,7 +430,8 @@ impl ControlCenter {
         let kind = match self.current() {
             Tab::Bluetooth => BT,
             Tab::Theme => PALETTE,
-            Tab::Wallpaper => WALLPAPER,
+            Tab::Wallpaper if self.show_scenes => WALLPAPER,
+            Tab::Wallpaper => PICTURE,
             Tab::Audio => {
                 let sinks = ctx.state::<Audio>().map_or(0, |a| a.sinks.len());
                 if self.selected < sinks { SINK } else { SOURCE }
@@ -494,6 +509,21 @@ impl ControlCenter {
                 if let Some(name) = ctx.state::<Shell>().and_then(|s| s.wallpapers.get(index)).cloned() {
                     ctx.act_or_log(ShellAction::Wallpaper(format!("set {name}")));
                 }
+            }
+            FOLDER => {
+                let current = ctx.state::<Shell>().map(|s| s.wallpaper_folder.clone()).filter(|f| !f.is_empty());
+                self.folder_edit = Some(current.unwrap_or_else(|| "~/".into()));
+                self.folder_error = None;
+            }
+            PICTURE => {
+                if let Some(path) = ctx.state::<Shell>().and_then(|s| s.pictures.get(index)).cloned() {
+                    ctx.act_or_log(ShellAction::Wallpaper(format!("set {path}")));
+                }
+            }
+            WALL_LIST => {
+                self.show_scenes = index == 1;
+                self.scroll = 0;
+                self.selected = 0;
             }
             WALLPAPER_NAV => match index {
                 0 => ctx.act_or_log(ShellAction::Wallpaper("prev".into())),
@@ -623,10 +653,18 @@ impl RashellWidget for ControlCenter {
             scanning: false,
             scroll: 0,
             rows_shown: std::cell::Cell::new(1),
+            folder_edit: None,
+            folder_error: None,
+            show_scenes: false,
+            grid: std::cell::Cell::new((1, 1)),
         }
     }
 
     fn update(&mut self, ctx: &mut Ctx<Self>, event: Event<Message>) -> Redraw {
+        // the previews of the pictures in view, loaded once each
+        if self.current() == Tab::Wallpaper && !self.show_scenes && self.open(ctx) {
+            self.load_previews(ctx);
+        }
         let popup = |ctx: &Ctx<Self>, s: SurfaceId| ctx.surface(s).is_some_and(SurfaceInfo::is_popup);
         match event {
             Event::Message(Message::Weather(report)) => {
@@ -699,6 +737,10 @@ impl RashellWidget for ControlCenter {
                         self.scroll = (self.scroll as i64 + i64::from(steps)).clamp(0, max as i64) as usize;
                     }
                 }
+                Redraw::Yes
+            }
+            Event::Key { key, .. } if self.folder_edit.is_some() => {
+                self.edit_folder(ctx, &key);
                 Redraw::Yes
             }
             Event::Key { key, .. } => {
@@ -909,8 +951,25 @@ mod tests {
         h.assert_popup_any_size();
         h.widget_mut().tab = 1;
         h.widget_mut().selected = 0;
+        h.widget_mut().scroll = 0;
         let rows = text(&h.render(popup));
-        assert!(rows.iter().any(|r| r.contains("now  fire")) && rows.iter().any(|r| r.contains("Screenshot from 12-30.png")), "{rows:?}");
+        assert!(rows.iter().any(|r| r.contains("now  fire")) && rows.iter().any(|r| r.contains("click to choose a folder")), "{rows:?}");
+        // the scenes, behind their chip
+        h.widget_mut().show_scenes = true;
+        let rows = text(&h.render(popup));
+        assert!(rows.iter().any(|r| r.contains("Screenshot from 12-30.png")), "{rows:?}");
         h.assert_popup_any_size();
+        // a folder of pictures: tiles with their names, the current one marked
+        h.widget_mut().show_scenes = false;
+        let pictures: Vec<String> = (0..9).map(|i| format!("/pics/beach-{i}.jpg")).collect();
+        h.state(StateUpdate::Shell(Shell { wallpaper: pictures[4].clone(), wallpapers: vec!["fire".into()], wallpaper_folder: "~/pics".into(), pictures, ..Default::default() }));
+        let rows = text(&h.render(popup));
+        assert!(rows.iter().any(|r| r.contains("~/pics")), "{rows:?}");
+        assert!(rows.iter().any(|r| r.contains("beach-0 ")) && rows.iter().any(|r| r.contains("● beach-4")), "{rows:?}");
+        h.assert_popup_any_size();
+        // typing a folder
+        h.widget_mut().folder_edit = Some("~/wall".into());
+        let rows = text(&h.render(popup));
+        assert!(rows.iter().any(|r| r.contains("~/wall▏")), "{rows:?}");
     }
 }

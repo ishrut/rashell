@@ -174,6 +174,52 @@ pub fn for_lock(name: &str) -> Option<Box<dyn Scene>> {
     make(name).filter(|s| s.lock_safe())
 }
 
+/// Where the folder of pictures chosen in the control center is kept.
+fn folder_file() -> PathBuf {
+    config::state_dir().join("wallpaper-folder")
+}
+
+/// `~/x` as a path in the home directory.
+fn expand(path: &str) -> PathBuf {
+    match path.trim().strip_prefix("~/") {
+        Some(rest) => config::home().join(rest),
+        None if path.trim() == "~" => config::home(),
+        None => PathBuf::from(path.trim()),
+    }
+}
+
+/// The folder of pictures chosen in the control center, as typed (`~/…`).
+pub fn folder() -> Option<String> {
+    std::fs::read_to_string(folder_file()).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
+}
+
+/// Chooses the folder of pictures (`~/` allowed); empty forgets it.
+pub fn set_folder(path: &str) -> Result<(), String> {
+    let path = path.trim();
+    if path.is_empty() {
+        return std::fs::remove_file(folder_file()).or_else(|e| if e.kind() == std::io::ErrorKind::NotFound { Ok(()) } else { Err(e.to_string()) });
+    }
+    if !expand(path).is_dir() {
+        return Err(format!("{path} is not a folder"));
+    }
+    std::fs::write(folder_file(), path).map_err(|e| e.to_string())
+}
+
+/// The pictures in the chosen folder, full paths, sorted by name: at most
+/// a thousand.
+pub fn folder_pictures() -> Vec<String> {
+    let Some(dir) = folder().map(|f| expand(&f)) else { return Vec::new() };
+    pictures_in(&dir)
+}
+
+fn pictures_in(dir: &std::path::Path) -> Vec<String> {
+    let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
+    let mut list: Vec<String> = entries.flatten().map(|e| e.path()).filter(|p| image::is_image(p) && p.is_file()).map(|p| p.to_string_lossy().into_owned()).collect();
+    list.sort_by_key(|p| p.to_lowercase());
+    list.truncate(1000);
+    list
+}
+
 fn state_file() -> PathBuf {
     config::state_dir().join("wallpaper")
 }
@@ -493,6 +539,20 @@ pub fn put_bg(buf: &mut Buffer, area: Rect, x: i32, y: i32, ch: char, fg: Color,
 #[cfg(test)]
 pub mod tests {
     use super::*;
+
+    #[test]
+    fn a_folder_lists_its_pictures() {
+        let dir = std::env::temp_dir().join(format!("rashell-folder-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for name in ["b.png", "A.jpg", "notes.txt", "c.JPEG"] {
+            std::fs::write(dir.join(name), b"").unwrap();
+        }
+        let names: Vec<String> = pictures_in(&dir).iter().map(|p| p.rsplit('/').next().unwrap().to_string()).collect();
+        assert_eq!(names, ["A.jpg", "b.png", "c.JPEG"]);
+        assert!(set_folder(&dir.join("notes.txt").to_string_lossy()).is_err(), "a file isn't a folder");
+        assert_eq!(expand("~/x"), config::home().join("x"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     /// Renders a buffer with raclettui's offscreen renderer into a PNG,
     /// for looking at scenes without a compositor. Does nothing without a GPU.

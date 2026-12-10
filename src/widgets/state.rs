@@ -101,6 +101,8 @@ impl Topics {
             version: env!("CARGO_PKG_VERSION").into(),
             wallpaper: crate::wallpaper::selected(&self.bus.config().get()),
             wallpapers: crate::wallpaper::all_names(),
+            wallpaper_folder: crate::wallpaper::folder().unwrap_or_default(),
+            pictures: crate::wallpaper::folder_pictures(),
             user: std::env::var("USER").unwrap_or_default(),
             host: std::fs::read_to_string("/proc/sys/kernel/hostname").map(|h| h.trim().to_string()).unwrap_or_default(),
             palettes: crate::theme::palette_list(),
@@ -301,6 +303,12 @@ pub fn act(ctx: &ActCtx, action: Action) -> Result<Reply, String> {
             ShellAction::Caffeine(on) => done(s.set_caffeine(on.then_some(None))),
             ShellAction::CaffeineFor(minutes) => done(s.set_caffeine(Some(Some(chrono::Local::now().timestamp() + i64::from(minutes) * 60)))),
             ShellAction::NightLight(kelvin) => done(s.display.send(crate::services::display::Request::NightLight(kelvin))),
+            ShellAction::WallpaperFolder(path) => {
+                crate::wallpaper::set_folder(&path)?;
+                // the shell topic lists the folder's pictures again
+                ctx.bus.wallpaper_changed();
+                Ok(Reply::Done)
+            }
             ShellAction::Theme(change) => {
                 let config = ctx.bus.config().get();
                 crate::theme::choose(&change, &config.theme_settings)?;
