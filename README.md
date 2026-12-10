@@ -185,7 +185,7 @@ The names in `left`, `center` and `right` are widgets (see
 | command | `on_click` | | |
 | player | player: seek, controls, players | play/pause | next/previous |
 | clipboard | history, filter, remove | | |
-| bluetooth | devices: connect, pair, trust, forget | power | |
+| bluetooth | devices: connect, scan for nearby ones (pair and connect), trust, forget | power | |
 | network | devices, wifi (with 802.1X), VPNs, hotspot | | |
 | volume | mixer: output, mic, devices, applications | mute | volume |
 | notifications | notification center, timed do not disturb | do not disturb | |
