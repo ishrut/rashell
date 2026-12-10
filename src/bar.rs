@@ -19,10 +19,10 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::{Position as Pos, Rect};
 use ratatui::style::{Color, Style};
 use ratatui::text::Span;
-use ratatui::widgets::Widget;
+use ratatui::widgets::{Borders, Widget};
 
 use crate::bus::Command;
-use crate::config::{BarConfig, BarStyle, Config, Position};
+use crate::config::{BarConfig, BarStyle, Config, Edges, Position};
 use crate::daemon::Instance;
 use crate::popup::{self, Place};
 use crate::ui::{self, Click, Hitboxes, Input, Pointer};
@@ -85,9 +85,9 @@ impl Bar<'_> {
         self.bar.position.vertical()
     }
 
-    /// Rows (horizontal) or columns (vertical) of the frame around content.
-    fn frame_border(&self) -> u16 {
-        u16::from(self.bar.style == BarStyle::Frame)
+    /// The sides with a border line.
+    fn edges(&self) -> Edges {
+        self.bar.edges()
     }
 
     fn run(&self) -> Result<(), String> {
@@ -105,12 +105,12 @@ impl Bar<'_> {
             .set_anchor(edge)
             .set_bg_alpha(bar.bg_alpha);
         let (cell_w, cell_h) = ui::cell_metrics(&builder);
-        let border = self.frame_border();
+        let edges = self.edges();
         let (builder, thickness) = if self.vertical() {
-            let width = u32::from(bar.size.max(1) + 2 * border) * cell_w;
+            let width = u32::from(bar.size.max(1) + u16::from(edges.left) + u16::from(edges.right)) * cell_w;
             (builder.set_anchor(Anchor::Top).set_anchor(Anchor::Bottom).set_width(width), width)
         } else {
-            let height = u32::from(1 + 2 * border) * cell_h;
+            let height = u32::from(1 + u16::from(edges.top) + u16::from(edges.bottom)) * cell_h;
             (builder.set_anchor(Anchor::Left).set_anchor(Anchor::Right).set_height(height), height)
         };
         let gap = if bar.floating { bar.margin } else { 0 };
@@ -242,7 +242,6 @@ impl Bar<'_> {
     /// What a slot draws.
     fn piece(&self, slot: Slot, handle: &SurfaceHandle, along: u16, across: u16) -> Option<Piece> {
         let theme = &self.config.theme;
-        handle.set_max(self.room(handle.name(), along, across));
         let placeholder = |text: String, color: Color| {
             let text = if self.vertical() { text.split_whitespace().next().unwrap_or("").to_string() } else { text };
             Piece::Placeholder { slot, span: Span::styled(text, Style::new().fg(color)) }
@@ -258,9 +257,17 @@ impl Bar<'_> {
                         f.area.width
                     }
                 });
+                if len == 0 {
+                    // nothing shown yet: all the room to size itself in;
+                    // shown widgets get theirs where they are laid out
+                    handle.set_max(self.room(handle.name(), along, across));
+                }
                 (len > 0).then_some(Piece::Frame { slot, len })
             }
-            widgets::Status::Starting => None,
+            widgets::Status::Starting => {
+                handle.set_max(self.room(handle.name(), along, across));
+                None
+            }
             widgets::Status::Building => Some(placeholder(format!(" ⟳ {} ", handle.name()), theme.dim)),
             widgets::Status::Failed(_) => Some(placeholder(format!(" ⚠ {} ", handle.name()), theme.red)),
         }
@@ -284,11 +291,23 @@ impl Bar<'_> {
     fn render(&self, buf: &mut Buffer, full: Rect, hitboxes: &mut Hitboxes<Slot>, cell_w: u32, bar_px: u32) {
         let theme = &self.config.theme;
         let style = self.bar.style;
-        let border = self.frame_border();
-        if style == BarStyle::Frame {
-            theme.block().border_style(Style::new().fg(theme.border)).render(full, buf);
+        let edges = self.edges();
+        let mut sides = Borders::NONE;
+        for (on, side) in [(edges.top, Borders::TOP), (edges.bottom, Borders::BOTTOM), (edges.left, Borders::LEFT), (edges.right, Borders::RIGHT)] {
+            if on {
+                sides |= side;
+            }
         }
-        let area = Rect::new(full.x + border, full.y + border, full.width.saturating_sub(2 * border), full.height.saturating_sub(2 * border));
+        if sides != Borders::NONE {
+            theme.block().borders(sides).border_style(Style::new().fg(theme.border)).render(full, buf);
+        }
+        let (top, left) = (u16::from(edges.top), u16::from(edges.left));
+        let area = Rect::new(
+            full.x + left,
+            full.y + top,
+            full.width.saturating_sub(left + u16::from(edges.right)),
+            full.height.saturating_sub(top + u16::from(edges.bottom)),
+        );
         let vertical = self.vertical();
         let (along, across) = if vertical { (area.height, area.width) } else { (area.width, area.height.min(1)) };
         // a cell at an offset along the bar
@@ -303,7 +322,9 @@ impl Bar<'_> {
             l.saturating_add(pieces.len().saturating_sub(1) as u16 * gaps)
         };
 
-        let mut draw = |offset: u16, pieces: &[Piece], limit: u16| {
+        // `fit`: the group shortens to its limit (the start, before the
+        // center); the others size themselves in the whole bar
+        let mut draw = |offset: u16, pieces: &[Piece], limit: u16, fit: bool| {
             let mut offset = offset;
             for (i, piece) in pieces.iter().enumerate() {
                 if i > 0 && offset < limit {
@@ -315,11 +336,22 @@ impl Bar<'_> {
                     offset += gaps;
                 }
                 let total = self.piece_len(piece).min(limit.saturating_sub(offset));
+                // pill caps around the content
+                let pill = style == BarStyle::Pills && !vertical;
+                // the room this widget has: up to the limit of its group, so
+                // a widget that would overflow shortens itself. It includes
+                // the room of the widgets after it, which keeps it stable.
+                if let Piece::Frame { slot, .. } = piece
+                    && let Some(handle) = self.widget(*slot)
+                {
+                    let room = if fit { limit.saturating_sub(offset).saturating_sub(if pill { 2 } else { 0 }) } else { along };
+                    if room > 0 {
+                        handle.set_max(self.room(handle.name(), room, across));
+                    }
+                }
                 if total == 0 {
                     return;
                 }
-                // pill caps around the content
-                let pill = style == BarStyle::Pills && !vertical;
                 let content_offset = offset + u16::from(pill);
                 let content_len = total.saturating_sub(if pill { 2 } else { 0 });
                 let (x, y) = at(content_offset);
@@ -366,23 +398,34 @@ impl Bar<'_> {
             }
         };
 
-        let end_len = len(&end);
-        let end_offset = along.saturating_sub(end_len);
-        draw(0, &start, end_offset);
-        let start_len = len(&start);
+        // the end keeps its place, the center comes next (moved towards the
+        // start if the end reaches it), the start gets what is left
+        let end_offset = along.saturating_sub(len(&end));
         let center_len = len(&center);
-        let center_offset = along.saturating_sub(center_len) / 2;
-        if center_offset > start_len && center_offset + center_len < end_offset {
-            draw(center_offset, &center, end_offset);
+        let (center_offset, start_limit) = match center_layout(along, center_len, end_offset) {
+            Some(offset) => (Some(offset), offset.saturating_sub(1)),
+            None => (None, end_offset.saturating_sub(1)),
+        };
+        draw(0, &start, start_limit, true);
+        if let Some(offset) = center_offset {
+            draw(offset, &center, end_offset.saturating_sub(1), false);
         }
-        draw(end_offset, &end, along);
+        draw(end_offset, &end, along, false);
     }
 }
 
-/// Runs another rashell command in a new process.
-pub fn spawn_self(args: &[&str]) {
-    let exe = std::env::current_exe().map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|_| "rashell".into());
-    ui::spawn_detached(&exe, args);
+/// Where the center group starts: centered, or moved towards the start so
+/// it ends a cell before the end group. `None` when there is no center or no
+/// room for it.
+fn center_layout(along: u16, center_len: u16, end_offset: u16) -> Option<u16> {
+    if center_len == 0 {
+        return None;
+    }
+    let centered = along.saturating_sub(center_len) / 2;
+    let latest = end_offset.checked_sub(center_len + 1)?;
+    // a cell for the start group at least
+    let offset = centered.min(latest);
+    (offset >= 1).then_some(offset)
 }
 
 #[cfg(test)]
@@ -409,5 +452,28 @@ mod tests {
         assert_eq!(config.bars_on(Some("HDMI-A-1")), [1, 2]);
         assert!(config.bar_at(1).unwrap().position.vertical());
         assert!(Config::parse("[bar]\nstyle = \"wavy\"\n").is_err());
+    }
+
+    #[test]
+    fn the_center_stays_when_the_sides_are_long() {
+        use super::center_layout;
+        // room enough: centered
+        assert_eq!(center_layout(100, 10, 80), Some(45));
+        // the end reaches past the middle: moved towards the start
+        assert_eq!(center_layout(192, 18, 97), Some(78));
+        // no room or no center
+        assert_eq!(center_layout(20, 18, 15), None);
+        assert_eq!(center_layout(100, 0, 80), None);
+        assert_eq!(center_layout(0, 0, 0), None);
+    }
+
+    #[test]
+    fn border_sides() {
+        let config = Config::parse("[bar]\nborder = [\"bottom\", \"left\", \"right\"]\n").unwrap();
+        let edges = config.bar.edges();
+        assert!(edges.bottom && edges.left && edges.right && !edges.top);
+        let frame = Config::parse("[bar]\nstyle = \"frame\"\n").unwrap();
+        assert!(frame.bar.edges().top);
+        assert!(Config::parse("[bar]\nborder = [\"diagonal\"]\n").is_err());
     }
 }

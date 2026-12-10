@@ -25,8 +25,9 @@ use crate::ui;
 /// Something to show.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Show {
-    /// A level from 0 to 1 (more when amplified), with an icon.
-    Level { icon: String, value: f32, muted: bool },
+    /// A level from 0 to 1 (more when amplified), with an icon and, for
+    /// toasts, a label.
+    Level { icon: String, value: f32, muted: bool, label: Option<String> },
     /// A line of text with an icon.
     Text { icon: String, text: String },
 }
@@ -63,13 +64,13 @@ fn changes(old: &Snapshot, new: &Snapshot, config: &Config) -> Option<Show> {
     match (old.sink, new.sink) {
         // the same device louder, quieter or muted
         (Some((a, v0, m0)), Some((b, v1, m1))) if a == b && ((v0 - v1).abs() > 0.004 || m0 != m1) && wants("volume") => {
-            return Some(Show::Level { icon: if m1 { set.muted } else { set.volume }.into(), value: v1, muted: m1 });
+            return Some(Show::Level { icon: if m1 { set.muted } else { set.volume }.into(), value: v1, muted: m1, label: None });
         }
         _ => {}
     }
     match (old.source, new.source) {
         (Some((a, v0, m0)), Some((b, v1, m1))) if a == b && ((v0 - v1).abs() > 0.004 || m0 != m1) && wants("mic") => {
-            return Some(Show::Level { icon: set.mic.into(), value: v1, muted: m1 });
+            return Some(Show::Level { icon: set.mic.into(), value: v1, muted: m1, label: None });
         }
         _ => {}
     }
@@ -77,7 +78,7 @@ fn changes(old: &Snapshot, new: &Snapshot, config: &Config) -> Option<Show> {
         && a != b
         && wants("brightness")
     {
-        return Some(Show::Level { icon: set.brightness.into(), value: f32::from(b) / 100.0, muted: false });
+        return Some(Show::Level { icon: set.brightness.into(), value: f32::from(b) / 100.0, muted: false, label: None });
     }
     if old.caps_lock != new.caps_lock && wants("caps_lock") {
         return Some(Show::Text { icon: set.caps_lock.into(), text: if new.caps_lock { "caps lock on" } else { "caps lock off" }.into() });
@@ -109,10 +110,10 @@ pub fn show(show: Show) -> bool {
 /// (`"volume 40%"`).
 pub fn toast(text: &str) -> Show {
     let icon = rashell_widget::icons::get(crate::config::IconSet::Unicode).bell.to_string();
-    if let Some((_, last)) = text.trim().rsplit_once(' ')
+    if let Some((label, last)) = text.trim().rsplit_once(' ')
         && let Some(Ok(percent)) = last.strip_suffix('%').map(str::parse::<f32>)
     {
-        return Show::Level { icon, value: percent / 100.0, muted: false };
+        return Show::Level { icon, value: percent / 100.0, muted: false, label: Some(label.trim().to_string()) };
     }
     Show::Text { icon, text: text.trim().to_string() }
 }
@@ -151,10 +152,16 @@ pub fn start(bus: &Bus, shared: Shared) {
 /// Size of the window for `show`, in cells.
 fn shape(show: &Show, position: OsdPosition) -> (u16, u16) {
     match (show, position) {
-        (Show::Level { .. }, OsdPosition::Left | OsdPosition::Right) => (6, 14),
-        (Show::Level { .. }, _) => (32, 3),
+        // a label doesn't fit a vertical bar: labelled levels lie down
+        (Show::Level { label: None, .. }, OsdPosition::Left | OsdPosition::Right) => (6, 14),
+        (Show::Level { label, .. }, _) => (32 + label.as_ref().map_or(0, |l| label_width(l) + 1), 3),
         (Show::Text { text, .. }, _) => ((text.chars().count() as u16 + 8).clamp(12, 48), 3),
     }
+}
+
+/// Cells a level's label takes.
+fn label_width(label: &str) -> u16 {
+    label.chars().count().min(24) as u16
 }
 
 /// Draws an OSD.
@@ -170,10 +177,10 @@ pub fn draw(show: &Show, position: OsdPosition, theme: &crate::config::Theme, bu
     }
     let accent = Style::new().fg(theme.accent);
     match show {
-        Show::Level { icon, value, muted } => {
+        Show::Level { icon, value, muted, label } => {
             let color = if *muted { theme.dim } else if *value > 1.0 { theme.red } else { theme.accent };
             let percent = format!("{:.0}", value * 100.0);
-            let vertical = matches!(position, OsdPosition::Left | OsdPosition::Right);
+            let vertical = matches!(position, OsdPosition::Left | OsdPosition::Right) && label.is_none();
             if vertical {
                 // the number on top, the icon below, the bar between
                 let center = |text: &str| inner.x + inner.width.saturating_sub(text.chars().count() as u16) / 2;
@@ -194,14 +201,23 @@ pub fn draw(show: &Show, position: OsdPosition, theme: &crate::config::Theme, bu
             } else {
                 let y = inner.y + inner.height / 2;
                 buf.set_stringn(inner.x + 1, y, icon, 2, accent);
-                let label = format!("{percent:>3}%");
-                let bar_w = inner.width.saturating_sub(5 + label.len() as u16 + 1);
+                // the label after the icon, the bar after the label
+                let mut start = 4;
+                if let Some(text) = label.as_deref().filter(|l| !l.is_empty()) {
+                    let width = label_width(text).min(inner.width.saturating_sub(start));
+                    buf.set_stringn(inner.x + start, y, crate::ui::ellipsize(text, width as usize), width as usize, Style::new().fg(theme.fg));
+                    start += width + 1;
+                }
+                let number = format!("{percent:>3}%");
+                let bar_w = inner.width.saturating_sub(start + 1 + number.len() as u16 + 1);
                 let filled = (value.clamp(0.0, 1.0) * f32::from(bar_w)).round() as u16;
                 for x in 0..bar_w {
                     let (symbol, style) = if x < filled { ("━", Style::new().fg(color)) } else { ("─", Style::new().fg(theme.border)) };
-                    buf.set_string(inner.x + 4 + x, y, symbol, style);
+                    buf.set_string(inner.x + start + x, y, symbol, style);
                 }
-                buf.set_stringn(inner.x + 5 + bar_w, y, label, inner.width as usize, Style::new().fg(theme.fg));
+                if inner.width > start + bar_w + 1 {
+                    buf.set_stringn(inner.x + start + 1 + bar_w, y, number, (inner.width - start - 1 - bar_w) as usize, Style::new().fg(theme.fg));
+                }
             }
         }
         Show::Text { icon, text } => {
@@ -303,7 +319,11 @@ mod tests {
 
     #[test]
     fn toasts() {
-        assert!(matches!(toast("volume 40%"), Show::Level { value, .. } if (value - 0.4).abs() < 1e-6));
+        assert!(matches!(toast("volume 40%"), Show::Level { value, label: Some(l), .. } if (value - 0.4).abs() < 1e-6 && l == "volume"));
+        // the text stays, and lies down even where levels stand up
+        let show = toast("Battery at 20%");
+        assert!(matches!(&show, Show::Level { label: Some(l), .. } if l == "Battery at"));
+        assert_eq!(shape(&show, OsdPosition::Right), (32 + 11, 3));
         assert!(matches!(toast(" saved "), Show::Text { text, .. } if text == "saved"));
         assert!(matches!(toast("50%"), Show::Text { .. }));
     }
@@ -311,7 +331,11 @@ mod tests {
     #[test]
     fn draws_at_any_size() {
         let theme = crate::config::Theme::default();
-        let shows = [Show::Level { icon: "◂)".into(), value: 0.42, muted: false }, Show::Level { icon: "x".into(), value: 1.3, muted: true }, Show::Text { icon: "⌨".into(), text: "us (intl)".into() }];
+        let shows = [
+            Show::Level { icon: "◂)".into(), value: 0.42, muted: false, label: None },
+            Show::Level { icon: "x".into(), value: 1.3, muted: true, label: None },
+            Show::Level { icon: "x".into(), value: 0.2, muted: false, label: Some("a rather long label for a level".into()) },
+            Show::Text { icon: "⌨".into(), text: "us (intl)".into() }];
         for show in &shows {
             for position in [OsdPosition::Right, OsdPosition::Bottom] {
                 for (w, h) in [(0, 0), (1, 1), (2, 3), (6, 14), (32, 3), (60, 20)] {

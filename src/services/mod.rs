@@ -127,7 +127,10 @@ pub struct Services {
 }
 
 impl Services {
-    pub fn start(history_size: usize) -> Self {
+    /// Starts the services, with the clipboard history size of the
+    /// configuration on `bus`.
+    pub fn start(bus: &crate::bus::Bus) -> Self {
+        let history_size = bus.config().get().notifications.history_size;
         let shared = Shared::default();
         let _ = GLOBAL.set(shared.clone());
         let services = Self {
@@ -159,6 +162,8 @@ impl Services {
                 }
             }
         });
+        let (calendar_bus, shared) = (bus.clone(), services.shared.clone());
+        spawn("calendar", move || calendar::run(&calendar_bus, shared));
         let shared = services.shared.clone();
         spawn("compositor", move || compositor::get().follow(&mut |state| shared.lock().compositor = state.clone()));
         let (shared, kick) = (services.shared.clone(), services.network.clone());

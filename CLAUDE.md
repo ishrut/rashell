@@ -54,8 +54,8 @@ start a new `rashell lock` and signal that one.
 - Source is at `../raclettui` (a sibling repo, also ours), and online at
   https://github.com/ishrut/raclettui. **Read `../raclettui/CHANGELOG.md`
   and `README.md` before touching UI code.**
-- rashell uses a **path dependency** on `../raclettui`. Its branch
-  `rashell-foundations` adds `set_output`/`outputs()`, `lock::SessionLock`,
+- rashell uses a **path dependency** on `../raclettui`. Its `main` branch
+  (merged from `rashell-foundations` in December 2026, not released yet) adds `set_output`/`outputs()`, `lock::SessionLock`,
   `offscreen::Offscreen`, `EventReader::pointer_cell`,
   `WindowBuilder::cell_size`, `WindowBuilder::set_click_through`,
   `WgpuWindow::is_hidden`/`is_closed` and the

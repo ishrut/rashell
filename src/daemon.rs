@@ -30,8 +30,8 @@ use crate::widgets::Host;
 use crate::{bar, ipc, launcher, notifyd, outputs, ui, wallpaper};
 
 /// Failures within [`CRASH_WINDOW`] after which a component is given up.
-const CRASH_LIMIT: usize = 5;
-const CRASH_WINDOW: Duration = Duration::from_secs(60);
+pub(crate) const CRASH_LIMIT: usize = 5;
+pub(crate) const CRASH_WINDOW: Duration = Duration::from_secs(60);
 
 /// What one running component instance gets.
 pub struct Instance {
@@ -78,6 +78,16 @@ impl Component {
     /// Whether it runs once per output.
     fn per_output(self) -> bool {
         matches!(self, Component::Bar | Component::Wallpaper | Component::Desktop)
+    }
+
+    /// The instances the configuration wants on `output`: the indices of
+    /// its bars (see `Config::bars_on`), `[0]` for one, none when disabled.
+    fn instances(self, config: &Config, output: Option<&str>) -> Vec<usize> {
+        match self {
+            Component::Bar => config.bars_on(output),
+            _ if self.enabled(config, output) => vec![0],
+            _ => Vec::new(),
+        }
     }
 
     /// Whether the configuration wants it on `output`.
@@ -136,12 +146,19 @@ impl Registry {
 }
 
 /// Remembers recent failures to detect crash loops.
-struct Crashes(VecDeque<Instant>);
+/// Shared with the widget host, which supervises widget processes alike.
+#[derive(Default)]
+pub(crate) struct Crashes(VecDeque<Instant>);
 
 impl Crashes {
+    /// Forgets the failures, after giving up.
+    pub(crate) fn clear(&mut self) {
+        self.0.clear();
+    }
+
     /// Records a failure, returns the delay before restarting, or `None`
     /// when the component crashes in a loop and should be given up.
-    fn record(&mut self, now: Instant) -> Option<Duration> {
+    pub(crate) fn record(&mut self, now: Instant) -> Option<Duration> {
         self.0.push_back(now);
         while self.0.front().is_some_and(|t| now.duration_since(*t) > CRASH_WINDOW) {
             self.0.pop_front();
@@ -227,11 +244,16 @@ fn targets(outputs: &[Output]) -> Vec<Option<String>> {
     }
 }
 
-fn instance_name(component: Component, output: Option<&str>) -> String {
-    match output {
+/// `bar@DP-1`, `bar@DP-1#2` for its second extra bar, `notifyd`.
+fn instance_name(component: Component, output: Option<&str>, index: usize) -> String {
+    let mut name = match output {
         Some(output) if component.per_output() => format!("{}@{output}", component.name()),
         _ => component.name().to_string(),
+    };
+    if index > 0 {
+        name.push_str(&format!("#{index}"));
     }
+    name
 }
 
 /// The daemon's state shared with the command handlers.
@@ -280,7 +302,7 @@ pub fn run(components: Vec<Component>) -> Result<(), String> {
     let theme_bus = bus.clone();
     services::spawn("theme", move || crate::theme::run(&theme_bus));
 
-    let services = components.contains(&Component::Bar).then(|| Services::start(bus.config().get().notifications.history_size));
+    let services = components.contains(&Component::Bar).then(|| Services::start(&bus));
     crate::dim::start(&bus);
     let polkit_bus = bus.clone();
     services::spawn("polkit", move || crate::polkit::run(&polkit_bus));
@@ -292,14 +314,15 @@ pub fn run(components: Vec<Component>) -> Result<(), String> {
     services::spawn("location", move || crate::location::run(&location_bus));
     let profiles_bus = bus.clone();
     services::spawn("profiles", move || crate::profiles::watch(&profiles_bus));
+    // shell-wide behaviours run once, with the bar: a second daemon running
+    // only the wallpaper or the desktop (which may start the services for
+    // its widgets) must not show OSDs or manage idleness a second time
     if let Some(services) = &services {
         crate::osd::start(&bus, services.shared.clone());
         let (idle_bus, shared) = (bus.clone(), services.shared.clone());
         services::spawn("idle", move || crate::idle::run(&idle_bus, shared));
         let sleep_bus = bus.clone();
         services::spawn("sleep", move || crate::idle::watch_sleep(&sleep_bus));
-        let (calendar_bus, shared) = (bus.clone(), services.shared.clone());
-        services::spawn("calendar", move || crate::services::calendar::run(&calendar_bus, shared, crate::services::Kick::default()));
         let (battery_bus, shared) = (bus.clone(), services.shared.clone());
         services::spawn("battery", move || crate::idle::watch_battery(&battery_bus, shared));
     }
@@ -380,47 +403,30 @@ impl Daemon {
         for &component in &self.components {
             let targets = if component.per_output() { targets(&outputs) } else { vec![None] };
             for output in targets {
-                if component == Component::Bar {
-                    // one instance per bar on the output
-                    for index in config.bars_on(output.as_deref()) {
-                        let mut name = instance_name(component, output.as_deref());
-                        if index > 0 {
-                            name.push_str(&format!("#{index}"));
-                        }
-                        if !self.registry.contains(&name) {
-                            self.start_bar(name, output.clone(), index);
-                        }
+                for index in component.instances(&config, output.as_deref()) {
+                    let name = instance_name(component, output.as_deref(), index);
+                    if !self.registry.contains(&name) {
+                        self.start(component, name, output.clone(), index);
                     }
-                    continue;
                 }
-                let name = instance_name(component, output.as_deref());
-                if self.registry.contains(&name) || !component.enabled(&config, output.as_deref()) {
-                    continue;
-                }
-                self.start(component, name, output);
             }
         }
     }
 
-    /// Starts bar `index` (see `Config::bars_on`) on `output`.
-    fn start_bar(&self, name: String, output: Option<String>, index: usize) {
-        let target = output.clone();
-        let wanted = move |config: &Config, outputs: &[Output]| {
-            targets(outputs).contains(&target) && config.bars_on(target.as_deref()).contains(&index)
-        };
-        let (bus, registry, host) = (self.bus.clone(), self.registry.clone(), self.host());
-        supervise(name, bus, registry, wanted, output, move |instance| bar::run(instance, host.clone(), index));
-    }
-
-    fn start(&self, component: Component, name: String, output: Option<String>) {
+    /// Starts instance `index` (see [`Component::instances`]) of
+    /// `component` on `output`.
+    fn start(&self, component: Component, name: String, output: Option<String>, index: usize) {
         let target = output.clone();
         let wanted = move |config: &Config, outputs: &[Output]| {
             let present = !component.per_output() || targets(outputs).contains(&target);
-            present && component.enabled(config, target.as_deref())
+            present && component.instances(config, target.as_deref()).contains(&index)
         };
         let (bus, registry) = (self.bus.clone(), self.registry.clone());
         match component {
-            Component::Bar => self.start_bar(name, output, 0),
+            Component::Bar => {
+                let host = self.host();
+                supervise(name, bus, registry, wanted, output, move |instance| bar::run(instance, host.clone(), index));
+            }
             Component::Wallpaper => {
                 // for wallpaper scripts
                 let host = self.host();
@@ -441,7 +447,7 @@ impl Daemon {
     fn services(&self) -> Services {
         let mut services = self.services.lock().unwrap_or_else(|e| e.into_inner());
         services
-            .get_or_insert_with(|| Services::start(self.bus.config().get().notifications.history_size))
+            .get_or_insert_with(|| Services::start(&self.bus))
             .clone()
     }
 
@@ -454,8 +460,8 @@ impl Daemon {
     fn command(&self, command: Command) {
         match command {
             Command::Launcher(open) => self.launcher(open),
-            Command::Lock => bar::spawn_self(&["lock"]),
-            Command::IdleLock => bar::spawn_self(&["lock", "--grace"]),
+            Command::Lock => crate::lock::spawn(&[]),
+            Command::IdleLock => crate::lock::spawn(&["--grace"]),
             Command::Quit => {}
         }
     }
@@ -519,7 +525,7 @@ impl Daemon {
                 .collect()),
             ["reload"] => reload(&self.bus).map(|_| Value::Null),
             ["quit"] => send(Command::Quit),
-            ["lock"] => send(Command::Lock),
+            ["lock"] => crate::lock::preflight().and_then(|()| send(Command::Lock)),
             ["launcher"] | ["launcher", "toggle"] => send(Command::Launcher(None)),
             ["launcher", "open"] => send(Command::Launcher(Some(true))),
             ["launcher", "close"] => send(Command::Launcher(Some(false))),
@@ -620,16 +626,17 @@ const COMMANDS: &[&str] = &[
     "popup <name>                    toggle a widget's popup on the focused output",
     "wallpaper [get|list]",
     "wallpaper set <name>|next|prev",
-    "notifications dnd [on|off|toggle]",
     "wallpaper pick",
-    "toast <text> [NN%]",
-    "dim [level]   software dimming, 0 to 1 (or NN%)",
-    "display | display profiles | display apply <profile> | display show [name]",
     "theme dark|light|toggle",
-    "notifications clear",
+    "display | display profiles | display apply <profile> | display show [name]",
+    "dim [level]                     software dimming, 0 to 1 (or NN%)",
+    "toast <text> [NN%]              a message, or a level when it ends in NN%",
+    "notifications dnd [on|off|toggle]",
     "notifications dnd for <minutes> | dnd until <HH:MM>",
+    "notifications clear",
     "notifications invoke-last [action] | dismiss-last",
     "widget list                     running widgets",
+    "widget activate <name>          the same as popup <name>",
     "widget restart <name>",
     "widget log <name>               a widget's output and build errors",
     "widget send <name> <json>       a message for the widget",
@@ -658,10 +665,18 @@ fn config_stamp() -> Option<(PathBuf, SystemTime)> {
 /// modification time also catches editors that replace the file.
 fn watch_config(bus: &Bus) {
     let mut stamp = config_stamp();
+    // the file went missing at the last look: editors that save by moving
+    // the old file away first leave it missing for a moment
+    let mut missing = false;
     while !bus.stopping() {
         std::thread::sleep(Duration::from_secs(1));
         let now = config_stamp();
         if now != stamp {
+            if now.is_none() && stamp.is_some() && !missing {
+                missing = true;
+                continue;
+            }
+            missing = false;
             stamp = now;
             // the editor may still be writing
             std::thread::sleep(Duration::from_millis(100));
@@ -701,8 +716,9 @@ mod tests {
         assert_eq!(targets(&[]), vec![None]);
         assert_eq!(targets(&[output(Some("A")), output(Some("B"))]), vec![Some("A".into()), Some("B".into())]);
         assert_eq!(targets(&[output(Some("A")), output(None)]), vec![None]);
-        assert_eq!(instance_name(Component::Bar, Some("A")), "bar@A");
-        assert_eq!(instance_name(Component::Notifyd, Some("A")), "notifyd");
+        assert_eq!(instance_name(Component::Bar, Some("A"), 0), "bar@A");
+        assert_eq!(instance_name(Component::Bar, Some("A"), 2), "bar@A#2");
+        assert_eq!(instance_name(Component::Notifyd, Some("A"), 0), "notifyd");
     }
 
     #[test]

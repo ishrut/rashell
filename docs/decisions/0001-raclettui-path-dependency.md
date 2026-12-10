@@ -22,7 +22,8 @@ Both crates are ours.
 These features are implemented in raclettui on the branch
 `rashell-foundations` (`../raclettui`), without breaking its API. rashell
 depends on it with `raclettui = { path = "../raclettui" }` until a release
-contains them.
+contains them. The branch was merged into raclettui's `main` in December
+2026; the path dependency stays until that is released.
 
 ## Alternatives considered
 

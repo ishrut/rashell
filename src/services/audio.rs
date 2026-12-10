@@ -11,7 +11,9 @@
 //! - the `default` metadata: the default sink and source.
 //!
 //! Volumes are set like wireplumber's mixer does: on the device's route
-//! when the node belongs to a device, on the node's `Props` otherwise.
+//! when the node belongs to a device, on the node's `Props` otherwise. They
+//! are read from the node's `Props`, which follow the route: some devices
+//! (Bluetooth) never send their route again after a change.
 //! PipeWire volumes are linear, the API shows them cubic like `wpctl` and
 //! pavucontrol.
 //!
@@ -175,15 +177,13 @@ impl Graph {
     fn snapshot(&self) -> Audio {
         let average = |v: &[f32]| if v.is_empty() { 0.0 } else { v.iter().sum::<f32>() / v.len() as f32 };
         let device = |id: u32, n: &NodeEntry, default: &Option<String>| {
-            // a device's volume is on its route, the node's own stays at 100%
-            let route = self.route(n);
-            let volumes = route.and_then(|r| r.volumes.clone()).unwrap_or_else(|| n.volumes.clone());
+            let (volumes, muted) = self.levels(n);
             ApiDevice {
                 id,
                 name: n.name.clone(),
                 description: if n.description.is_empty() { n.name.clone() } else { n.description.clone() },
-                volume: perceived(average(&volumes)),
-                muted: route.and_then(|r| r.mute).unwrap_or(n.muted),
+                volume: perceived(average(volumes)),
+                muted,
                 is_default: default.as_deref() == Some(n.name.as_str()),
             }
         };
@@ -227,6 +227,16 @@ impl Graph {
             }
         }
         audio
+    }
+
+    /// The linear volumes and mute of a node: its `Props`, which follow its
+    /// device's route, or the route until the node's `Props` came.
+    fn levels<'a>(&'a self, node: &'a NodeEntry) -> (&'a [f32], bool) {
+        if !node.volumes.is_empty() {
+            return (&node.volumes, node.muted);
+        }
+        let route = self.route(node);
+        (route.and_then(|r| r.volumes.as_deref()).unwrap_or(&[]), route.and_then(|r| r.mute).unwrap_or(node.muted))
     }
 
     /// The route of a device node.
@@ -291,10 +301,8 @@ impl Graph {
     fn act(&self, action: AudioAction) -> Result<Op, String> {
         let node = |target: &Target| self.resolve(target).ok_or_else(|| "no such audio device".to_string());
         let current = |id: u32| {
-            let n = &self.nodes[&id];
-            let route = self.route(n);
-            let volumes = route.and_then(|r| r.volumes.as_deref()).unwrap_or(&n.volumes);
-            (perceived(volumes.iter().copied().fold(0.0, f32::max)), route.and_then(|r| r.mute).unwrap_or(n.muted))
+            let (volumes, muted) = self.levels(&self.nodes[&id]);
+            (perceived(volumes.iter().copied().fold(0.0, f32::max)), muted)
         };
         match action {
             AudioAction::SetVolume(target, volume) => {
@@ -656,3 +664,4 @@ fn sets_the_real_volume() {
     wait("the old volume", &|| read().is_some_and(|v| (v - before).abs() < 0.002));
     println!("restored {:.3}", read().unwrap());
 }
+

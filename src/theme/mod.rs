@@ -155,23 +155,41 @@ pub fn resolve_for(settings: &ThemeSettings, dark: bool) -> Theme {
     theme
 }
 
-/// The theme now: the schedule, or the dark-mode toggle while it holds.
-pub fn resolve(settings: &ThemeSettings) -> Theme {
-    let scheduled = scheduled_dark(settings, Local::now());
-    let mut chosen = OVERRIDE.lock().unwrap_or_else(|e| e.into_inner());
-    let dark = match *chosen {
+/// Dark or not: the dark-mode toggle's choice while it holds (`chosen`),
+/// else the schedule. With `track`, a new choice remembers the schedule it
+/// was made in and an outdated one is forgotten.
+fn choose_dark(chosen: &mut Option<(bool, Option<bool>)>, scheduled: bool, track: bool) -> bool {
+    match *chosen {
         Some((dark, None)) => {
-            *chosen = Some((dark, Some(scheduled)));
+            if track {
+                *chosen = Some((dark, Some(scheduled)));
+            }
             dark
         }
         Some((dark, Some(seen))) if seen == scheduled => dark,
         // the schedule moved on: the toggle's choice ends
         Some(_) => {
-            *chosen = None;
+            if track {
+                *chosen = None;
+            }
             scheduled
         }
         None => scheduled,
-    };
+    }
+}
+
+/// The theme now: the schedule, or the dark-mode toggle while it holds.
+/// Changes nothing, so parsing a configuration has no side effect.
+pub fn resolve(settings: &ThemeSettings) -> Theme {
+    let scheduled = scheduled_dark(settings, Local::now());
+    let mut chosen = *OVERRIDE.lock().unwrap_or_else(|e| e.into_inner());
+    resolve_for(settings, choose_dark(&mut chosen, scheduled, false))
+}
+
+/// [`resolve`], keeping the toggle's state: for the theme thread only.
+fn resolve_tracking(settings: &ThemeSettings) -> Theme {
+    let scheduled = scheduled_dark(settings, Local::now());
+    let dark = choose_dark(&mut OVERRIDE.lock().unwrap_or_else(|e| e.into_inner()), scheduled, true);
     resolve_for(settings, dark)
 }
 
@@ -266,7 +284,7 @@ pub fn run(bus: &Bus) {
                 set_generated(wallpaper_palettes(&name));
             }
         }
-        let theme = resolve(&config.theme_settings);
+        let theme = resolve_tracking(&config.theme_settings);
         if theme != config.theme {
             crate::log::info!("switching to the {} theme", if theme.dark { "dark" } else { "light" });
             let mut next = (*config).clone();
@@ -311,6 +329,23 @@ mod tests {
         s.schedule = Schedule::Sun;
         (s.latitude, s.longitude) = (48.85, 2.35);
         let _ = scheduled_dark(&s, at(12));
+    }
+
+    #[test]
+    fn the_toggle_holds_until_the_schedule_moves() {
+        // made in daytime: tracking remembers that
+        let mut chosen = Some((true, None));
+        assert!(choose_dark(&mut chosen.clone(), false, false));
+        assert_eq!(chosen, Some((true, None)), "a plain resolve changes nothing");
+        assert!(choose_dark(&mut chosen, false, true));
+        assert_eq!(chosen, Some((true, Some(false))));
+        // still day: it holds; night came: it ends
+        assert!(choose_dark(&mut chosen, false, true));
+        assert!(choose_dark(&mut chosen, true, true));
+        assert_eq!(chosen, None);
+        let mut chosen = Some((false, Some(false)));
+        assert!(choose_dark(&mut chosen, true, false));
+        assert_eq!(chosen, Some((false, Some(false))));
     }
 
     #[test]

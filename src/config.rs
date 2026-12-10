@@ -118,8 +118,28 @@ pub enum BarStyle {
     Segmented,
     /// Each widget in a rounded capsule (needs a font with powerline glyphs).
     Pills,
-    /// The whole bar in a rounded frame, three rows high.
+    /// The whole bar in a rounded frame, three rows high: `border = ["all"]`.
     Frame,
+}
+
+/// A side of the bar with a border line, see `BarConfig::border`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Side {
+    Top,
+    Bottom,
+    Left,
+    Right,
+    All,
+}
+
+/// Which sides of the bar have a border line, one cell each.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Edges {
+    pub top: bool,
+    pub bottom: bool,
+    pub left: bool,
+    pub right: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -137,6 +157,8 @@ pub struct BarConfig {
     pub center: Vec<String>,
     pub right: Vec<String>,
     pub style: BarStyle,
+    /// Sides with a border line: `top`, `bottom`, `left`, `right` or `all`.
+    pub border: Vec<Side>,
     /// Leaves a gap to the screen edges.
     pub floating: bool,
     /// The gap of a floating bar, in pixels.
@@ -164,6 +186,7 @@ impl Default for BarConfig {
             center: strings(&["clock"]),
             right: strings(&["player", "clipboard", "bluetooth", "network", "volume", "notifications", "control", "power"]),
             style: BarStyle::Flat,
+            border: Vec::new(),
             floating: false,
             margin: 6,
             size: 4,
@@ -175,6 +198,12 @@ impl Default for BarConfig {
 }
 
 impl BarConfig {
+    /// The sides with a border: `border`, or every side in the frame style.
+    pub fn edges(&self) -> Edges {
+        let has = |side: Side| self.style == BarStyle::Frame || self.border.iter().any(|s| *s == side || *s == Side::All);
+        Edges { top: has(Side::Top), bottom: has(Side::Bottom), left: has(Side::Left), right: has(Side::Right) }
+    }
+
     /// Whether the bar is shown on `output`.
     pub fn on_output(&self, output: Option<&str>) -> bool {
         self.outputs.is_empty() || output.is_some_and(|o| self.outputs.iter().any(|x| x == o))
@@ -591,8 +620,8 @@ impl Default for WallpaperConfig {
 pub struct LockConfig {
     /// Font size of the lock screen, defaults to the global `font_size`.
     pub font_size: Option<f32>,
-    /// The scene behind the lock: `wallpaper` (the desktop's, when it is a
-    /// built-in scene or a picture), a scene's name, or `stars`.
+    /// The scene behind the lock: `stars` (the lock's own), a scene's name,
+    /// or `wallpaper` (the desktop's, when it is a built-in scene or a picture).
     pub scene: String,
     /// `center`, `corner`, `split` or `minimal`.
     pub layout: String,
@@ -609,7 +638,7 @@ impl Default for LockConfig {
     fn default() -> Self {
         Self {
             font_size: Some(20.0),
-            scene: "wallpaper".into(),
+            scene: "stars".into(),
             layout: "center".into(),
             show: ["battery", "media", "notifications", "layout"].map(String::from).to_vec(),
             grace_seconds: 0,

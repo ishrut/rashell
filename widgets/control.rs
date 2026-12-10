@@ -950,7 +950,9 @@ impl ControlCenter {
                 break;
             }
             let mark = if ap.in_use { Span::styled(" ● ", Style::new().fg(theme.green)) } else { ui.dim(" ○ ") };
-            let lock = if ap.enterprise { " 802.1X" } else if ap.secure { " 🔒" } else { "" };
+            // the icon set's lock: a wide emoji here left its right half
+            // on screen after switching tabs
+            let lock = if ap.enterprise { " 802.1X".to_string() } else if ap.secure { format!(" {}", theme.icons().lock) } else { String::new() };
             let saved = if ap.saved && !ap.in_use { " saved" } else { "" };
             let line = Line::from(vec![mark, ui.text(ellipsize(&ap.ssid, (area.width as usize).saturating_sub(22))), ui.dim(format!("  {}%{lock}{saved}", ap.signal))]);
             ui.row(buf, Rect::new(0, y, area.width, 1), line, id(AP, *i), row == self.selected);

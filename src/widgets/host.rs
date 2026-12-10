@@ -43,6 +43,7 @@ use super::state::{self, Topics};
 use super::{Source, params, resolve};
 use crate::bus::Bus;
 use crate::config::Config;
+use crate::daemon::{CRASH_LIMIT, Crashes};
 use crate::popup::Place;
 use crate::services::Services;
 
@@ -54,8 +55,6 @@ const HELLO_TIMEOUT: Duration = Duration::from_secs(5);
 const TICK: Duration = Duration::from_millis(50);
 /// Lines of output kept per widget for `rashell msg widget log`.
 const LOG_LINES: usize = 200;
-const CRASH_LIMIT: usize = 5;
-const CRASH_WINDOW: Duration = Duration::from_secs(60);
 
 /// What a widget is doing, shown in its bar slot until it draws.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -608,21 +607,6 @@ enum Ended {
     Done,
 }
 
-/// Recent failures, to back off and give up on crash loops.
-struct Crashes(VecDeque<Instant>);
-
-impl Crashes {
-    fn record(&mut self) -> Option<Duration> {
-        let now = Instant::now();
-        self.0.push_back(now);
-        while self.0.front().is_some_and(|t| now.duration_since(*t) > CRASH_WINDOW) {
-            self.0.pop_front();
-        }
-        let n = self.0.len();
-        (n < CRASH_LIMIT).then(|| Duration::from_secs(1 << (n - 1).min(3)))
-    }
-}
-
 /// Whether the widget should stop for good: the shell stops, or it has had
 /// no surface for [`IDLE`]. An idle widget is removed from the host here.
 fn finished(widget: &Arc<Widget>, host: &HostInner) -> bool {
@@ -639,7 +623,7 @@ fn finished(widget: &Arc<Widget>, host: &HostInner) -> bool {
 
 /// Keeps a widget running until it is no longer needed.
 fn supervise(widget: Arc<Widget>) {
-    let mut crashes = Crashes(VecDeque::new());
+    let mut crashes = Crashes::default();
     loop {
         let Some(host) = widget.host.upgrade() else { return };
         if finished(&widget, &host) {
@@ -669,7 +653,7 @@ fn supervise(widget: Arc<Widget>) {
             }
             Ended::Crashed(error) => {
                 crate::log::warn!("widget {}: {error}", widget.name);
-                match crashes.record() {
+                match crashes.record(Instant::now()) {
                     Some(delay) => {
                         widget.set_status(Status::Starting);
                         let until = Instant::now() + delay;
@@ -679,7 +663,7 @@ fn supervise(widget: Arc<Widget>) {
                     }
                     None => {
                         widget.set_status(Status::Failed(format!("{error} ({CRASH_LIMIT} times within a minute, given up)")));
-                        crashes.0.clear();
+                        crashes.clear();
                         wait_for_change(&widget, &host, Some((&source.script, stamp)), config_version);
                     }
                 }
@@ -1132,7 +1116,7 @@ mod tests {
     fn runs_a_widget_end_to_end() {
         let Some(source) = template() else { return };
         let (bus, _commands) = Bus::new(Config::default());
-        let host = Host::new(bus.clone(), Services::start(1));
+        let host = Host::new(bus.clone(), Services::start(&bus));
         host.add_source(source);
         let handle = host.open("template-test", SurfaceKind::bar(None), (40, 1));
 
@@ -1163,7 +1147,7 @@ mod tests {
     #[test]
     fn unknown_widgets_fail_without_crashing_the_shell() {
         let (bus, _commands) = Bus::new(Config::default());
-        let host = Host::new(bus.clone(), Services::start(1));
+        let host = Host::new(bus.clone(), Services::start(&bus));
         let handle = host.open("no-such-widget", SurfaceKind::bar(None), (40, 1));
         wait_for("the failure", || matches!(handle.status(), Status::Failed(_)));
         assert!(host.log("no-such-widget").unwrap().iter().any(|l| l.contains("no widget named")));

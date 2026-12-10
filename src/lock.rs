@@ -53,6 +53,43 @@ pub fn running() -> bool {
     })
 }
 
+/// Starts `rashell lock` with `args` in its own process and session, so it
+/// outlives the daemon. Its log goes where the daemon's goes, and a lock
+/// that fails is reported.
+pub fn spawn(args: &[&str]) {
+    use std::os::unix::process::CommandExt;
+    if running() {
+        crate::log::debug!("already locked");
+        return;
+    }
+    let exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("rashell"));
+    let mut command = Command::new(&exe);
+    command.arg("lock").args(args).stdin(Stdio::null());
+    // SAFETY: setsid is async-signal-safe
+    unsafe {
+        command.pre_exec(|| {
+            libc::setsid();
+            Ok(())
+        });
+    }
+    match command.spawn() {
+        Ok(mut child) => {
+            let _ = std::thread::Builder::new().name("lock".into()).spawn(move || match child.wait() {
+                Ok(status) if !status.success() => crate::log::error!("the lock screen failed ({status})"),
+                Err(e) => crate::log::error!("the lock screen: {e}"),
+                Ok(_) => {}
+            });
+        }
+        Err(e) => crate::log::error!("cannot start the lock screen ({}): {e}", exe.display()),
+    }
+}
+
+/// Checks what locking needs before asking for it, so a caller hears why
+/// it would fail.
+pub fn preflight() -> Result<(), String> {
+    helper().map(drop).ok_or_else(|| "no setuid unix_chkpwd helper found, refusing to lock (passwords could not be checked)".to_string())
+}
+
 /// Finds the setuid password helper.
 pub(crate) fn helper() -> Option<PathBuf> {
     ["/run/wrappers/bin/unix_chkpwd", "/usr/bin/unix_chkpwd", "/usr/sbin/unix_chkpwd", "/sbin/unix_chkpwd", "/bin/unix_chkpwd"]
@@ -76,6 +113,8 @@ fn hostname() -> String {
 }
 
 /// Checks `password` with `unix_chkpwd`. The password is wiped afterwards.
+/// It must have room for one more byte (see [`Secret::take`]), so adding the
+/// NUL doesn't move it and leave a copy behind.
 fn authenticate(helper: &PathBuf, user: &str, mut password: Vec<u8>) -> bool {
     let child = Command::new(helper)
         .args([user, "nonull"])
@@ -86,6 +125,7 @@ fn authenticate(helper: &PathBuf, user: &str, mut password: Vec<u8>) -> bool {
     let ok = match child {
         Ok(mut child) => {
             if let Some(mut stdin) = child.stdin.take() {
+                debug_assert!(password.len() < password.capacity());
                 password.push(0);
                 let _ = stdin.write_all(&password);
             }
@@ -101,14 +141,28 @@ fn authenticate(helper: &PathBuf, user: &str, mut password: Vec<u8>) -> bool {
     ok
 }
 
+/// The most bytes a password may have. Buffers are allocated with this
+/// capacity and never grow, so no copy is left behind by a reallocation.
+const SECRET_CAPACITY: usize = 512;
+
 /// A secret string, wiped from memory when changed or dropped.
-#[derive(Default)]
 struct Secret(Vec<u8>);
 
+impl Default for Secret {
+    fn default() -> Self {
+        Self(Vec::with_capacity(SECRET_CAPACITY))
+    }
+}
+
 impl Secret {
+    /// Adds a character; ignored once full (a byte stays free for the
+    /// terminating NUL `authenticate` adds).
     fn push(&mut self, c: char) {
         let mut buf = [0; 4];
-        self.0.extend_from_slice(c.encode_utf8(&mut buf).as_bytes());
+        let bytes = c.encode_utf8(&mut buf).as_bytes();
+        if self.0.len() + bytes.len() < SECRET_CAPACITY {
+            self.0.extend_from_slice(bytes);
+        }
         buf.fill(0);
     }
     fn pop(&mut self) {
@@ -123,8 +177,9 @@ impl Secret {
         self.0.iter_mut().for_each(|b| *b = 0);
         self.0.clear();
     }
+    /// The secret, with room for a NUL; this one is left empty.
     fn take(&mut self) -> Vec<u8> {
-        std::mem::take(&mut self.0)
+        std::mem::replace(&mut self.0, Vec::with_capacity(SECRET_CAPACITY))
     }
     fn chars(&self) -> usize {
         String::from_utf8_lossy(&self.0).chars().count()
@@ -143,8 +198,9 @@ impl Drop for Secret {
 struct Info {
     /// Percent and whether charging.
     battery: Option<(f32, bool)>,
-    /// `title — artist` of what plays.
-    media: Option<String>,
+    /// Whether something plays. Never its title: apps choose titles, and
+    /// text they control must not reach the lock.
+    media: bool,
     /// Notifications waiting, in rashell's notification center.
     notifications: Option<usize>,
     /// The active keyboard layout.
@@ -167,9 +223,7 @@ fn read_info(show: &[String]) -> Info {
     }
     if let Ok(conn) = zbus::blocking::Connection::session() {
         if wants("media") {
-            info.media = crate::services::mpris::read_all(&conn).into_iter().find(|p| p.status == "Playing").map(|p| {
-                if p.artist.is_empty() { p.title } else { format!("{} — {}", p.title, p.artist) }
-            });
+            info.media = crate::services::mpris::read_all(&conn).iter().any(|p| p.status == "Playing");
         }
         if wants("notifications") {
             let proxy = zbus::blocking::Proxy::new(&conn, "org.freedesktop.Notifications", "/org/freedesktop/Notifications", "dev.rashell.Notifications");
@@ -526,8 +580,8 @@ fn info_line(v: &View) -> String {
     if let Some((percent, charging)) = i.battery {
         parts.push(format!("{}{percent:.0}%", if charging { "⚡ " } else { "▮ " }));
     }
-    if let Some(media) = &i.media {
-        parts.push(format!("♫ {media}"));
+    if i.media {
+        parts.push("♫ playing".to_string());
     }
     if let Some(n) = i.notifications.filter(|n| *n > 0) {
         parts.push(format!("✉ {n}"));
@@ -686,10 +740,27 @@ mod tests {
     }
 
     #[test]
+    fn secret_never_reallocates() {
+        let mut s = Secret::default();
+        let start = s.0.as_ptr();
+        for _ in 0..SECRET_CAPACITY * 2 {
+            s.push('é');
+        }
+        // full, with a byte left for the NUL, in the same allocation
+        assert!(s.0.len() < SECRET_CAPACITY);
+        assert_eq!(s.0.as_ptr(), start);
+        let mut taken = s.take();
+        let before = taken.as_ptr();
+        taken.push(0);
+        assert_eq!(taken.as_ptr(), before);
+        assert_eq!(s.0.capacity(), SECRET_CAPACITY);
+    }
+
+    #[test]
     fn lock_screen_draws_at_any_size() {
         let theme = Theme::default();
         let preview = std::env::var_os("RASHELL_PREVIEW_DIR").map(PathBuf::from);
-        let info = Info { battery: Some((64.0, false)), media: Some("Song — Band".into()), notifications: Some(3), layout: Some("English (US)".into()) };
+        let info = Info { battery: Some((64.0, false)), media: true, notifications: Some(3), layout: Some("English (US)".into()) };
         for layout in [Layout::Center, Layout::Corner, Layout::Split, Layout::Minimal] {
             for (w, h) in [(120, 40), (30, 10), (1, 1), (0, 0)] {
                 let area = Rect::new(0, 0, w, h);

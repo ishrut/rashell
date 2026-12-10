@@ -449,7 +449,10 @@ pub fn act(ctx: &ActCtx, action: Action) -> Result<Reply, String> {
 /// Ends or pauses the session.
 fn session_action(session: Session) -> Result<(), String> {
     match session {
-        Session::Lock => crate::bar::spawn_self(&["lock"]),
+        Session::Lock => {
+            crate::lock::preflight()?;
+            crate::lock::spawn(&[]);
+        }
         Session::Logout => return compositor::get().quit(),
         Session::Suspend => crate::ui::spawn_detached("systemctl", &["suspend"]),
         Session::Hibernate => crate::ui::spawn_detached("systemctl", &["hibernate"]),

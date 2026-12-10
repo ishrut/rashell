@@ -1,6 +1,7 @@
 #!/usr/bin/env -S rashell widget run
-//! The windows of the workspace shown on the bar's monitor: the focused one
-//! with its title, the others by application. Click one to focus it.
+//! The windows of the workspace shown on the bar's monitor: each by its
+//! application's icon (or name), the focused one with its title too.
+//! Click one to focus it.
 //! In the launcher, `@` searches the windows of every workspace.
 //!
 //! ```rashell
@@ -10,7 +11,8 @@
 //! [launcher]
 //! prefix = "@"
 //! [params]
-//! title_width = 40   # cells of the focused window's title
+//! title_width = 40   # cells of the focused window's title, at most
+//! icons = true        # application icons instead of names (horizontal bars)
 //! ```
 
 use rashell_widget::api::Compositor;
@@ -20,20 +22,36 @@ use rashell_widget::prelude::*;
 use rashell_widget::ui::ellipsize;
 
 #[derive(Deserialize)]
+#[serde(default)]
 struct Params {
-    #[serde(default = "default_title_width")]
     title_width: usize,
+    /// Application icons instead of application names.
+    icons: bool,
 }
 
-fn default_title_width() -> usize {
-    40
+impl Default for Params {
+    fn default() -> Self {
+        Self { title_width: 40, icons: true }
+    }
 }
 
 struct Windows {
-    title_width: usize,
+    params: Params,
     /// The launcher's query, answered again when the windows change.
     query: Option<Query>,
 }
+
+/// A window on the bar: its id, its app id, where its icon goes (cells
+/// from the segment's start) and the text.
+struct Segment {
+    id: u64,
+    app: String,
+    icon_at: Option<u16>,
+    spans: Vec<Span<'static>>,
+}
+
+/// Cells an icon takes.
+const ICON: &str = "  ";
 
 impl Windows {
     fn search(ctx: &Ctx<Self>, text: &str) -> Vec<Item> {
@@ -54,32 +72,64 @@ impl Windows {
             .collect()
     }
 
-    fn segments(&self, ctx: &Ctx<Self>, surface: &SurfaceInfo, theme: &Theme) -> Vec<(u64, Vec<Span<'static>>)> {
+    /// Icons are drawn on horizontal bars; vertical and peeking ones show words.
+    fn icons(&self, surface: &SurfaceInfo) -> bool {
+        self.params.icons && !surface.is_vertical() && !surface.is_peek()
+    }
+
+    fn segments(&self, ctx: &Ctx<Self>, surface: &SurfaceInfo, theme: &Theme) -> Vec<Segment> {
         let Some(state) = ctx.state::<Compositor>() else { return Vec::new() };
-        state
-            .workspace_windows(surface.output())
+        let icons = self.icons(surface);
+        let windows = state.workspace_windows(surface.output());
+        let short = |w: &rashell_widget::api::Window| {
+            let app = w.app_id.clone().unwrap_or_default();
+            app.rsplit('.').next().unwrap_or(&app).to_lowercase()
+        };
+        let other = |w: &rashell_widget::api::Window| -> Vec<Span<'static>> {
+            let color = if w.is_urgent { theme.red } else { theme.dim };
+            if icons { vec![Span::raw(" "), Span::raw(ICON)] } else { vec![Span::styled(format!(" {} ", ellipsize(&short(w), 14)), Style::new().fg(color))] }
+        };
+        // the title gets the room the other windows leave, up to title_width
+        let others: u16 = windows.iter().filter(|w| !w.is_focused).map(|w| ui_width(&other(w))).sum();
+        let head = if icons { 4 } else { 0 };
+        let room = usize::from(surface.max.0.saturating_sub(others).saturating_sub(head + 2));
+        windows
             .into_iter()
             .map(|w| {
                 let app = w.app_id.clone().unwrap_or_default();
-                let app = app.rsplit('.').next().unwrap_or(&app).to_lowercase();
                 let spans = if w.is_focused {
-                    let title = w.title.clone().unwrap_or_default();
-                    vec![
-                        Span::styled(format!(" {app}"), Style::new().fg(theme.accent).add_modifier(Modifier::BOLD)),
-                        Span::styled(format!(" {} ", ellipsize(&title, self.title_width)), theme.text()),
-                    ]
+                    let title = ellipsize(&w.title.clone().unwrap_or_default(), self.params.title_width.min(room));
+                    let mut spans = if icons {
+                        vec![Span::raw(" "), Span::raw(ICON)]
+                    } else {
+                        vec![Span::styled(format!(" {}", short(w)), Style::new().fg(theme.accent).add_modifier(Modifier::BOLD))]
+                    };
+                    if !title.is_empty() || !icons {
+                        spans.push(Span::styled(format!(" {title} "), theme.text()));
+                    }
+                    spans
                 } else {
-                    let color = if w.is_urgent { theme.red } else { theme.dim };
-                    vec![Span::styled(format!(" {} ", ellipsize(&app, 14)), Style::new().fg(color))]
+                    other(w)
                 };
-                (w.id, spans)
+                Segment { id: w.id, app, icon_at: icons.then_some(1), spans }
             })
             .collect()
     }
 
-    fn read_params(ctx: &Ctx<Self>) -> usize {
-        ctx.params::<Params>().map(|p| p.title_width).unwrap_or_else(|_| default_title_width())
+    /// Loads the icons of the windows on the bar.
+    fn load_icons(ctx: &mut Ctx<Self>) {
+        let apps: Vec<String> = ctx
+            .state::<Compositor>()
+            .map(|s| s.windows.iter().filter_map(|w| w.app_id.clone()).filter(|a| !a.is_empty()).collect())
+            .unwrap_or_default();
+        for app in apps {
+            ctx.load_image(ImageSource::Icon(icon_for_app_id(&app)));
+        }
     }
+}
+
+fn ui_width(spans: &[Span]) -> u16 {
+    rashell_widget::ui::width(spans)
 }
 
 impl RashellWidget for Windows {
@@ -87,21 +137,27 @@ impl RashellWidget for Windows {
 
     fn new(ctx: &mut Ctx<Self>) -> Self {
         ctx.subscribe::<Compositor>();
-        Windows { title_width: Self::read_params(ctx), query: None }
+        Windows { params: ctx.params().unwrap_or_default(), query: None }
     }
 
     fn update(&mut self, ctx: &mut Ctx<Self>, event: Event<()>) -> Redraw {
         match event {
             Event::State(_) => {
+                if self.params.icons {
+                    Self::load_icons(ctx);
+                }
                 if let Some(query) = &self.query {
                     let items = Self::search(ctx, &query.text);
                     ctx.results(query.id, items);
                 }
                 Redraw::Yes
             }
-            Event::Theme => Redraw::Yes,
+            Event::Theme | Event::ImageLoaded { .. } => Redraw::Yes,
             Event::Params => {
-                self.title_width = Self::read_params(ctx);
+                self.params = ctx.params().unwrap_or_default();
+                if self.params.icons {
+                    Self::load_icons(ctx);
+                }
                 Redraw::Yes
             }
             Event::Click { hit: Some(id), .. } => {
@@ -113,14 +169,29 @@ impl RashellWidget for Windows {
     }
 
     fn size(&self, ctx: &Ctx<Self>, surface: &SurfaceInfo) -> (u16, u16) {
-        surface.extent_sum(self.segments(ctx, surface, ctx.theme()).iter().map(|(_, s)| surface.extent(s)))
+        surface.extent_sum(self.segments(ctx, surface, ctx.theme()).iter().map(|s| surface.extent(&s.spans)))
     }
 
     fn render(&mut self, ctx: &Ctx<Self>, surface: &SurfaceInfo, buf: &mut Buffer, ui: &mut Ui) {
         let theme = *ui.theme();
+        let area = buf.area;
         let mut x = 0;
-        for (id, spans) in self.segments(ctx, surface, &theme) {
-            x += ui.segment(buf, x, 0, &spans, Some(id));
+        for segment in self.segments(ctx, surface, &theme) {
+            let width = ui.segment(buf, x, 0, &segment.spans, Some(segment.id));
+            if let Some(at) = segment.icon_at {
+                let icon = Rect::new(x + at, 0, 2, 1).intersection(area);
+                if !icon.is_empty() {
+                    match ctx.images_for(&segment.app).filter(|id| ctx.image_ready(*id) == Some(true)) {
+                        Some(id) => ui.image(buf, icon, id),
+                        // not loaded, or no icon: the app's initial
+                        None => {
+                            let letter = segment.app.rsplit('.').next().and_then(|a| a.chars().next()).unwrap_or('?').to_uppercase().to_string();
+                            buf.set_stringn(icon.x, icon.y, letter, icon.width as usize, Style::new().fg(theme.accent).add_modifier(Modifier::BOLD));
+                        }
+                    }
+                }
+            }
+            x += width;
         }
     }
 
@@ -171,8 +242,24 @@ mod tests {
 
     #[test]
     fn focused_window_shows_its_title() {
-        let mut h = Harness::<Windows>::new(r#"{"title_width":6}"#);
+        let mut h = Harness::<Windows>::new(r#"{"title_width":6,"icons":false}"#);
         h.state(state());
         assert_eq!(text(&h.render_bar((80, 1))), [" nautilus  foot a ver… "]);
+    }
+
+    #[test]
+    fn icons_instead_of_names() {
+        let mut h = Harness::<Windows>::new(r#"{"title_width":6}"#);
+        h.state(state());
+        // icons not loaded here: the apps' initials stand in
+        assert_eq!(text(&h.render_bar((80, 1))), [" N  F  a ver… "]);
+    }
+
+    #[test]
+    fn the_title_shortens_to_the_room() {
+        let mut h = Harness::<Windows>::new("{}");
+        h.state(state());
+        // 3 for the other window, 4 before the title, 2 around it
+        assert_eq!(text(&h.render_bar((15, 1))), [" N  F  a ver… "]);
     }
 }

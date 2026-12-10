@@ -51,6 +51,7 @@ left = ["launcher", "workspaces", "windows"]
 center = ["clock"]
 right = ["player", "clipboard", "bluetooth", "network", "volume", "notifications", "control", "power"]
 style = "flat"                     # "flat", "segmented", "pills" (powerline glyphs) or "frame"
+border = []                        # sides with a line: "top", "bottom", "left", "right" or "all"
 floating = false                   # a gap to the screen edges
 margin = 6                         # the gap, in pixels
 size = 4                           # width of a vertical bar, in cells
@@ -90,7 +91,7 @@ hotspot_ssid = "rashell"
 hotspot_password = ""              # 8 characters or more to offer a hotspot
 
 [widgets.player]
-art = "blocks"                     # album art as half-blocks, "image", or "none"
+art = "image"                      # album art: the picture itself, "blocks" (half-blocks), or "none"
 
 [widgets.lyrics]                   # synced lyrics from .lrc files
 online = false                     # also ask lrclib.net (sends the track's title, artist, album)
@@ -222,9 +223,9 @@ light = ""                         # …and when it goes light
 
 [lock]
 font_size = 20.0
-scene = "wallpaper"                # the desktop's scene or picture, another scene, or "stars"
+scene = "stars"                    # the lock's own; a scene's name, or "wallpaper" for the desktop's
 layout = "center"                  # "center", "corner", "split" or "minimal"
-show = ["battery", "media", "notifications", "layout"]   # the information line
+show = ["battery", "media", "notifications", "layout"]   # the information line; "media" says only that something plays
 grace_seconds = 0                  # after an idle lock, any key unlocks within this time
 screens_off_after = 0              # seconds without input on the lock before the screens go off
 

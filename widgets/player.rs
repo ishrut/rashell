@@ -10,7 +10,7 @@
 //! surfaces = ["bar", "popup"]
 //! [params]
 //! max_chars = 32
-//! art = "blocks"   # album art as half-blocks, "image" for the picture itself, or "none"
+//! art = "image"    # album art: the picture itself, "blocks" for half-blocks, or "none"
 //! ```
 
 use std::path::PathBuf;
@@ -28,7 +28,7 @@ struct Params {
 
 impl Default for Params {
     fn default() -> Self {
-        Self { max_chars: 32, art: "blocks".into() }
+        Self { max_chars: 32, art: "image".into() }
     }
 }
 

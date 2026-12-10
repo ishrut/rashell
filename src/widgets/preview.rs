@@ -42,7 +42,7 @@ pub fn standalone_host(config: &Config) -> (Bus, Host) {
             }
         }
     });
-    let host = Host::new(bus.clone(), Services::start(config.notifications.history_size));
+    let host = Host::new(bus.clone(), Services::start(&bus));
     (bus, host)
 }
 

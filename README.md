@@ -135,7 +135,7 @@ rashell msg notifications dnd toggle
 rashell msg notifications dnd until 07:00      (or: dnd for 30)
 rashell msg notifications invoke-last          run the latest one's default action
 rashell msg notifications dismiss-last
-rashell msg toast "build finished"             an on-screen message (`… 40%` shows a level)
+rashell msg toast "build finished"             an on-screen message (`volume 40%` shows "volume" and a level)
 rashell msg dim 30%                            dim below the lowest brightness (0 to undo)
 rashell msg display apply docked               an output profile, kept only if confirmed
 rashell msg widget list|restart|log <name>
@@ -212,7 +212,10 @@ The names in `left`, `center` and `right` are widgets (see
 
 Bars can sit on any edge (`position = "left"` makes a vertical bar), and
 `[[bars]]` adds more of them, each limited to some `outputs`. `style`
-sets them off as `flat`, `segmented`, `pills` or `frame`; `floating`,
+sets them off as `flat`, `segmented`, `pills` or `frame`, and `border`
+draws lines on some sides (`border = ["bottom", "left", "right"]`);
+`bg_alpha` sets how see-through they are. When a bar is full, the center
+(the clock) keeps its place and the left side shortens. `floating`,
 `auto_hide` and `peek` (widgets showing only their icon until hovered)
 are switches. `screen_corners = 16` rounds the corners of the screen
 below the bars, in the bar's color. Any widget's clicks and scrolls can be replaced in
@@ -325,8 +328,8 @@ rebooting or shutting down.
 
 ### Media
 
-The `player` popup shows the album art (as half-blocks by default,
-`art = "image"` for the picture), and lets you pick between players with
+The `player` popup shows the album art (the picture itself by default,
+`art = "blocks"` for half-blocks), and lets you pick between players with
 1–9. The `lyrics` widget follows the playing track with synced lyrics from
 `.lrc` files next to the music or in `~/.lyrics`; `online = true` fetches
 missing ones from lrclib.net, which sends it the track's title, artist and
@@ -527,12 +530,14 @@ distributions without configuring a PAM service, but bypasses the rest of
 the PAM stack (fingerprint, LDAP, `faillock`). `rashell lock` refuses to
 lock when the helper is missing.
 
-The lock runs your wallpaper behind it when it is a built-in scene or a
-picture (`[lock] scene`; scripts never run there) and fades in and out.
+The lock has a starry background of its own. `[lock] scene` can put a
+built-in scene there instead, or your wallpaper (`"wallpaper"`, when it is a
+built-in scene or a picture; scripts never run there). It fades in and out.
 Each key press makes the box glow, a wrong password shakes it, and caps
 lock is pointed out. `layout` arranges it (`center`, `corner`, `split`,
-`minimal`), and a line shows the battery, what plays, waiting
-notifications and the keyboard layout, all read locally. `rashell lock
+`minimal`), and a line shows the battery, whether something plays
+(never the title: apps choose it), waiting notifications and the keyboard
+layout, all read locally. `rashell lock
 --off` also turns the screens off; `screens_off_after` does it after a
 pause, and `grace_seconds` lets a key dismiss locks made by the idle
 manager during their first seconds.

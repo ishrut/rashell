@@ -13,7 +13,7 @@ use std::time::{Duration, SystemTime};
 use chrono::{Datelike, Local, NaiveDate, NaiveDateTime, NaiveTime, TimeZone, Weekday};
 use rashell_widget::api::calendar::{Calendar, Event};
 
-use super::{Kick, Shared};
+use super::Shared;
 use crate::bus::Bus;
 use crate::config::CalendarConfig;
 
@@ -282,8 +282,9 @@ fn stamp(config: &CalendarConfig) -> Option<SystemTime> {
     newest
 }
 
-/// Keeps the `Calendar` topic current.
-pub fn run(bus: &Bus, shared: Shared, kick: Kick) {
+/// Keeps the `Calendar` topic current: reads the calendars again when
+/// their files, the configuration or the day change.
+pub fn run(bus: &Bus, shared: Shared) {
     let mut last: Option<(CalendarConfig, Option<SystemTime>, NaiveDate)> = None;
     let mut read_at = std::time::Instant::now();
     loop {
@@ -298,7 +299,17 @@ pub fn run(bus: &Bus, shared: Shared, kick: Kick) {
             last = Some(key);
             read_at = std::time::Instant::now();
         }
-        kick.wait(Duration::from_secs(30));
+        // every 30 s, or as soon as the configuration changes
+        let version = bus.config().version();
+        for _ in 0..30 {
+            if bus.stopping() || bus.config().version() != version {
+                break;
+            }
+            std::thread::sleep(Duration::from_secs(1));
+        }
+        if bus.stopping() {
+            return;
+        }
     }
 }
 
