@@ -16,11 +16,15 @@ Noctalia, DankMaterialShell and Mandara.
   *before* implementing anything non-trivial, and get the user's go-ahead on
   the open questions.
 - `docs/decisions/`: short ADRs for decisions that have been made.
-- `crates/rashell-widget/`: the widget SDK. `widgets/`: the bundled widget
-  scripts, also built by `crates/rashell-bundled`. `src/widgets/`: the host.
-  A new bundled widget needs a `[[bin]]` in `crates/rashell-bundled` and a
-  `draws_at_any_size` test using `rashell_widget::testing::Harness`.
-- `config.example.toml`: every config key. Keep it in sync with `src/config.rs`.
+- `docs/HACKING.md`: where to change what, and how to add a widget.
+- rashell is **one crate** (decision 0006). `src/widgets/`: one module per
+  widget, listed in `WIDGETS` (`src/widgets/mod.rs`); `src/widgets/kit/`:
+  the toolkit they're written with; `src/widgets/host.rs`: runs each
+  widget on its own thread. Launcher-only providers are in
+  `src/launcher/providers/`. A new widget needs an entry in `WIDGETS` and a
+  `draws_at_any_size` test using `crate::widgets::kit::testing::Harness`.
+- `src/core/`: daemon, bus, IPC, log, config, outputs.
+- `config.example.toml`: every config key. Keep it in sync with `src/core/config.rs`.
 - `README.md`: user-facing docs. Update it when commands or config change.
 
 ## Build and test
@@ -97,7 +101,7 @@ start a new `rashell lock` and signal that one.
 - Compositor actions go through `crate::compositor`, never a specific
   backend.
 - New control commands go in `Daemon::handle` and `COMMANDS`
-  (`src/daemon.rs`).
+  (`src/core/daemon.rs`).
 - **Components degrade gracefully.** A missing service (no BlueZ, no
   NetworkManager) hides its module and never crashes the shell.
 - Every drawing function must handle any `Rect`, including 0x0 and 1x1.

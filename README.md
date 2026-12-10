@@ -110,7 +110,7 @@ rashell popup <widget>        toggle a widget's popup (clock, player, clipboard,
                               bluetooth, network, volume, notifications, power)
 rashell lock                  lock the session
 rashell msg <command>         control the daemon, `rashell msg help`
-rashell widget list|new|build|run   widgets, see below
+rashell widget list|run <name>     widgets, see below
 rashell outputs               list the outputs (monitors)
 rashell doctor                check what rashell needs
 ```
@@ -230,58 +230,21 @@ widget's popup from a key binding.
 
 ### Widgets
 
-Widgets are Rust scripts, in the spirit of
-[rust-script](https://github.com/fornwall/rust-script): one `.rs` file
-with its cargo dependencies in its doc comment. rashell compiles it, caches
-the binary and runs it as its own process, so a crashing widget only blanks
-its slot. The bundled widgets (`widgets/` in this repository) are prebuilt
-with rashell. Your own go in `~/.config/rashell/widgets/<name>.rs` and need
-`cargo`. They override a bundled widget of the same name.
+Widgets are part of rashell's source: each is a module in `src/widgets/`
+(launcher providers in `src/launcher/providers/`), and each runs on its own
+thread, so a widget that crashes only blanks its slot for a moment and
+restarts. To change one or add your own, edit the source and rebuild:
+`docs/HACKING.md` says where everything is and how to add a widget.
 
 ```sh
-rashell widget new weather              # ~/.config/rashell/widgets/weather.rs from a template
-rashell widget run weather              # a window showing it, rebuilt when you save
-rashell widget build weather            # compile it, showing the errors
-rashell widget list                     # bundled, yours and configured ones
+rashell widget list                     # every widget, and your instances of them
+rashell widget run weather              # a window showing one widget
+rashell msg widget log weather          # its log and last error
 ```
 
-Then add its name to the bar. A script looks like this:
-
-```rust
-//! ```cargo
-//! [dependencies]
-//! chrono = "0.4"
-//! ```
-//!
-//! ```rashell
-//! name = "weather"
-//! api = 1
-//! [params]
-//! city = "Paris"            # overridden by [widgets.weather] in config.toml
-//! ```
-use rashell_widget::prelude::*;
-
-struct Weather { /* ... */ }
-
-impl RashellWidget for Weather {
-    type Message = ();
-    fn new(ctx: &mut Ctx<Self>) -> Self { /* read params, subscribe, start timers */ }
-    fn update(&mut self, ctx: &mut Ctx<Self>, event: Event<()>) -> Redraw { /* state, clicks, timers */ }
-    fn size(&self, ctx: &Ctx<Self>, surface: &SurfaceInfo) -> (u16, u16) { /* width in the bar */ }
-    fn render(&mut self, ctx: &Ctx<Self>, surface: &SurfaceInfo, buf: &mut Buffer, ui: &mut Ui) { /* ratatui */ }
-}
-
-fn main() { rashell_widget::run::<Weather>() }
-```
-
-Widgets read the shell's state (workspaces, windows, outputs, the shell)
-and ask it to act (focus, spawn, open the launcher or a popup) through the
-`rashell-widget` SDK in `crates/rashell-widget`. Its docs (`cargo doc -p
-rashell-widget --open`) and `widgets/template.rs` are the reference, and
-`docs/design/widgets.md` describes the system. The bar's widgets above are
-all scripts in `widgets/`; copy one to `~/.config/rashell/widgets/` to
-change it. `command` shows the output of a shell command and can be used
-several times:
+`[widgets.<name>]` in `config.toml` sets a widget's params; changed params
+reach a running widget without restarting it. `command` shows the output
+of a shell command and can be used several times:
 
 ```toml
 [widgets.uptime]
@@ -291,9 +254,6 @@ interval = 60          # seconds, 0 for commands that keep printing
 on_click = "foot -e htop"
 ```
 
-Changed params reach a running widget without restarting it. A changed
-script is rebuilt and restarted. Widgets run as you, with no sandbox: only
-use scripts you trust.
 
 ### Notifications
 
@@ -396,7 +356,7 @@ Tab, or a right click, shows what else an item can do. `layout` is
 `list`, `grid` (large icons) or `spotlight` (a small search box).
 `[widgets.<name>] prefix = "…"` changes a provider's prefix.
 
-Your own lists need no script: an instance of the `list` widget runs a
+Your own lists need no code: an instance of the `list` widget runs a
 command and offers its lines.
 
 ```toml
@@ -410,9 +370,8 @@ exec = "foot -D ~/code/{}"     # {} is the chosen line
 providers = ["apps", "projects", "calc"]
 ```
 
-Providers are widgets too: a script with a `[launcher]` table in its
-`rashell` block that implements `query` and `activate` (see
-`rashell_widget::launcher`).
+Providers are widgets too, in `src/launcher/providers/`: a `launcher`
+prefix in their `META` and `query` and `activate` methods.
 
 `rashell dmenu` shows the same window over lines from stdin and prints
 the chosen one (or what was typed), exiting with 1 when dismissed:
@@ -462,10 +421,9 @@ column, `scramble` through random glyphs, `crt` collapsing into a line,
 or a `random` one each time.
 
 Any widget with a `desktop` surface can be the wallpaper:
-`rashell wallpaper set widget:big-clock` (a large clock, bundled). Write
-your own like any widget (`rashell widget new`), draw the whole surface,
-and it gets the desktop's clicks and pointer. Scripts run in their own
-process and never on the lock screen.
+`rashell wallpaper set widget:big-clock` (a large clock, bundled). A widget
+with a `desktop` surface draws the whole screen and gets the desktop's
+clicks and pointer. Widgets never run on the lock screen.
 
 `rashell wallpaper pick` (or `wp ` in the launcher) opens a picker where
 every wallpaper plays live in its tile; Enter or a click applies it.
@@ -538,7 +496,7 @@ lock when the helper is missing.
 
 The lock has a starry background of its own. `[lock] scene` can put a
 built-in scene there instead, or your wallpaper (`"wallpaper"`, when it is a
-built-in scene or a picture; scripts never run there). It fades in and out.
+built-in scene or a picture; widget wallpapers never run there). It fades in and out.
 Each key press makes the box glow, a wrong password shakes it, and caps
 lock is pointed out. `layout` arranges it (`center`, `corner`, `split`,
 `minimal`), and a line shows the battery, whether something plays

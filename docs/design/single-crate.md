@@ -1,6 +1,6 @@
 # One crate, widgets as modules
 
-Status: **accepted** (decision 0006), being implemented on the
+Status: **accepted** (decision 0006), implemented on the
 `single-crate` branch. Supersedes decision 0005 (widget scripts).
 
 ## Why
@@ -217,3 +217,13 @@ mechanical and can wait.
    change it as you say.
 6. **Step 6** (direct service calls, no polling): do it in the same branch,
    or as follow-up work once the move has settled?
+
+## As implemented
+
+- Steps 1–5 and 7 as planned. The toolkit is `src/widgets/kit/` (not
+  `src/ui/`), and `src/ui.rs` stays the window helpers.
+- Step 6, in part: state is pushed when it changes (`Shared::wait_change`),
+  with no polling between the shell and its widgets. Widgets still change
+  things through `ctx.act(…)`, one `match` in `src/widgets/state.rs` away
+  from the services: replacing its 128 call sites would mean fake services
+  in every widget test, for one less hop. Open for the user to decide.
