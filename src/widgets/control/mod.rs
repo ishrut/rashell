@@ -12,9 +12,9 @@ use chrono::{Local, NaiveDate, NaiveDateTime};
 use crate::widgets::kit::api::audio::{Audio, AudioAction, Direction, Target};
 use crate::widgets::kit::api::bluetooth::{Bluetooth, BluetoothAction};
 use crate::widgets::kit::api::media::{Control as MediaControl, Media, MediaAction};
-use crate::widgets::kit::api::network::{Enterprise, HotspotConfig, Network, NetworkAction};
+use crate::widgets::kit::api::network::{Network, NetworkAction};
 use crate::widgets::kit::api::notifications::{NotificationAction, Notifications};
-use crate::widgets::kit::api::{Brightness, BrightnessAction, BluetoothScan, Calendar, Compositor, NetworkScan, Outputs, Power, PowerAction, Session, Shell, ShellAction, ThemeChoice};
+use crate::widgets::kit::api::{Brightness, BrightnessAction, BluetoothScan, Calendar, Compositor, Outputs, Power, PowerAction, Session, Shell, ShellAction, ThemeChoice};
 use crate::widgets::kit::prelude::*;
 use crate::widgets::kit::ui::ellipsize;
 use crate::widgets::kit::weather::{Location, Report, describe};
@@ -26,7 +26,6 @@ mod audio;
 mod bluetooth;
 mod fetch;
 mod home;
-mod network;
 mod power;
 mod theme;
 mod wallpaper;
@@ -48,8 +47,6 @@ city = ""              # weather: empty for the shell's `[location]`
 latitude = 0.0
 longitude = 0.0
 units = "celsius"
-hotspot_ssid = "rashell"
-hotspot_password = ""   # 8 characters or more to offer the hotspot
 "#,
 };
 
@@ -64,8 +61,6 @@ struct Params {
     latitude: f64,
     longitude: f64,
     units: String,
-    hotspot_ssid: String,
-    hotspot_password: String,
 }
 
 impl Default for Params {
@@ -79,8 +74,6 @@ impl Default for Params {
             latitude: 0.0,
             longitude: 0.0,
             units: "celsius".into(),
-            hotspot_ssid: "rashell".into(),
-            hotspot_password: String::new(),
         }
     }
 }
@@ -92,13 +85,12 @@ enum Tab {
     Fetch,
     Theme,
     Wallpaper,
-    Network,
     Bluetooth,
     Weather,
     Power,
 }
 
-const TABS: [Tab; 9] = [Tab::Home, Tab::Audio, Tab::Fetch, Tab::Theme, Tab::Wallpaper, Tab::Network, Tab::Bluetooth, Tab::Weather, Tab::Power];
+const TABS: [Tab; 8] = [Tab::Home, Tab::Audio, Tab::Fetch, Tab::Theme, Tab::Wallpaper, Tab::Bluetooth, Tab::Weather, Tab::Power];
 
 impl Tab {
     fn name(self) -> &'static str {
@@ -108,7 +100,6 @@ impl Tab {
             Tab::Fetch => "fetch",
             Tab::Theme => "theme",
             Tab::Wallpaper => "wallpaper",
-            Tab::Network => "network",
             Tab::Bluetooth => "bluetooth",
             Tab::Weather => "weather",
             Tab::Power => "power",
@@ -123,7 +114,6 @@ impl Tab {
             Tab::Fetch => i.cpu,
             Tab::Theme => i.picker,
             Tab::Wallpaper => i.screen,
-            Tab::Network => i.wifi,
             Tab::Bluetooth => i.bluetooth,
             Tab::Weather => i.sun,
             Tab::Power => i.power,
@@ -140,8 +130,6 @@ const MEDIA: u64 = 4;
 const SINK: u64 = 5;
 const SOURCE: u64 = 6;
 const STREAM: u64 = 7;
-const AP: u64 = 8;
-const VPN: u64 = 9;
 const BT: u64 = 10;
 const BT_PAIR: u64 = 11;
 const BT_TRUST: u64 = 12;
@@ -210,16 +198,6 @@ fn duration(secs: u64) -> String {
 
 // ---- the widget ----
 
-/// A text field for a wifi password, or enterprise credentials.
-struct Prompt {
-    ssid: String,
-    enterprise: bool,
-    identity: String,
-    password: String,
-    /// 0 for the identity, 1 for the password.
-    field: usize,
-}
-
 pub enum Message {
     Weather(Result<Report, String>),
 }
@@ -236,10 +214,9 @@ pub struct ControlCenter {
     /// Events of the `Calendar` topic, in local time.
     events: Vec<CalEvent>,
     fetch: Fetch,
-    prompt: Option<Prompt>,
     /// A session button waiting for a second click.
     armed: Option<usize>,
-    scanning: (bool, bool),
+    scanning: bool,
     /// The first row the tab's list shows: the wheel moves it.
     scroll: usize,
     /// Rows the list showed in the last render, to keep the keyboard's
@@ -266,7 +243,7 @@ impl ControlCenter {
     fn spec(&self) -> PopupSpec {
         let mut spec = PopupSpec::new("control center", (self.params.width.max(30), self.params.height.max(10)));
         spec.esc_closes = false;
-        spec.autoclose = self.params.sidebar.is_empty() && self.prompt.is_none();
+        spec.autoclose = self.params.sidebar.is_empty();
         match self.params.sidebar.as_str() {
             "left" => spec.sidebar(Side::Left),
             "right" => spec.sidebar(Side::Right),
@@ -297,17 +274,13 @@ impl ControlCenter {
         }
     }
 
-    /// Scans for networks and devices only while their tab shows.
+    /// Looks for bluetooth devices only while their tab shows.
     fn follow_scans(&mut self, ctx: &mut Ctx<Self>) {
-        let open = self.open(ctx);
-        let (net, bt) = (open && self.current() == Tab::Network, open && self.current() == Tab::Bluetooth);
-        if net != self.scanning.0 {
-            if net { ctx.subscribe::<NetworkScan>() } else { ctx.unsubscribe::<NetworkScan>() }
+        let scan = self.open(ctx) && self.current() == Tab::Bluetooth;
+        if scan != self.scanning {
+            if scan { ctx.subscribe::<BluetoothScan>() } else { ctx.unsubscribe::<BluetoothScan>() }
         }
-        if bt != self.scanning.1 {
-            if bt { ctx.subscribe::<BluetoothScan>() } else { ctx.unsubscribe::<BluetoothScan>() }
-        }
-        self.scanning = (net, bt);
+        self.scanning = scan;
     }
 
     /// The first row to show of a list of `len` in `rows`: the wheel's
@@ -331,7 +304,6 @@ impl ControlCenter {
     fn hover(&mut self, ctx: &Ctx<Self>, hit: u64) {
         let (kind, index) = split_id(hit);
         let row = match kind {
-            AP => ctx.state::<Network>().and_then(|n| network::ap_order(n).iter().position(|i| *i == index)),
             BT | PALETTE | WALLPAPER | SINK => Some(index),
             SOURCE => Some(ctx.state::<Audio>().map_or(0, |a| a.sinks.len()) + index),
             _ => None,
@@ -431,7 +403,6 @@ impl ControlCenter {
     /// Length of the list of the current tab, for keyboard selection.
     fn list_len(&self, ctx: &Ctx<Self>) -> usize {
         match self.current() {
-            Tab::Network => ctx.state::<Network>().map_or(0, |n| n.access_points.len()),
             Tab::Bluetooth => ctx.state::<Bluetooth>().map_or(0, |b| b.devices.len()),
             Tab::Audio => ctx.state::<Audio>().map_or(0, |a| a.sinks.len() + a.sources.len()),
             Tab::Theme => ctx.state::<Shell>().map_or(0, |s| s.palettes.len()),
@@ -443,7 +414,6 @@ impl ControlCenter {
     /// Enter on the selection of a list.
     fn choose(&mut self, ctx: &mut Ctx<Self>) {
         let kind = match self.current() {
-            Tab::Network => AP,
             Tab::Bluetooth => BT,
             Tab::Theme => PALETTE,
             Tab::Wallpaper => WALLPAPER,
@@ -455,11 +425,6 @@ impl ControlCenter {
         };
         let index = match kind {
             SOURCE => self.selected - ctx.state::<Audio>().map_or(0, |a| a.sinks.len()),
-            // the network list is sorted: its rows aren't the access points' order
-            AP => match ctx.state::<Network>().and_then(|n| network::ap_order(n).get(self.selected).copied()) {
-                Some(index) => index,
-                None => return,
-            },
             _ => self.selected,
         };
         self.click(ctx, id(kind, index), Button::Left, Position::default());
@@ -499,30 +464,6 @@ impl ControlCenter {
             STREAM => {
                 if let Some(stream) = ctx.state::<Audio>().and_then(|a| a.streams.get(index)) {
                     ctx.act_or_log(AudioAction::ToggleMute(Target::Node(stream.id)));
-                }
-            }
-            AP => {
-                let Some(net) = ctx.state::<Network>() else { return };
-                let Some(ap) = net.access_points.get(index).cloned() else { return };
-                if ap.in_use {
-                    if let Some(device) = net.devices.iter().find(|d| d.kind == "wifi") {
-                        ctx.act_or_log(NetworkAction::Disconnect(device.name.clone()));
-                    }
-                } else if ap.secure && !ap.saved {
-                    self.prompt = Some(Prompt { ssid: ap.ssid, enterprise: ap.enterprise, identity: String::new(), password: String::new(), field: usize::from(!ap.enterprise) });
-                } else {
-                    ctx.act_or_log(NetworkAction::Connect { ssid: ap.ssid, password: None });
-                }
-            }
-            VPN => {
-                let Some(net) = ctx.state::<Network>() else { return };
-                if index == net.vpns.len() {
-                    // the hotspot row
-                    let on = net.hotspot;
-                    let config = (!on).then(|| HotspotConfig { ssid: self.params.hotspot_ssid.clone(), password: self.params.hotspot_password.clone() });
-                    ctx.act_or_log(NetworkAction::Hotspot(config));
-                } else if let Some(vpn) = net.vpns.get(index) {
-                    ctx.act_or_log(NetworkAction::SetConnection { name: vpn.name.clone(), active: !vpn.active });
                 }
             }
             BT | BT_PAIR | BT_TRUST | BT_FORGET => {
@@ -573,34 +514,6 @@ impl ControlCenter {
                 }
                 self.armed = None;
                 ctx.act_or_log(ShellAction::Session(session));
-            }
-            _ => {}
-        }
-    }
-
-    /// Keys while the password prompt shows.
-    fn prompt_key(&mut self, ctx: &mut Ctx<Self>, key: &Key) {
-        let Some(prompt) = &mut self.prompt else { return };
-        match key.code {
-            KeyCode::Esc => self.prompt = None,
-            KeyCode::Tab | KeyCode::BackTab if prompt.enterprise => prompt.field = 1 - prompt.field,
-            KeyCode::Backspace => {
-                let field = if prompt.field == 0 { &mut prompt.identity } else { &mut prompt.password };
-                field.pop();
-            }
-            KeyCode::Enter if prompt.enterprise && prompt.field == 0 => prompt.field = 1,
-            KeyCode::Enter => {
-                let Some(prompt) = self.prompt.take() else { return };
-                if prompt.enterprise {
-                    let credentials = Enterprise { method: "peap".into(), identity: prompt.identity, password: prompt.password, phase2: None };
-                    ctx.act_or_log(NetworkAction::ConnectEnterprise { ssid: prompt.ssid, credentials });
-                } else {
-                    ctx.act_or_log(NetworkAction::Connect { ssid: prompt.ssid, password: Some(prompt.password) });
-                }
-            }
-            KeyCode::Char(c) if key.modifiers & (Key::CTRL | Key::ALT) == 0 => {
-                let field = if prompt.field == 0 { &mut prompt.identity } else { &mut prompt.password };
-                field.push(c);
             }
             _ => {}
         }
@@ -656,8 +569,15 @@ impl ControlCenter {
             if rect.is_empty() {
                 break;
             }
-            let style = if i == self.tab { Style::new().fg(theme.bg).bg(theme.accent).add_modifier(Modifier::BOLD) } else if ui.hovered(rect) { theme.hover() } else { theme.dimmed() };
-            buf.set_style(rect, style);
+            // only the icon's color tells: a background behind Nerd Font
+            // icons draws badly
+            let style = if i == self.tab {
+                Style::new().fg(theme.accent).add_modifier(Modifier::BOLD)
+            } else if ui.hovered(rect) {
+                Style::new().fg(theme.fg)
+            } else {
+                theme.dimmed()
+            };
             buf.set_stringn(rect.x + 1, 0, tab.icon(&theme), rect.width.saturating_sub(1) as usize, style);
             ui.hit(rect, id(TAB, i));
             x += SLOT;
@@ -699,9 +619,8 @@ impl RashellWidget for ControlCenter {
             weather_at: None,
             events: Vec::new(),
             fetch: Fetch::default(),
-            prompt: None,
             armed: None,
-            scanning: (false, false),
+            scanning: false,
             scroll: 0,
             rows_shown: std::cell::Cell::new(1),
         }
@@ -738,7 +657,6 @@ impl RashellWidget for ControlCenter {
                 Redraw::Yes
             }
             Event::SurfaceClosed(_) => {
-                self.prompt = None;
                 self.armed = None;
                 self.follow_scans(ctx);
                 Redraw::No
@@ -784,10 +702,6 @@ impl RashellWidget for ControlCenter {
                 Redraw::Yes
             }
             Event::Key { key, .. } => {
-                if self.prompt.is_some() {
-                    self.prompt_key(ctx, &key);
-                    return Redraw::Yes;
-                }
                 let tabs = self.tabs().len();
                 let len = self.list_len(ctx);
                 match key.code {
@@ -853,7 +767,6 @@ impl RashellWidget for ControlCenter {
             Tab::Fetch => self.draw_fetch(ctx, buf, ui),
             Tab::Theme => self.draw_theme(ctx, buf, ui),
             Tab::Wallpaper => self.draw_wallpaper(ctx, buf, ui),
-            Tab::Network => self.draw_network(ctx, buf, ui),
             Tab::Bluetooth => self.draw_bluetooth(ctx, buf, ui),
             Tab::Weather => self.draw_weather(buf, ui),
             Tab::Power => self.draw_power(ctx, buf, ui),

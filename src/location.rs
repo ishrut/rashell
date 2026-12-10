@@ -62,6 +62,10 @@ pub fn run(bus: &Bus) {
             if let Some(place) = place {
                 *CURRENT.lock().unwrap_or_else(|e| e.into_inner()) = place;
                 done = Some(config);
+                // widgets showing the weather follow at once
+                if let Some(shared) = crate::services::global() {
+                    shared.touch();
+                }
             }
         }
         std::thread::sleep(Duration::from_secs(if done.is_some() { 2 } else { 60 }));

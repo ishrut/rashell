@@ -89,8 +89,6 @@ sidebar = ""                       # "left" or "right": a full-height side panel
 width = 62
 height = 30
 city = "Paris"                     # weather, as in [widgets.weather]
-hotspot_ssid = "rashell"
-hotspot_password = ""              # 8 characters or more to offer a hotspot
 
 [widgets.player]
 art = "image"                      # album art: the picture itself, "blocks" (half-blocks), or "none"

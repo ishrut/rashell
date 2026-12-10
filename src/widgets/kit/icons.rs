@@ -195,7 +195,7 @@ const NERD: Icons = Icons {
     performance: "\u{f0e7}",
     coffee: "\u{f0f4}",
     moon: "\u{f186}",
-    sun: "\u{f185}",
+    sun: "\u{f0599}",
     camera: "\u{f030}",
     screen: "\u{f108}",
     record: "\u{f111}",
