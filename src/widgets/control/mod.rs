@@ -240,6 +240,11 @@ pub struct ControlCenter {
     /// A session button waiting for a second click.
     armed: Option<usize>,
     scanning: (bool, bool),
+    /// The first row the tab's list shows: the wheel moves it.
+    scroll: usize,
+    /// Rows the list showed in the last render, to keep the keyboard's
+    /// selection in view and stop the wheel at the end.
+    rows_shown: std::cell::Cell<usize>,
 }
 
 impl ControlCenter {
@@ -305,9 +310,41 @@ impl ControlCenter {
         self.scanning = (net, bt);
     }
 
+    /// The first row to show of a list of `len` in `rows`: the wheel's
+    /// offset, kept in range. Drawing calls it, which remembers `rows`.
+    fn first_row(&self, len: usize, rows: usize) -> usize {
+        self.rows_shown.set(rows);
+        self.scroll.min(len.saturating_sub(rows))
+    }
+
+    /// Scrolls so the keyboard's selection is in view.
+    fn follow_selection(&mut self) {
+        let rows = self.rows_shown.get().max(1);
+        if self.selected < self.scroll {
+            self.scroll = self.selected;
+        } else if self.selected >= self.scroll + rows {
+            self.scroll = self.selected + 1 - rows;
+        }
+    }
+
+    /// The selection from the row under the pointer: hovering selects.
+    fn hover(&mut self, ctx: &Ctx<Self>, hit: u64) {
+        let (kind, index) = split_id(hit);
+        let row = match kind {
+            AP => ctx.state::<Network>().and_then(|n| network::ap_order(n).iter().position(|i| *i == index)),
+            BT | PALETTE | WALLPAPER | SINK => Some(index),
+            SOURCE => Some(ctx.state::<Audio>().map_or(0, |a| a.sinks.len()) + index),
+            _ => None,
+        };
+        if let Some(row) = row {
+            self.selected = row;
+        }
+    }
+
     fn switch(&mut self, ctx: &mut Ctx<Self>, tab: usize) {
         self.tab = tab.min(self.tabs().len() - 1);
         self.selected = 0;
+        self.scroll = 0;
         self.armed = None;
         self.follow_scans(ctx);
     }
@@ -416,7 +453,15 @@ impl ControlCenter {
             }
             _ => return,
         };
-        let index = if kind == SOURCE { self.selected - ctx.state::<Audio>().map_or(0, |a| a.sinks.len()) } else { self.selected };
+        let index = match kind {
+            SOURCE => self.selected - ctx.state::<Audio>().map_or(0, |a| a.sinks.len()),
+            // the network list is sorted: its rows aren't the access points' order
+            AP => match ctx.state::<Network>().and_then(|n| network::ap_order(n).get(self.selected).copied()) {
+                Some(index) => index,
+                None => return,
+            },
+            _ => self.selected,
+        };
         self.click(ctx, id(kind, index), Button::Left, Position::default());
     }
 
@@ -657,6 +702,8 @@ impl RashellWidget for ControlCenter {
             prompt: None,
             armed: None,
             scanning: (false, false),
+            scroll: 0,
+            rows_shown: std::cell::Cell::new(1),
         }
     }
 
@@ -702,6 +749,10 @@ impl RashellWidget for ControlCenter {
                 }
                 Redraw::Yes
             }
+            Event::Hover { surface, hit: Some(hit), .. } if popup(ctx, surface) => {
+                self.hover(ctx, hit);
+                Redraw::No
+            }
             Event::Scroll { surface, hit, steps, .. } if popup(ctx, surface) => {
                 match hit.map(split_id) {
                     Some((SLIDER, i)) => {
@@ -724,9 +775,10 @@ impl RashellWidget for ControlCenter {
                             ctx.act_or_log(AudioAction::ChangeVolume(Target::Node(device.id), -steps as f32 * 0.05));
                         }
                     }
+                    // the wheel scrolls the list; the pointer keeps selecting
                     _ => {
-                        let len = self.list_len(ctx);
-                        self.selected = (self.selected as i32 + steps).clamp(0, len.saturating_sub(1) as i32) as usize;
+                        let max = self.list_len(ctx).saturating_sub(self.rows_shown.get());
+                        self.scroll = (self.scroll as i64 + i64::from(steps)).clamp(0, max as i64) as usize;
                     }
                 }
                 Redraw::Yes
@@ -751,8 +803,14 @@ impl RashellWidget for ControlCenter {
                             self.switch(ctx, n);
                         }
                     }
-                    KeyCode::Up | KeyCode::Char('k') => self.selected = self.selected.saturating_sub(1),
-                    KeyCode::Down | KeyCode::Char('j') => self.selected = (self.selected + 1).min(len.saturating_sub(1)),
+                    KeyCode::Up | KeyCode::Char('k') => {
+                        self.selected = self.selected.saturating_sub(1);
+                        self.follow_selection();
+                    }
+                    KeyCode::Down | KeyCode::Char('j') => {
+                        self.selected = (self.selected + 1).min(len.saturating_sub(1));
+                        self.follow_selection();
+                    }
                     KeyCode::Enter => self.choose(ctx),
                     KeyCode::Char('p') if self.current() == Tab::Bluetooth => self.click(ctx, id(BT_PAIR, self.selected), Button::Left, Position::default()),
                     KeyCode::Char('t') if self.current() == Tab::Bluetooth => self.click(ctx, id(BT_TRUST, self.selected), Button::Left, Position::default()),
@@ -916,10 +974,21 @@ mod tests {
         }
         assert!(rows.iter().any(|r| r.contains("[light]") && r.contains("back to config")), "{rows:?}");
         assert!(rows.iter().any(|r| r.contains("●") && r.contains("palette-3")));
-        // the selection scrolls the list
-        h.widget_mut().selected = 29;
+        // the wheel scrolls the list, the selection stays, a scrollbar shows
+        use crate::widgets::kit::messages::Input;
+        h.input(popup, Input::Scroll { x: 5, y: 10, steps: 40 });
         let rows = text(&h.render(popup));
-        assert!(rows.iter().any(|r| r.contains("palette-29")) && !rows.iter().any(|r| r.contains("palette-0 ")));
+        assert!(rows.iter().any(|r| r.contains("palette-29")) && !rows.iter().any(|r| r.contains("palette-0 ")), "{rows:?}");
+        assert_eq!(h.widget().selected, 0);
+        assert!(rows.iter().any(|r| r.ends_with('┃')), "a scrollbar: {rows:?}");
+        // the pointer selects the row under it, the one row highlighted
+        h.input(popup, Input::Hover(Some((5, 10))));
+        let buf = h.render(popup);
+        let under = text(&buf)[10].clone();
+        let selected = h.widget().selected;
+        assert!(under.contains(&format!("palette-{selected} ")), "{under:?} is palette {selected}");
+        let highlighted = (0..buf.area.height).filter(|y| buf[(2, *y)].bg == Theme::default().surface).count();
+        assert_eq!(highlighted, 1, "one highlighted row");
         h.assert_popup_any_size();
         h.widget_mut().tab = 1;
         h.widget_mut().selected = 0;

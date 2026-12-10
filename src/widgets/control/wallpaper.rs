@@ -23,11 +23,14 @@ impl ControlCenter {
         heading(buf, y, "wallpapers", &theme);
         y += 1;
         let rows = area.height.saturating_sub(y) as usize;
-        let first = self.selected.saturating_sub(rows.saturating_sub(1)).min(shell.wallpapers.len().saturating_sub(rows));
+        let total = shell.wallpapers.len();
+        let first = self.first_row(total, rows);
+        let width = area.width.saturating_sub(u16::from(total > rows));
+        crate::widgets::kit::ui::scrollbar(buf, Rect::new(width, y, 1, rows as u16), first, rows, total, theme.accent, theme.border);
         for (i, name) in shell.wallpapers.iter().enumerate().skip(first).take(rows) {
             let mark = if *name == shell.wallpaper { Span::styled(" ● ", Style::new().fg(theme.green)) } else { ui.dim(" ○ ") };
-            let line = Line::from(vec![mark, ui.text(ellipsize(name, (area.width as usize).saturating_sub(4)))]);
-            ui.row(buf, Rect::new(0, y, area.width, 1), line, id(WALLPAPER, i), i == self.selected);
+            let line = Line::from(vec![mark, ui.text(ellipsize(name, (width as usize).saturating_sub(4)))]);
+            ui.row(buf, Rect::new(0, y, width, 1), line, id(WALLPAPER, i), i == self.selected);
             y += 1;
         }
         if shell.wallpapers.is_empty() && y < area.height {

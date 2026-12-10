@@ -17,10 +17,12 @@ impl ControlCenter {
             buf.set_stringn(w + 2, y, "searching…", area.width as usize, theme.dimmed());
         }
         y += 2;
-        for (i, device) in bt.devices.iter().enumerate() {
-            if y >= area.height {
-                break;
-            }
+        let rows = area.height.saturating_sub(y) as usize;
+        let first = self.first_row(bt.devices.len(), rows);
+        let width = area.width.saturating_sub(u16::from(bt.devices.len() > rows));
+        crate::widgets::kit::ui::scrollbar(buf, Rect::new(width, y, 1, rows as u16), first, rows, bt.devices.len(), theme.accent, theme.border);
+        let area = Rect { width, ..area };
+        for (i, device) in bt.devices.iter().enumerate().skip(first).take(rows) {
             let mark = if device.connected { Span::styled(" ● ", Style::new().fg(theme.green)) } else { ui.dim(" ○ ") };
             let battery = device.battery.map(|b| format!(" {b}%")).unwrap_or_default();
             let buttons_w = 26;

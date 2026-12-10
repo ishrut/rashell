@@ -38,20 +38,21 @@ impl ControlCenter {
         y += 2;
         heading(buf, y, "networks", &theme);
         y += 1;
-        let mut aps: Vec<(usize, _)> = net.access_points.iter().enumerate().collect();
-        aps.sort_by_key(|(_, ap)| (!ap.in_use, std::cmp::Reverse(ap.signal)));
-        let list_end = area.height.saturating_sub(4 + net.vpns.len() as u16);
-        for (row, (i, ap)) in aps.iter().enumerate() {
-            if y >= list_end.max(y.min(area.height)) || y >= area.height {
-                break;
-            }
+        let order = ap_order(net);
+        let list_end = area.height.saturating_sub(4 + net.vpns.len() as u16).max(y.min(area.height));
+        let rows = list_end.saturating_sub(y) as usize;
+        let first = self.first_row(order.len(), rows);
+        let width = area.width.saturating_sub(u16::from(order.len() > rows));
+        crate::widgets::kit::ui::scrollbar(buf, Rect::new(width, y, 1, rows as u16), first, rows, order.len(), theme.accent, theme.border);
+        for (row, i) in order.iter().enumerate().skip(first).take(rows) {
+            let ap = &net.access_points[*i];
             let mark = if ap.in_use { Span::styled(" ● ", Style::new().fg(theme.green)) } else { ui.dim(" ○ ") };
             // the icon set's lock: a wide emoji here left its right half
             // on screen after switching tabs
             let lock = if ap.enterprise { " 802.1X".to_string() } else if ap.secure { format!(" {}", theme.icons().lock) } else { String::new() };
             let saved = if ap.saved && !ap.in_use { " saved" } else { "" };
-            let line = Line::from(vec![mark, ui.text(ellipsize(&ap.ssid, (area.width as usize).saturating_sub(22))), ui.dim(format!("  {}%{lock}{saved}", ap.signal))]);
-            ui.row(buf, Rect::new(0, y, area.width, 1), line, id(AP, *i), row == self.selected);
+            let line = Line::from(vec![mark, ui.text(ellipsize(&ap.ssid, (width as usize).saturating_sub(22))), ui.dim(format!("  {}%{lock}{saved}", ap.signal))]);
+            ui.row(buf, Rect::new(0, y, width, 1), line, id(AP, *i), row == self.selected);
             y += 1;
         }
         if net.access_points.is_empty() && y < area.height {
@@ -77,4 +78,12 @@ impl ControlCenter {
             ui.row(buf, Rect::new(0, y, area.width, 1), line, id(VPN, net.vpns.len()), false);
         }
     }
+}
+
+/// The access points in the order the list shows them: the one in use,
+/// then by signal.
+pub(super) fn ap_order(net: &Network) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..net.access_points.len()).collect();
+    order.sort_by_key(|i| (!net.access_points[*i].in_use, std::cmp::Reverse(net.access_points[*i].signal)));
+    order
 }

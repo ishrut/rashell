@@ -311,22 +311,6 @@ struct Shown {
     columns: usize,
 }
 
-/// A scrollbar in a one-column `track`: the thumb shows which of `total`
-/// rows (`visible` of them from `first`) are in view.
-fn scrollbar(buf: &mut Buffer, track: Rect, first: usize, visible: usize, total: usize, theme: &Theme) {
-    let height = track.height as usize;
-    if height == 0 || track.width == 0 || total <= visible {
-        return;
-    }
-    let thumb = (height * visible).div_ceil(total).clamp(1, height);
-    let max_first = total - visible;
-    let at = (first.min(max_first) * (height - thumb) + max_first / 2) / max_first;
-    for row in 0..height {
-        let (symbol, color) = if (at..at + thumb).contains(&row) { ("┃", theme.accent) } else { ("│", theme.border) };
-        buf.set_string(track.x, track.y + row as u16, symbol, Style::new().fg(color));
-    }
-}
-
 impl View<'_> {
     fn icon(&self, icons: &mut Icons, item: &Item, rect: Rect, buf: &mut Buffer) {
         let drawn = match item.icon.as_deref() {
@@ -391,7 +375,7 @@ impl View<'_> {
             hits.push(rect, Hit::Item(i));
         }
         if scrollable {
-            scrollbar(buf, Rect::new(area.right() - 1, area.y, 1, area.height), first, rows, total, theme);
+            crate::widgets::kit::ui::scrollbar(buf, Rect::new(area.right() - 1, area.y, 1, area.height), first, rows, total, theme.accent, theme.border);
         }
         Shown { selected, columns: 1 }
     }
@@ -441,7 +425,7 @@ impl View<'_> {
             hits.push(tile, Hit::Item(i));
         }
         if scrollable {
-            scrollbar(buf, Rect::new(area.right() - 1, area.y, 1, area.height), first_row, rows, total_rows, theme);
+            crate::widgets::kit::ui::scrollbar(buf, Rect::new(area.right() - 1, area.y, 1, area.height), first_row, rows, total_rows, theme.accent, theme.border);
         }
         Shown { selected, columns }
     }

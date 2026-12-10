@@ -6,7 +6,7 @@
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Position, Rect};
-use ratatui::style::{Modifier, Style};
+use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 
 use crate::widgets::kit::theme::Theme;
@@ -157,13 +157,10 @@ impl Ui {
         if rect.is_empty() {
             return;
         }
-        let style = if selected {
-            self.theme.hover().add_modifier(Modifier::BOLD)
-        } else if self.hovered(rect) {
-            self.theme.hover()
-        } else {
-            Style::new()
-        };
+        // one highlight: the row under the pointer while the pointer is on
+        // the surface, the keyboard's selection otherwise
+        let highlighted = if self.hover.is_some() { self.hovered(rect) } else { selected };
+        let style = if highlighted { self.theme.hover().add_modifier(Modifier::BOLD) } else { Style::new() };
         buf.set_style(rect, style);
         buf.set_line(rect.x, rect.y, &line, rect.width);
         self.hit(rect, id);
@@ -239,6 +236,24 @@ pub(crate) fn visible_words<'a>(spans: &[Span<'a>], peek: bool) -> Vec<Span<'a>>
 /// Width in cells of spans.
 pub fn width(spans: &[Span]) -> u16 {
     spans.iter().map(|s| s.width()).sum::<usize>().min(u16::MAX as usize) as u16
+}
+
+/// A scrollbar in a one-column `track`: the thumb shows which of `total`
+/// rows (`visible` of them, from `first`) are in view. Nothing when they
+/// all fit.
+pub fn scrollbar(buf: &mut Buffer, track: Rect, first: usize, visible: usize, total: usize, thumb: Color, rail: Color) {
+    let track = track.intersection(buf.area);
+    let height = track.height as usize;
+    if height == 0 || track.width == 0 || total <= visible {
+        return;
+    }
+    let size = (height * visible).div_ceil(total).clamp(1, height);
+    let max_first = total - visible;
+    let at = (first.min(max_first) * (height - size) + max_first / 2) / max_first;
+    for row in 0..height {
+        let (symbol, color) = if (at..at + size).contains(&row) { ("┃", thumb) } else { ("│", rail) };
+        buf.set_string(track.x, track.y + row as u16, symbol, Style::new().fg(color));
+    }
 }
 
 #[cfg(test)]

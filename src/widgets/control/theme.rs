@@ -24,21 +24,25 @@ impl ControlCenter {
         heading(buf, y, "palettes", &theme);
         y += 1;
         let rows = area.height.saturating_sub(y) as usize;
-        let first = self.selected.saturating_sub(rows.saturating_sub(1)).min(shell.palettes.len().saturating_sub(rows));
+        let total = shell.palettes.len();
+        let first = self.first_row(total, rows);
+        // a column for the scrollbar when they don't all fit
+        let width = area.width.saturating_sub(u16::from(total > rows));
+        crate::widgets::kit::ui::scrollbar(buf, Rect::new(width, y, 1, rows as u16), first, rows, total, theme.accent, theme.border);
         let swatches = 9 * 2;
         for (i, palette) in shell.palettes.iter().enumerate().skip(first).take(rows) {
             let in_use = palette.name == shell.palette || palette.family == shell.palette;
             let mark = if in_use { Span::styled(" ● ", Style::new().fg(theme.green)) } else { ui.dim(" ○ ") };
             let kind = if palette.name == "wallpaper" { "from the wallpaper" } else if palette.dark { "" } else { "light" };
-            let name_w = (area.width as usize).saturating_sub(swatches + 6);
+            let name_w = (width as usize).saturating_sub(swatches + 6);
             let line = Line::from(vec![mark, ui.text(format!("{:<w$}", ellipsize(&palette.name, name_w.saturating_sub(kind.len() + 1)), w = name_w.saturating_sub(kind.len()))), ui.dim(kind.to_string())]);
-            let rect = Rect::new(0, y, area.width, 1);
+            let rect = Rect::new(0, y, width, 1);
             ui.row(buf, rect, line, id(PALETTE, i), i == self.selected);
             // the colors, as blocks
-            let x0 = area.width.saturating_sub(swatches as u16 + 1);
+            let x0 = width.saturating_sub(swatches as u16 + 1);
             for (k, color) in palette.colors.iter().enumerate() {
                 let x = x0 + k as u16 * 2;
-                if x + 2 <= area.width {
+                if x + 2 <= width {
                     let c = Color::Rgb((color >> 16) as u8, (color >> 8) as u8, *color as u8);
                     buf.set_string(x, y, "██", Style::new().fg(c));
                 }
