@@ -53,9 +53,6 @@ pub enum Command {
     Launcher(Option<bool>),
     /// Lock the session.
     Lock,
-    /// Lock because the session was idle: a keypress within the grace
-    /// period unlocks.
-    IdleLock,
     /// Stop every component and exit.
     Quit,
 }

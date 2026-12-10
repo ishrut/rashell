@@ -2,36 +2,6 @@
 
 use serde::{Deserialize, Serialize};
 
-/// Keyboard layouts (from the compositor) and lock keys (from the LEDs).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Keyboard {
-    /// Layout names, e.g. `English (US)`.
-    pub layouts: Vec<String>,
-    pub current: usize,
-    pub caps_lock: bool,
-    pub num_lock: bool,
-    pub scroll_lock: bool,
-}
-
-impl Keyboard {
-    /// The current layout's name.
-    pub fn layout(&self) -> Option<&str> {
-        self.layouts.get(self.current).map(String::as_str)
-    }
-
-    /// A short code for a layout name: `English (US)` → `us`, `German` → `de`.
-    pub fn short(name: &str) -> String {
-        if let (Some(open), Some(close)) = (name.find('('), name.find(')'))
-            && open < close
-        {
-            return name[open + 1..close].to_lowercase();
-        }
-        let known = [("english", "en"), ("german", "de"), ("french", "fr"), ("spanish", "es"), ("italian", "it"), ("russian", "ru"), ("portuguese", "pt"), ("polish", "pl"), ("japanese", "ja"), ("swedish", "se")];
-        let lower = name.to_lowercase();
-        known.iter().find(|(n, _)| lower.starts_with(n)).map(|(_, c)| c.to_string()).unwrap_or_else(|| lower.chars().take(2).collect())
-    }
-}
-
 /// A battery: the laptop's, or a peripheral's (mouse, headset, ...).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Battery {

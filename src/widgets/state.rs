@@ -5,12 +5,12 @@ use std::sync::Mutex;
 
 use crate::widgets::kit::api::{
     self, Action, BluetoothAction, ClipboardAction, CompositorAction, MediaAction, NetworkAction, NotificationAction, Reply,
-    Session, ShellAction, StateUpdate, TopicKind, TrayAction, BrightnessAction, PowerAction,
+    Session, ShellAction, StateUpdate, TopicKind, BrightnessAction, PowerAction,
 };
 
 use crate::core::bus::{Bus, Command};
 use crate::compositor;
-use crate::services::{Services, Status, Want, bluetooth, brightness, mpris, network, notifications, power, tray};
+use crate::services::{Services, Status, Want, bluetooth, brightness, mpris, network, notifications, power};
 
 /// Builds the current value of topics.
 pub struct Topics {
@@ -61,28 +61,12 @@ impl Topics {
             TopicKind::Media => StateUpdate::Media(media_state(&self.services.shared.lock().player)),
             TopicKind::Clipboard => StateUpdate::Clipboard(api::Clipboard { history: self.services.shared.lock().clipboard.clone() }),
             TopicKind::Notifications => StateUpdate::Notifications(notifications_state(&self.services.shared.lock().notifications)),
-            TopicKind::Tray => StateUpdate::Tray(self.services.shared.lock().tray.clone()),
             TopicKind::Calendar => StateUpdate::Calendar(self.services.shared.lock().calendar.clone()),
-            TopicKind::Spectrum => {
-                self.services.shared.ask(Want::Spectrum);
-                StateUpdate::Spectrum(api::Spectrum { bars: self.services.shared.lock().spectrum.clone() })
-            }
             TopicKind::Power => StateUpdate::Power(self.services.shared.lock().power.clone()),
             TopicKind::Brightness => {
                 let mut brightness = self.services.shared.lock().brightness.clone();
                 brightness.dim = (crate::dim::user_level() * 100.0).round() as u8;
                 StateUpdate::Brightness(brightness)
-            }
-            TopicKind::Keyboard => {
-                let status = self.services.shared.lock();
-                let led = |name: &str| lock_led(name);
-                StateUpdate::Keyboard(api::Keyboard {
-                    layouts: status.compositor.keyboard_layouts.clone(),
-                    current: status.compositor.current_layout,
-                    caps_lock: led("capslock"),
-                    num_lock: led("numlock"),
-                    scroll_lock: led("scrolllock"),
-                })
             }
         }
     }
@@ -279,7 +263,6 @@ pub fn act(ctx: &ActCtx, action: Action) -> Result<Reply, String> {
                     compositor::spawn_sh(&line);
                     Ok(())
                 }
-                CompositorAction::SwitchLayout { next } => backend.switch_layout(next),
             })
         }
         Action::Shell(action) => match action {
@@ -319,7 +302,7 @@ pub fn act(ctx: &ActCtx, action: Action) -> Result<Reply, String> {
                 Ok(Reply::Done)
             }
             ShellAction::ColorScheme { dark } => {
-                // the shell follows, until its schedule changes
+                // the shell follows, until the next start
                 crate::theme::set_dark(dark);
                 let result = crate::services::set_color_scheme(dark);
                 if result.is_ok() {
@@ -327,22 +310,12 @@ pub fn act(ctx: &ActCtx, action: Action) -> Result<Reply, String> {
                 }
                 done(result)
             }
-            ShellAction::Screenshot(kind) => done(compositor::get().screenshot(&kind)),
             ShellAction::Dim(percent) => {
-                if crate::dim::set(crate::dim::Source::User, f32::from(percent.min(95)) / 100.0) { Ok(Reply::Done) } else { Err("the dimmer isn't running".into()) }
+                if crate::dim::set(f32::from(percent.min(95)) / 100.0) { Ok(Reply::Done) } else { Err("the dimmer isn't running".into()) }
             }
             ShellAction::Toast(text) => {
                 if crate::osd::show(crate::osd::toast(&text)) { Ok(Reply::Done) } else { Err("the on-screen display isn't running".into()) }
             }
-            ShellAction::PickColor => match compositor::get().pick_color()? {
-                Some([r, g, b]) => {
-                    let byte = |c: f64| (c.clamp(0.0, 1.0) * 255.0).round() as u8;
-                    let hex = format!("#{:02x}{:02x}{:02x}", byte(r), byte(g), byte(b));
-                    s.clipboard.copy(hex.clone());
-                    Ok(Reply::Message(hex))
-                }
-                None => Err("cancelled".into()),
-            },
         },
         Action::Audio(action) => done(s.audio.act(action)),
         Action::Network(action) => {
@@ -418,17 +391,6 @@ pub fn act(ctx: &ActCtx, action: Action) -> Result<Reply, String> {
                 ClipboardAction::Clear => s.shared.lock().clipboard.clear(),
             }
             Ok(Reply::Done)
-        }
-        Action::Tray(action) => {
-            let result = match action {
-                TrayAction::Activate(id) => tray::activate(&id, "Activate").map(|()| Reply::Done),
-                TrayAction::SecondaryActivate(id) => tray::activate(&id, "SecondaryActivate").map(|()| Reply::Done),
-                TrayAction::Scroll(id, delta) => tray::scroll(&id, delta).map(|()| Reply::Done),
-                TrayAction::Menu(id) => tray::menu(&id).map(Reply::Menu),
-                TrayAction::MenuClick(id, entry) => tray::menu_click(&id, entry).map(|()| Reply::Done),
-            };
-            s.tray.kick();
-            result
         }
         Action::Power(PowerAction::SetProfile(profile)) => {
             let result = power::set_profile(&profile);

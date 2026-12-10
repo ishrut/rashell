@@ -147,11 +147,8 @@ fn read_info(show: &[String]) -> Info {
 /// How long the fades in and out take.
 const FADE: Duration = Duration::from_millis(500);
 
-/// `rashell lock [--grace] [--off]`: `--grace` lets a keypress in the first
-/// `[lock] grace_seconds` unlock without a password (locks by the idle
-/// manager use it), `--off` turns the screens off once locked.
+/// `rashell lock [--off]`: `--off` turns the screens off once locked.
 pub fn run(config: &Config, args: &[String]) -> Result<(), String> {
-    let grace = if args.iter().any(|a| a == "--grace") { Duration::from_secs(config.lock.grace_seconds) } else { Duration::ZERO };
     let screens_off_now = args.iter().any(|a| a == "--off");
     // everything that can fail happens before locking, a locker that dies
     // after locking leaves the session locked
@@ -333,12 +330,6 @@ pub fn run(config: &Config, args: &[String]) -> Result<(), String> {
             let Event::Key(key) = event else { continue };
             caps = key.state.contains(KeyEventState::CAPS_LOCK);
             if verifying || unlocking.is_some() || key.kind == KeyEventKind::Release {
-                continue;
-            }
-            // the grace period after an idle lock: any key unlocks
-            if !grace.is_zero() && start.elapsed() < grace {
-                crate::core::log::info!("unlocked within the grace period");
-                unlocking = Some(Instant::now());
                 continue;
             }
             match &key.code {

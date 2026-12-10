@@ -2,9 +2,9 @@
 //! palette's) into the [`Theme`] every component draws with.
 //!
 //! - Palettes are built in ([`palettes`]), or generated from the wallpaper.
-//! - Dark or light is fixed, or `auto`: by the time of day or by the sun
-//!   ([`sun`]). The dark-mode toggle overrides it until the next change.
-//! - A daemon thread ([`run`]) re-resolves the theme as time passes and
+//! - Dark or light is the mode set, else the palette's own. The dark-mode
+//!   toggle overrides it until the next start.
+//! - A daemon thread ([`run`]) re-resolves the theme as it changes and
 //!   publishes it as a configuration change, syncs GNOME's `color-scheme`,
 //!   and writes the app templates ([`templates`]).
 //! - A palette or mode chosen in the shell (the control center's theme tab)
@@ -12,24 +12,18 @@
 //!   until reset, like a wallpaper picked with `rashell wallpaper set`.
 
 pub mod generate;
-pub mod looks;
 pub mod palettes;
-pub mod templates;
 
 use std::sync::Mutex;
 use std::time::Duration;
 
-use chrono::{Datelike, Local, Timelike};
 use ratatui::style::Color;
 
-use crate::widgets::kit::sun;
-
 use crate::core::bus::Bus;
-use crate::core::config::{Schedule, Theme, ThemeMode, ThemeSettings};
+use crate::core::config::{Theme, ThemeMode, ThemeSettings};
 
-/// The dark-mode toggle's choice, and the scheduled mode it was made in:
-/// it holds until the schedule changes its mind.
-static OVERRIDE: Mutex<Option<(bool, Option<bool>)>> = Mutex::new(None);
+/// The dark-mode toggle's choice.
+static OVERRIDE: Mutex<Option<bool>> = Mutex::new(None);
 
 /// Palettes generated from the wallpaper: (dark, light).
 static GENERATED: Mutex<Option<(palettes::Colors, palettes::Colors)>> = Mutex::new(None);
@@ -52,7 +46,6 @@ fn mode_name(mode: ThemeMode) -> &'static str {
     match mode {
         ThemeMode::Dark => "dark",
         ThemeMode::Light => "light",
-        ThemeMode::Auto => "auto",
     }
 }
 
@@ -60,7 +53,6 @@ fn parse_mode(name: &str) -> Option<ThemeMode> {
     match name.trim() {
         "dark" => Some(ThemeMode::Dark),
         "light" => Some(ThemeMode::Light),
-        "auto" => Some(ThemeMode::Auto),
         _ => None,
     }
 }
@@ -120,7 +112,7 @@ pub fn choose(change: &crate::widgets::kit::api::ThemeChoice, settings: &ThemeSe
     let mut next = choice();
     match change {
         ThemeChoice::Reset => next = Choice::default(),
-        ThemeChoice::Mode(mode) => next.mode = Some(parse_mode(mode).ok_or_else(|| format!("unknown mode `{mode}`: dark, light or auto"))?),
+        ThemeChoice::Mode(mode) => next.mode = Some(parse_mode(mode).ok_or_else(|| format!("unknown mode `{mode}`: dark or light"))?),
         ThemeChoice::Palette(name) => {
             if name != "wallpaper" && palettes::is_dark(name).is_none() {
                 return Err(format!("no palette named `{name}`, see `rashell theme list`"));
@@ -163,21 +155,14 @@ pub fn current(settings: &ThemeSettings) -> (String, String) {
     (settings.palette.unwrap_or_else(|| "gruvbox".into()), settings.mode.map(mode_name).unwrap_or_default().to_string())
 }
 
-/// Dark or light from now on, until the schedule switches.
+/// Dark or light from now on, until the next start.
 pub fn set_dark(dark: bool) {
-    *OVERRIDE.lock().unwrap_or_else(|e| e.into_inner()) = Some((dark, None));
+    *OVERRIDE.lock().unwrap_or_else(|e| e.into_inner()) = Some(dark);
 }
 
 /// Sets the palettes generated from the wallpaper.
 pub fn set_generated(palettes: Option<(palettes::Colors, palettes::Colors)>) {
     *GENERATED.lock().unwrap_or_else(|e| e.into_inner()) = palettes;
-}
-
-/// Minutes since midnight of `HH:MM`.
-fn minutes(text: &str) -> Option<u32> {
-    let (h, m) = text.trim().split_once(':')?;
-    let (h, m): (u32, u32) = (h.parse().ok()?, m.parse().ok()?);
-    (h < 24 && m < 60).then_some(h * 60 + m)
 }
 
 /// Whether the palette named in the settings is a dark one.
@@ -188,34 +173,14 @@ fn named_dark(settings: &ThemeSettings) -> bool {
     }
 }
 
-/// What the schedule (or the fixed mode) says: dark or not.
-pub fn scheduled_dark(settings: &ThemeSettings, now: chrono::DateTime<Local>) -> bool {
+/// What the mode set (or the palette) says: dark or not.
+pub fn mode_dark(settings: &ThemeSettings) -> bool {
     match settings.mode {
         Some(ThemeMode::Dark) => true,
         Some(ThemeMode::Light) => false,
         None => named_dark(settings),
-        Some(ThemeMode::Auto) => match settings.schedule {
-            Schedule::Time => {
-                let day = settings.day.as_deref().and_then(minutes).unwrap_or(7 * 60);
-                let night = settings.night.as_deref().and_then(minutes).unwrap_or(19 * 60);
-                let m = now.hour() * 60 + now.minute();
-                let light = if day <= night { m >= day && m < night } else { m >= day || m < night };
-                !light
-            }
-            Schedule::Sun => {
-                let utc = now.with_timezone(&chrono::Utc);
-                let minute = f64::from(utc.hour() * 60 + utc.minute());
-                // the theme's own coordinates, else `[location]`
-                let (lat, lon) = match (settings.latitude, settings.longitude) {
-                    (0.0, 0.0) => crate::location::current().map_or((0.0, 0.0), |p| (p.latitude, p.longitude)),
-                    own => own,
-                };
-                !sun::is_day(utc.ordinal(), minute, lat, lon)
-            }
-        },
     }
 }
-
 fn rgb(value: u32) -> Color {
     Color::Rgb((value >> 16) as u8, (value >> 8) as u8, value as u8)
 }
@@ -287,44 +252,11 @@ pub fn resolve_for(settings: &ThemeSettings, dark: bool) -> Theme {
     theme
 }
 
-/// Dark or not: the dark-mode toggle's choice while it holds (`chosen`),
-/// else the schedule. With `track`, a new choice remembers the schedule it
-/// was made in and an outdated one is forgotten.
-fn choose_dark(chosen: &mut Option<(bool, Option<bool>)>, scheduled: bool, track: bool) -> bool {
-    match *chosen {
-        Some((dark, None)) => {
-            if track {
-                *chosen = Some((dark, Some(scheduled)));
-            }
-            dark
-        }
-        Some((dark, Some(seen))) if seen == scheduled => dark,
-        // the schedule moved on: the toggle's choice ends
-        Some(_) => {
-            if track {
-                *chosen = None;
-            }
-            scheduled
-        }
-        None => scheduled,
-    }
-}
-
-/// The theme now: the schedule, or the dark-mode toggle while it holds.
-/// Changes nothing, so parsing a configuration has no side effect.
+/// The theme now: the mode, or the dark-mode toggle's choice.
 pub fn resolve(settings: &ThemeSettings) -> Theme {
     let settings = &choice().apply(settings);
-    let scheduled = scheduled_dark(settings, Local::now());
-    let mut chosen = *OVERRIDE.lock().unwrap_or_else(|e| e.into_inner());
-    resolve_for(settings, choose_dark(&mut chosen, scheduled, false))
-}
-
-/// [`resolve`], keeping the toggle's state: for the theme thread only.
-fn resolve_tracking(settings: &ThemeSettings) -> Theme {
-    let settings = &choice().apply(settings);
-    let scheduled = scheduled_dark(settings, Local::now());
-    let dark = choose_dark(&mut OVERRIDE.lock().unwrap_or_else(|e| e.into_inner()), scheduled, true);
-    resolve_for(settings, dark)
+    let chosen = *OVERRIDE.lock().unwrap_or_else(|e| e.into_inner());
+    resolve_for(settings, chosen.unwrap_or_else(|| mode_dark(settings)))
 }
 
 /// Whether a palette comes from the wallpaper.
@@ -340,68 +272,8 @@ pub fn wallpaper_palettes(name: &str) -> Option<(palettes::Colors, palettes::Col
     }
 }
 
-/// `[theme]` lines for colors, to paste into the configuration.
-pub fn to_toml(theme: &Theme) -> String {
-    let hex = |c: Color| match c {
-        Color::Rgb(r, g, b) => format!("#{r:02x}{g:02x}{b:02x}"),
-        _ => "#000000".into(),
-    };
-    [
-        ("bg", theme.bg),
-        ("surface", theme.surface),
-        ("fg", theme.fg),
-        ("dim", theme.dim),
-        ("border", theme.border),
-        ("accent", theme.accent),
-        ("red", theme.red),
-        ("green", theme.green),
-        ("yellow", theme.yellow),
-        ("blue", theme.blue),
-        ("magenta", theme.magenta),
-        ("cyan", theme.cyan),
-    ]
-    .iter()
-    .map(|(name, color)| format!("{name} = \"{}\"\n", hex(*color)))
-    .collect()
-}
-
-/// `rashell theme list|show|templates|generate <wallpaper>`.
-pub fn command(args: &[String]) -> Result<(), String> {
-    let config = crate::core::config::Config::load();
-    match args.first().map(String::as_str) {
-        Some("list") | None => {
-            let current = config.theme_settings.palette.clone().unwrap_or_else(|| "gruvbox".into());
-            for p in palettes::PALETTES {
-                let mark = if p.name == current || p.family == current { "*" } else { " " };
-                println!("{mark} {:<22} {:<12} {}", p.name, p.family, if p.dark { "dark" } else { "light" });
-            }
-            println!("  wallpaper              generated from the wallpaper");
-            Ok(())
-        }
-        Some("show") => {
-            println!("# {} theme in use", if config.theme.dark { "dark" } else { "light" });
-            print!("{}", to_toml(&config.theme));
-            Ok(())
-        }
-        Some("templates") => {
-            for (name, output, reload, _) in templates::BUNDLED {
-                println!("{name:<10} {output}{}", reload.map(|r| format!("  (then `{r}`)")).unwrap_or_default());
-            }
-            Ok(())
-        }
-        Some("generate") => {
-            let name = args.get(1).cloned().unwrap_or_else(|| crate::wallpaper::selected(&config));
-            let (dark, light) = wallpaper_palettes(&name).ok_or_else(|| format!("no wallpaper or picture `{name}`"))?;
-            println!("# dark, from {name}\n{}", to_toml(&from_colors(&dark, true)));
-            println!("# light, from {name}\n{}", to_toml(&from_colors(&light, false)));
-            Ok(())
-        }
-        Some(other) => Err(format!("unknown theme command `{other}`, see `rashell help`")),
-    }
-}
-
-/// Keeps the theme current: re-resolves it every few seconds (auto mode,
-/// the toggle, a new wallpaper palette) and publishes changes as a new
+/// Keeps the theme current: re-resolves it every few seconds (the toggle,
+/// a new wallpaper palette) and publishes changes as a new
 /// configuration; follows with GNOME's `color-scheme` and the templates.
 pub fn run(bus: &Bus) {
     let mut last: Option<Theme> = None;
@@ -418,7 +290,7 @@ pub fn run(bus: &Bus) {
                 set_generated(wallpaper_palettes(&name));
             }
         }
-        let theme = resolve_tracking(&config.theme_settings);
+        let theme = resolve(&config.theme_settings);
         if theme != config.theme {
             crate::core::log::info!("switching to the {} theme", if theme.dark { "dark" } else { "light" });
             let mut next = (*config).clone();
@@ -427,13 +299,12 @@ pub fn run(bus: &Bus) {
         }
         if last != Some(theme) {
             let settings = choice().apply(&config.theme_settings);
-            if settings.gnome.unwrap_or(settings.mode == Some(ThemeMode::Auto))
+            if settings.gnome.unwrap_or(false)
                 && last.is_none_or(|l| l.dark != theme.dark)
                 && let Err(e) = crate::services::set_color_scheme(theme.dark)
             {
                 crate::core::log::debug!("color-scheme: {e}");
             }
-            templates::write_all(&config.theme_settings.templates, &theme);
             last = Some(theme);
         }
         std::thread::sleep(Duration::from_secs(2));
@@ -443,44 +314,15 @@ pub fn run(bus: &Bus) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::TimeZone;
-
-    fn at(hour: u32) -> chrono::DateTime<Local> {
-        Local.with_ymd_and_hms(2026, 6, 21, hour, 0, 0).single().expect("a valid local time")
-    }
-
     #[test]
-    fn modes_and_schedules() {
+    fn the_mode_or_the_palettes_own() {
         let mut s = ThemeSettings { palette: Some("catppuccin".into()), ..Default::default() };
-        assert!(scheduled_dark(&s, at(12)));
+        assert!(mode_dark(&s));
         s.palette = Some("catppuccin-latte".into());
         // the palette's own mode when none is set
-        assert!(!scheduled_dark(&s, at(12)));
-        s.mode = Some(ThemeMode::Auto);
-        assert!(!scheduled_dark(&s, at(12)) && scheduled_dark(&s, at(22)) && scheduled_dark(&s, at(5)));
-        s.day = Some("09:00".into());
-        assert!(scheduled_dark(&s, at(8)));
-        // by the sun: whatever the hour, it answers (the maths are tested in `sun`)
-        s.schedule = Schedule::Sun;
-        (s.latitude, s.longitude) = (48.85, 2.35);
-        let _ = scheduled_dark(&s, at(12));
-    }
-
-    #[test]
-    fn the_toggle_holds_until_the_schedule_moves() {
-        // made in daytime: tracking remembers that
-        let mut chosen = Some((true, None));
-        assert!(choose_dark(&mut chosen.clone(), false, false));
-        assert_eq!(chosen, Some((true, None)), "a plain resolve changes nothing");
-        assert!(choose_dark(&mut chosen, false, true));
-        assert_eq!(chosen, Some((true, Some(false))));
-        // still day: it holds; night came: it ends
-        assert!(choose_dark(&mut chosen, false, true));
-        assert!(choose_dark(&mut chosen, true, true));
-        assert_eq!(chosen, None);
-        let mut chosen = Some((false, Some(false)));
-        assert!(choose_dark(&mut chosen, true, false));
-        assert_eq!(chosen, Some((false, Some(false))));
+        assert!(!mode_dark(&s));
+        s.mode = Some(ThemeMode::Dark);
+        assert!(mode_dark(&s));
     }
 
     #[test]

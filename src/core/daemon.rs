@@ -318,19 +318,13 @@ pub fn run(components: Vec<Component>) -> Result<(), String> {
     }
     let location_bus = bus.clone();
     services::spawn("location", move || crate::location::run(&location_bus));
-    let profiles_bus = bus.clone();
-    services::spawn("profiles", move || crate::profiles::watch(&profiles_bus));
     // shell-wide behaviours run once, with the bar: a second daemon running
     // only the wallpaper or the desktop (which may start the services for
-    // its widgets) must not show OSDs or manage idleness a second time
+    // its widgets) must not show OSDs or lock a second time
     if let Some(services) = &services {
         crate::osd::start(&bus, services.shared.clone());
-        let (idle_bus, shared) = (bus.clone(), services.shared.clone());
-        services::spawn("idle", move || crate::idle::run(&idle_bus, shared));
         let sleep_bus = bus.clone();
-        services::spawn("sleep", move || crate::idle::watch_sleep(&sleep_bus));
-        let (battery_bus, shared) = (bus.clone(), services.shared.clone());
-        services::spawn("battery", move || crate::idle::watch_battery(&battery_bus, shared));
+        services::spawn("sleep", move || crate::sleep::watch(&sleep_bus));
     }
     let daemon = Arc::new(Daemon {
         bus: bus.clone(),
@@ -471,7 +465,6 @@ impl Daemon {
         match command {
             Command::Launcher(open) => self.launcher(open),
             Command::Lock => crate::lock::spawn(&[]),
-            Command::IdleLock => crate::lock::spawn(&["--grace"]),
             Command::Quit => {}
         }
     }
@@ -596,20 +589,11 @@ impl Daemon {
                 let id = crate::services::notifications::invoke_last(rest.first().copied().unwrap_or(""))?;
                 if id == 0 { Err("no notification".into()) } else { Ok(id.into()) }
             }
-            ["display"] => Ok(crate::compositor::get()
-                .output_states()
-                .into_iter()
-                .map(|(name, settings)| serde_json::json!({ "name": name, "settings": serde_json::to_value(settings).unwrap_or_default() }))
-                .collect()),
-            ["display", "profiles"] => Ok(self.bus.config().get().display.profiles.iter().map(|p| Value::String(p.name.clone())).collect()),
-            ["display", "apply", name] => crate::profiles::apply(&self.bus, name, true).map(|()| Value::Null),
-            ["display", "show"] => Ok(crate::profiles::current_toml("mine").into()),
-            ["display", "show", name] => Ok(crate::profiles::current_toml(name).into()),
             ["dim"] => Ok(crate::dim::user_level().into()),
             ["dim", level] => {
                 let level: f32 = level.trim_end_matches('%').parse().map_err(|_| format!("`{level}` isn't a level (0 to 1, or a percentage)"))?;
                 let level = if level > 1.0 { level / 100.0 } else { level };
-                if crate::dim::set(crate::dim::Source::User, level) { Ok(Value::Null) } else { Err("the dimmer isn't running".into()) }
+                if crate::dim::set(level) { Ok(Value::Null) } else { Err("the dimmer isn't running".into()) }
             }
             ["toast", text @ ..] if !text.is_empty() => {
                 if crate::osd::show(crate::osd::toast(&text.join(" "))) { Ok(Value::Null) } else { Err("the on-screen display isn't running (it comes with the bar)".into()) }
@@ -684,7 +668,6 @@ const COMMANDS: &[&str] = &[
     "wallpaper pick",
     "theme dark|light|toggle         until the schedule changes",
     "theme palette <name> | theme mode dark|light|auto | theme reset   kept until reset",
-    "display | display profiles | display apply <profile> | display show [name]",
     "dim [level]                     software dimming, 0 to 1 (or NN%)",
     "toast <text> [NN%]              a message, or a level when it ends in NN%",
     "volume [up|down [NN%] | set NN% | mute]   the default output (5% steps)",

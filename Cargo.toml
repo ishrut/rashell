@@ -18,7 +18,6 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "std"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # the launcher's emoji provider
-emojis = "0.6"
 toml = "0.9"
 pipewire = "0.10"
 # notification sounds: Ogg Vorbis and WAV
@@ -33,7 +32,6 @@ zbus = { version = "5", default-features = false, features = ["blocking-api", "a
 wayland-client = "0.31"
 wayland-protocols = { version = "0.32", features = ["client", "staging", "unstable"] }
 wayland-protocols-wlr = { version = "0.3", features = ["client"] }
-xkbcommon = "0.9"
 libc = "0.2"
 tempfile = "3"
 

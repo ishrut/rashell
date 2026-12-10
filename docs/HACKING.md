@@ -10,7 +10,7 @@ things are. `docs/ARCHITECTURE.md` explains how they fit together.
 | --- | --- |
 | a bar widget (clock, volume, sysmon, …) | `src/widgets/<name>.rs` |
 | the control center | `src/widgets/control/`: `mod.rs` (tabs, clicks, keys), one file per tab (`home.rs`, `theme.rs`, …) |
-| a launcher provider (apps, calc, emoji, …) | `src/launcher/providers/<name>.rs` |
+| a launcher provider (apps, calc, files, …) | `src/launcher/providers/<name>.rs` |
 | the launcher window (search line, list, grid) | `src/launcher/mod.rs` |
 | how the bar lays out its widgets, borders, auto-hide | `src/bar.rs` |
 | the dock: when it shows and hides | `src/dock.rs`; its icons: `src/widgets/dock.rs` |
@@ -20,7 +20,7 @@ things are. `docs/ARCHITECTURE.md` explains how they fit together.
 | password checking | `src/lock/auth.rs` (security-critical: never log the password, never unlock on error) |
 | notification cards | `src/notifyd/mod.rs` |
 | on-screen displays (volume, brightness) | `src/osd.rs` |
-| palettes, dark/light, app templates | `src/theme/` |
+| palettes, dark/light | `src/theme/` |
 | what the system reports (audio, network, …) | `src/services/<name>.rs` |
 | what a widget can read, and the actions it can take | `src/widgets/kit/api/` (types), `src/widgets/state.rs` (`Topics::get`, `act`) |
 | compositor actions (workspaces, windows) | `src/compositor/` |

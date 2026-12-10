@@ -33,7 +33,7 @@ pub fn standalone_host(config: &Config) -> (Bus, Host) {
         for command in commands {
             let args: Vec<String> = match command {
                 Command::Launcher(_) => vec!["launcher".into(), "toggle".into()],
-                Command::Lock | Command::IdleLock => vec!["lock".into()],
+                Command::Lock => vec!["lock".into()],
                 Command::Quit => return,
             };
             let args: Vec<&str> = args.iter().map(String::as_str).collect();

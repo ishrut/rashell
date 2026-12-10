@@ -55,7 +55,17 @@ fn paused() -> bool {
     }
     let Some(shared) = crate::services::global() else { return false };
     let sizes = crate::compositor::get().output_sizes();
-    crate::idle::fullscreen(&shared.lock().compositor, &sizes)
+    fullscreen(&shared.lock().compositor, &sizes)
+}
+
+/// Whether a window is fullscreen: as large as its output, on a workspace
+/// shown there.
+fn fullscreen(compositor: &crate::compositor::State, output_sizes: &[(String, (u32, u32))]) -> bool {
+    compositor.windows.iter().any(|w| {
+        let Some(ws) = w.workspace_id.and_then(|id| compositor.workspaces.iter().find(|ws| ws.id == id && ws.is_active)) else { return false };
+        let Some((_, size)) = output_sizes.iter().find(|(name, _)| Some(name) == ws.output.as_ref()) else { return false };
+        w.size.is_some_and(|(width, height)| width >= size.0 && height >= size.1)
+    })
 }
 
 fn set(bus: &Bus, name: &str) {

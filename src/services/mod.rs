@@ -19,7 +19,6 @@ pub mod network;
 pub mod notifications;
 pub mod power;
 pub mod spectrum;
-pub mod tray;
 pub mod watch;
 
 use std::ops::{Deref, DerefMut};
@@ -38,11 +37,10 @@ pub struct Status {
     pub player: mpris::Players,
     pub clipboard: Vec<String>,
     pub notifications: notifications::Center,
-    pub tray: crate::widgets::kit::api::Tray,
     pub power: crate::widgets::kit::api::Power,
     pub brightness: crate::widgets::kit::api::Brightness,
     pub calendar: crate::widgets::kit::api::Calendar,
-    /// Spectrum levels while a visualizer asks, see [`Shared::spectrum_wanted`].
+    /// Spectrum levels while the bars wallpaper asks, see [`Shared::spectrum_wanted`].
     pub spectrum: Vec<f32>,
     pub caffeine: bool,
     /// When caffeine ends (unix seconds), `None` while it holds until
@@ -212,7 +210,6 @@ pub struct Services {
     pub bluetooth: Kick,
     pub player: Kick,
     pub notifications: Kick,
-    pub tray: Kick,
     pub power: Kick,
     pub brightness: Kick,
     pub clipboard: clipboard::Clipboard,
@@ -232,7 +229,6 @@ impl Services {
             bluetooth: Kick::default(),
             player: Kick::default(),
             notifications: Kick::default(),
-            tray: Kick::default(),
             power: Kick::default(),
             brightness: Kick::default(),
             clipboard: clipboard::Clipboard::start(shared.clone(), history_size.min(50)),
@@ -267,8 +263,6 @@ impl Services {
         spawn("mpris", move || mpris::run(shared, kick));
         let (shared, kick) = (services.shared.clone(), services.notifications.clone());
         spawn("notifications", move || notifications::run(shared, kick));
-        let (shared, kick) = (services.shared.clone(), services.tray.clone());
-        spawn("tray", move || tray::run(shared, kick));
         let shared = services.shared.clone();
         spawn("spectrum", move || spectrum::run(shared));
         let (shared, kick) = (services.shared.clone(), services.power.clone());

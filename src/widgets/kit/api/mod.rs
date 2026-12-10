@@ -17,22 +17,20 @@ pub mod network;
 pub mod notifications;
 pub mod outputs;
 pub mod shell;
-pub mod tray;
 
 use serde::{Deserialize, Serialize};
 
-pub use audio::{Audio, AudioAction, Spectrum};
+pub use audio::{Audio, AudioAction};
 pub use bluetooth::{Bluetooth, BluetoothAction};
 pub use calendar::Calendar;
 pub use clipboard::{Clipboard, ClipboardAction};
 pub use compositor::{Compositor, CompositorAction, Window, Workspace};
-pub use hardware::{Brightness, BrightnessAction, Keyboard, Power, PowerAction};
+pub use hardware::{Brightness, BrightnessAction, Power, PowerAction};
 pub use media::{Media, MediaAction};
 pub use network::{Network, NetworkAction};
 pub use notifications::{NotificationAction, Notifications};
 pub use outputs::{Output, Outputs};
 pub use shell::{PaletteInfo, Session, Shell, ShellAction, ThemeChoice};
-pub use tray::{Tray, TrayAction};
 
 /// The kinds of state a widget can subscribe to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -50,11 +48,8 @@ pub enum TopicKind {
     Media,
     Clipboard,
     Notifications,
-    Tray,
-    Keyboard,
     Power,
     Brightness,
-    Spectrum,
     Calendar,
 }
 
@@ -70,11 +65,8 @@ pub enum StateUpdate {
     Media(Media),
     Clipboard(Clipboard),
     Notifications(Notifications),
-    Tray(Tray),
-    Keyboard(Keyboard),
     Power(Power),
     Brightness(Brightness),
-    Spectrum(Spectrum),
     Calendar(Calendar),
 }
 
@@ -90,11 +82,8 @@ impl StateUpdate {
             Self::Media(_) => TopicKind::Media,
             Self::Clipboard(_) => TopicKind::Clipboard,
             Self::Notifications(_) => TopicKind::Notifications,
-            Self::Tray(_) => TopicKind::Tray,
-            Self::Keyboard(_) => TopicKind::Keyboard,
             Self::Power(_) => TopicKind::Power,
             Self::Brightness(_) => TopicKind::Brightness,
-            Self::Spectrum(_) => TopicKind::Spectrum,
             Self::Calendar(_) => TopicKind::Calendar,
         }
     }
@@ -129,11 +118,8 @@ topic!(Bluetooth, Bluetooth);
 topic!(Media, Media);
 topic!(Clipboard, Clipboard);
 topic!(Notifications, Notifications);
-topic!(Tray, Tray);
-topic!(Keyboard, Keyboard);
 topic!(Power, Power);
 topic!(Brightness, Brightness);
-topic!(Spectrum, Spectrum);
 topic!(Calendar, Calendar);
 
 /// Subscribing to this gives the [`Network`] topic with wifi scanning on.
@@ -167,7 +153,6 @@ pub enum Action {
     Media(MediaAction),
     Clipboard(ClipboardAction),
     Notifications(NotificationAction),
-    Tray(TrayAction),
     Power(PowerAction),
     Brightness(BrightnessAction),
 }
@@ -189,7 +174,6 @@ action!(BluetoothAction, Bluetooth);
 action!(MediaAction, Media);
 action!(ClipboardAction, Clipboard);
 action!(NotificationAction, Notifications);
-action!(TrayAction, Tray);
 action!(PowerAction, Power);
 action!(BrightnessAction, Brightness);
 
@@ -199,6 +183,4 @@ pub enum Reply {
     Done,
     /// A message to show, e.g. the result of connecting to a network.
     Message(String),
-    /// A tray item's menu.
-    Menu(Vec<tray::MenuEntry>),
 }

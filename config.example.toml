@@ -6,7 +6,6 @@ font_size = 16.0
 icons = "unicode"                  # "ascii", "unicode" or "nerd" (needs a Nerd Font)
 # icon_theme = "Papirus"           # application icons, GTK's theme when unset
 screen_corners = 0                 # rounded screen corners, radius in pixels (bar color)
-# look = "pills"                   # a preset beneath these settings: `rashell look list`, or a file
 
 [polkit]                           # password prompts for pkexec and other admin actions
 enabled = true                     # used only while no other agent (polkit-gnome, another shell's) is registered
@@ -15,31 +14,21 @@ enabled = true                     # used only while no other agent (polkit-gnom
 calendars = []                     # .ics files or directories of them (vdirsyncer), e.g. ["~/.calendars"]
 khal = false                       # also read `khal list`
 
-[location]                         # where you are: weather, the sun schedule, night light
+[location]                         # where you are: weather, and daylight in the wallpapers
 city = ""                          # looked up once (open-meteo's geocoding), e.g. "Lyon"
 latitude = 0.0                     # or exact coordinates, which win
 longitude = 0.0
 
 [theme]
-palette = "gruvbox"                # `rashell theme list`, a family like "catppuccin", or "wallpaper"
-# mode = "dark"                    # "dark", "light" or "auto"; the palette's own when unset
+palette = "gruvbox"                # a palette of the theme tab, a family like "catppuccin", or "wallpaper"
+# mode = "dark"                    # "dark" or "light"; the palette's own when unset
 # dark = "tokyo-night"             # palettes per mode, instead of the palette's family
 # light = "tokyo-night-day"
-schedule = "time"                  # what auto follows: "time" or "sun"
-# day = "07:00"                    # light from day to night with the time schedule
-# night = "19:00"
-latitude = 0.0                     # where you are, for the sun schedule
-longitude = 0.0
-# gnome = true                     # set GNOME's color-scheme too (on by default in auto mode)
+# gnome = true                     # set GNOME's color-scheme too
 borders = "rounded"                # "rounded", "plain", "double", "thick" or "ascii"
 # colors replacing the palette's, #rrggbb:
 # bg, surface, fg, dim, border, accent, red, green, yellow, blue, magenta, cyan
 # accent = "#fe8019"
-
-# [[theme.templates]]              # files written with the colors, see `rashell theme templates`
-# template = "kitty"               # a bundled one, or a template file with {{bg}}, {{accent.hex}}, …
-# output = "~/.config/kitty/rashell.conf"   # the bundled one's usual place when unset
-# reload = "pkill -USR1 -x kitty"  # run after writing
 
 [bar]
 position = "top"                   # "top", "bottom", "left" or "right"
@@ -93,10 +82,6 @@ city = "Paris"                     # weather, as in [widgets.weather]
 [widgets.player]
 art = "image"                      # album art: the picture itself, "blocks" (half-blocks), or "none"
 
-[widgets.lyrics]                   # synced lyrics from .lrc files
-online = false                     # also ask lrclib.net (sends the track's title, artist, album)
-dirs = ["~/.lyrics"]
-
 [widgets.web]
 engine = "https://duckduckgo.com/?q={}"
 # engines = { g = "https://www.google.com/search?q={}" }   # `?g query`
@@ -107,16 +92,7 @@ engine = "https://duckduckgo.com/?q={}"
 # command = "ls ~/code"
 # exec = "foot -D ~/code/{}"
 
-# [widgets.uptime]                 # a `command` widget, add "uptime" to the bar
-# widget = "command"
-# command = "uptime -p"
-# interval = 60                    # seconds, 0 for commands that keep printing
-# on_click = "foot -e htop"
-# color = "cyan"
-# max_width = 30
-
-# Widgets on the desktop, below the windows. Any widget works; sysmon and
-# clock draw something sensible there.
+# Widgets on the desktop, below the windows: notes, sysmon, clock.
 # [[desktop]]
 # widget = "sysmon"
 # output = "DP-1"                  # every output when unset
@@ -155,45 +131,6 @@ timeout_ms = 1500
 bg_alpha = 0.92
 show = ["volume", "mic", "brightness", "caps_lock", "layout", "profile"]
 
-[display]                          # output profiles, applied through niri (its config is not edited)
-auto = true                        # apply the profile matching the connected outputs
-revert_seconds = 15                # `rashell msg display apply` reverts unless kept
-
-# [[display.profiles]]             # `rashell msg display show docked` prints the current setup
-# name = "docked"
-# [display.profiles.outputs.eDP-1]
-# off = true
-# [display.profiles.outputs.DP-1]
-# mode = "2560x1440@143.912"       # WIDTHxHEIGHT[@HZ] or "auto"
-# scale = 1.25
-# position = [0, 0]
-# transform = "normal"             # "90", "180", "270", "flipped", "flipped-90", …
-# vrr = false
-
-[idle]                             # off unless enabled: it would fight swayidle or hypridle
-enabled = false
-dim = 240                          # seconds idle before each stage, 0 for never
-lock = 300
-screen_off = 330
-suspend = 0
-dim_level = 0.5                    # how dark dimming makes the screens
-lock_before_sleep = true           # lock before suspending, and on `loginctl lock-session`
-inhibit_media = true               # stay awake while media plays
-inhibit_fullscreen = true          # … or a window is fullscreen
-
-[idle.battery]                     # other timeouts on battery
-dim = 120
-lock = 180
-screen_off = 200
-suspend = 600
-
-[battery]                          # alerts while discharging
-alerts = true
-warn = 15                          # percent
-critical = 5
-action = "none"                    # "suspend", "hibernate" or "poweroff" at action_at percent
-action_at = 3
-
 [launcher]
 width = 640
 height = 420
@@ -201,7 +138,7 @@ bg_alpha = 0.95
 layout = "list"                    # "list", "grid" (large icons) or "spotlight" (small)
 icons = true                       # application icons from the icon theme
 # widgets answering queries, in order; see the README for their prefixes
-providers = ["apps", "calc", "power", "windows", "clipboard", "emoji", "files", "web", "wallpapers", "ssh", "run"]
+providers = ["apps", "calc", "power", "windows", "clipboard", "files", "web", "run"]
 
 [wallpaper]
 name = "matrix"                    # see `rashell wallpaper list`
@@ -233,8 +170,8 @@ font_size = 20.0
 scene = "stars"                    # the lock's own; a scene's name, or "wallpaper" for the desktop's
 layout = "center"                  # "center", "corner", "split" or "minimal"
 show = ["battery", "media", "notifications", "layout"]   # the information line; "media" says only that something plays
-grace_seconds = 0                  # after an idle lock, any key unlocks within this time
 screens_off_after = 0              # seconds without input on the lock before the screens go off
+before_sleep = true                # lock before suspending, and on `loginctl lock-session`
 
 # Per-output overrides, by connector name (see `rashell msg outputs`).
 # Every output gets a bar and the selected wallpaper unless changed here.

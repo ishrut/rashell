@@ -32,12 +32,9 @@ pub struct Config {
     pub bars: Vec<BarConfig>,
     pub notifications: NotificationConfig,
     pub osd: OsdConfig,
-    pub idle: IdleConfig,
-    pub display: DisplayConfig,
     pub location: LocationConfig,
     pub calendar: CalendarConfig,
     pub polkit: PolkitConfig,
-    pub battery: BatteryConfig,
     pub launcher: LauncherConfig,
     pub wallpaper: WallpaperConfig,
     pub lock: LockConfig,
@@ -75,12 +72,9 @@ impl Default for Config {
             bars: Vec::new(),
             notifications: NotificationConfig::default(),
             osd: OsdConfig::default(),
-            idle: IdleConfig::default(),
-            display: DisplayConfig::default(),
             location: LocationConfig::default(),
             calendar: CalendarConfig::default(),
             polkit: PolkitConfig::default(),
-            battery: BatteryConfig::default(),
             launcher: LauncherConfig::default(),
             wallpaper: WallpaperConfig::default(),
             lock: LockConfig::default(),
@@ -339,123 +333,6 @@ pub struct LocationConfig {
     pub longitude: f64,
 }
 
-/// `[display]`: output profiles.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-pub struct DisplayConfig {
-    /// Apply the profile matching the connected outputs when they change.
-    pub auto: bool,
-    /// Seconds to confirm a profile applied by hand before it is reverted.
-    pub revert_seconds: u32,
-    pub profiles: Vec<DisplayProfile>,
-}
-
-impl Default for DisplayConfig {
-    fn default() -> Self {
-        Self { auto: true, revert_seconds: 15, profiles: Vec::new() }
-    }
-}
-
-/// `[[display.profiles]]`: settings for a set of outputs, used when exactly
-/// these outputs are connected.
-#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-pub struct DisplayProfile {
-    pub name: String,
-    /// By connector name: `[display.profiles.outputs.DP-1]`.
-    pub outputs: BTreeMap<String, OutputSettings>,
-}
-
-/// How an output is set up; what is left out stays as it is.
-#[derive(Debug, Clone, Default, PartialEq, Deserialize, serde::Serialize)]
-#[serde(default, deny_unknown_fields)]
-pub struct OutputSettings {
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub off: bool,
-    /// `WIDTHxHEIGHT`, `WIDTHxHEIGHT@HZ` or `auto`.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub mode: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub scale: Option<f64>,
-    /// `[x, y]` in logical pixels.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub position: Option<[i32; 2]>,
-    /// `normal`, `90`, `180`, `270`, `flipped`, `flipped-90`, …
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub transform: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub vrr: Option<bool>,
-}
-
-/// `[idle]`: what happens when the computer is left alone. Off unless
-/// `enabled`, so it never fights another idle daemon.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-pub struct IdleConfig {
-    pub enabled: bool,
-    /// Seconds of inactivity before each stage, 0 for never.
-    pub dim: u32,
-    pub lock: u32,
-    pub screen_off: u32,
-    pub suspend: u32,
-    /// How dark dimming makes the screens, 0 to 1.
-    pub dim_level: f32,
-    /// Other timeouts on battery.
-    pub battery: IdleTimeouts,
-    /// Lock before suspending and on `loginctl lock-session`.
-    pub lock_before_sleep: bool,
-    /// Stay awake while media plays, or while a window is fullscreen.
-    pub inhibit_media: bool,
-    pub inhibit_fullscreen: bool,
-}
-
-impl Default for IdleConfig {
-    fn default() -> Self {
-        Self {
-            enabled: false,
-            dim: 240,
-            lock: 300,
-            screen_off: 330,
-            suspend: 0,
-            dim_level: 0.5,
-            battery: IdleTimeouts { dim: Some(120), lock: Some(180), screen_off: Some(200), suspend: Some(600) },
-            lock_before_sleep: true,
-            inhibit_media: true,
-            inhibit_fullscreen: true,
-        }
-    }
-}
-
-/// `[idle.battery]`: timeouts replacing `[idle]`'s on battery.
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-pub struct IdleTimeouts {
-    pub dim: Option<u32>,
-    pub lock: Option<u32>,
-    pub screen_off: Option<u32>,
-    pub suspend: Option<u32>,
-}
-
-/// `[battery]`: alerts while discharging.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-pub struct BatteryConfig {
-    pub alerts: bool,
-    /// Percentages of the notifications.
-    pub warn: u8,
-    pub critical: u8,
-    /// `suspend`, `hibernate`, `poweroff` or `none` at `action_at` percent.
-    pub action: String,
-    pub action_at: u8,
-}
-
-impl Default for BatteryConfig {
-    fn default() -> Self {
-        // UPower's own critical action usually takes care of the end
-        Self { alerts: true, warn: 15, critical: 5, action: "none".into(), action_at: 3 }
-    }
-}
-
 /// `[osd]`: on-screen displays of volume, brightness and such.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -556,7 +433,7 @@ impl Default for LauncherConfig {
             bg_alpha: 0.95,
             layout: LauncherLayout::List,
             icons: true,
-            providers: ["apps", "calc", "power", "windows", "clipboard", "emoji", "files", "web", "wallpapers", "ssh", "run"].map(String::from).to_vec(),
+            providers: ["apps", "calc", "power", "windows", "clipboard", "files", "web", "run"].map(String::from).to_vec(),
         }
     }
 }
@@ -647,11 +524,11 @@ pub struct LockConfig {
     pub layout: String,
     /// What the information line shows: battery, media, notifications, layout.
     pub show: Vec<String>,
-    /// Seconds after an idle lock in which any key unlocks, 0 for none.
-    pub grace_seconds: u64,
     /// Turns the screens off after this many seconds without input on the
     /// lock, 0 for never.
     pub screens_off_after: u64,
+    /// Lock before the machine sleeps, and on `loginctl lock-session`.
+    pub before_sleep: bool,
 }
 
 impl Default for LockConfig {
@@ -661,8 +538,8 @@ impl Default for LockConfig {
             scene: "stars".into(),
             layout: "center".into(),
             show: ["battery", "media", "notifications", "layout"].map(String::from).to_vec(),
-            grace_seconds: 0,
             screens_off_after: 0,
+            before_sleep: true,
         }
     }
 }
@@ -676,25 +553,15 @@ pub struct ThemeSettings {
     /// A built-in palette (`rashell theme list`), its family
     /// (`catppuccin`), or `wallpaper` for colors taken from the wallpaper.
     pub palette: Option<String>,
-    /// `dark`, `light` or `auto`; the palette's own when unset.
+    /// `dark` or `light`; the palette's own when unset.
     pub mode: Option<ThemeMode>,
     /// Palettes for each mode, instead of `palette`'s family.
     pub dark: Option<String>,
     pub light: Option<String>,
-    /// What `auto` follows.
-    pub schedule: Schedule,
-    /// Light from `day` to `night` with the `time` schedule.
-    pub day: Option<String>,
-    pub night: Option<String>,
-    /// Where you are, for the `sun` schedule.
-    pub latitude: f64,
-    pub longitude: f64,
     /// Sets GNOME's `color-scheme` to follow, so apps go dark too.
     pub gnome: Option<bool>,
     /// Border style of popups, the launcher, notifications and the lock.
     pub borders: BorderStyle,
-    /// Files written from templates when the colors change.
-    pub templates: Vec<TemplateConfig>,
     #[serde(deserialize_with = "opt_hex")] pub bg: Option<Color>,
     #[serde(deserialize_with = "opt_hex")] pub surface: Option<Color>,
     #[serde(deserialize_with = "opt_hex")] pub fg: Option<Color>,
@@ -714,30 +581,6 @@ pub struct ThemeSettings {
 pub enum ThemeMode {
     Dark,
     Light,
-    /// By `schedule`.
-    Auto,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Schedule {
-    /// Light between `day` and `night`.
-    #[default]
-    Time,
-    /// Light while the sun is up at `latitude`, `longitude`.
-    Sun,
-}
-
-/// `[[theme.templates]]`: a file written from a template with the colors.
-#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-pub struct TemplateConfig {
-    /// A bundled template (`rashell theme templates`) or a template file.
-    pub template: String,
-    /// Where to write it; the bundled template's usual place when unset.
-    pub output: Option<String>,
-    /// A shell command run after writing it, e.g. to reload the app.
-    pub reload: Option<String>,
 }
 
 /// How boxes are drawn.
@@ -857,14 +700,7 @@ impl Config {
     }
 
     pub fn parse(text: &str) -> Result<Self, String> {
-        let mut table: toml::Table = text.parse().map_err(|e: toml::de::Error| e.to_string())?;
-        // a look's settings go beneath the file's own
-        if let Some(look) = table.remove("look") {
-            let name = look.as_str().ok_or("`look` is a name or a file")?;
-            let mut base = crate::theme::looks::load(name)?;
-            crate::theme::looks::merge(&mut base, table);
-            table = base;
-        }
+        let table: toml::Table = text.parse().map_err(|e: toml::de::Error| e.to_string())?;
         let mut config: Self = table.try_into().map_err(|e: toml::de::Error| e.to_string())?;
         config.theme = crate::theme::resolve(&config.theme_settings);
         Ok(config)

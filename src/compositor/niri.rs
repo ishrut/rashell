@@ -188,70 +188,6 @@ fn connect() -> std::io::Result<UnixStream> {
 }
 
 /// Sends a request and returns the `Ok` value of the reply.
-/// How an output of niri's `Outputs` answer is set up.
-fn output_settings(output: &Value) -> crate::core::config::OutputSettings {
-    let logical = &output["logical"];
-    let mode = output["current_mode"].as_u64().and_then(|i| output["modes"].get(i as usize)).map(|m| {
-        let hz = m["refresh_rate"].as_f64().unwrap_or(0.0) / 1000.0;
-        format!("{}x{}@{hz:.3}", m["width"], m["height"])
-    });
-    let transform = logical["transform"].as_str().map(|t| match t {
-        "Normal" => "normal".to_string(),
-        "Flipped" => "flipped".to_string(),
-        t => t.replace("Flipped", "flipped-"),
-    });
-    crate::core::config::OutputSettings {
-        off: output["current_mode"].is_null(),
-        mode,
-        scale: logical["scale"].as_f64(),
-        position: logical["x"].as_i64().zip(logical["y"].as_i64()).map(|(x, y)| [x as i32, y as i32]),
-        transform,
-        vrr: output["vrr_enabled"].as_bool(),
-    }
-}
-
-/// niri's output actions for settings, in the order to apply them.
-fn output_actions(settings: &crate::core::config::OutputSettings) -> Result<Vec<Value>, String> {
-    if settings.off {
-        return Ok(vec![json!("Off")]);
-    }
-    let mut actions = vec![json!("On")];
-    if let Some(mode) = &settings.mode {
-        let mode = if mode == "auto" {
-            json!("Automatic")
-        } else {
-            let (size, hz) = mode.split_once('@').map_or((mode.as_str(), None), |(s, h)| (s, Some(h)));
-            let (w, h) = size.split_once('x').ok_or_else(|| format!("mode `{mode}` isn't WIDTHxHEIGHT[@HZ]"))?;
-            let (w, h): (u32, u32) = (w.trim().parse().map_err(|_| format!("bad width in `{mode}`"))?, h.trim().parse().map_err(|_| format!("bad height in `{mode}`"))?);
-            let refresh = hz.map(|hz| hz.trim().parse::<f64>().map_err(|_| format!("bad refresh rate in `{mode}`"))).transpose()?;
-            json!({ "Specific": { "width": w, "height": h, "refresh": refresh } })
-        };
-        actions.push(json!({ "Mode": { "mode": mode } }));
-    }
-    if let Some(scale) = settings.scale {
-        actions.push(json!({ "Scale": { "scale": { "Specific": scale } } }));
-    }
-    if let Some(transform) = &settings.transform {
-        let value = match transform.to_lowercase().as_str() {
-            "normal" => "Normal".to_string(),
-            "flipped" => "Flipped".to_string(),
-            t @ ("90" | "180" | "270") => t.to_string(),
-            t => match t.strip_prefix("flipped-") {
-                Some(angle @ ("90" | "180" | "270")) => format!("Flipped{angle}"),
-                _ => return Err(format!("unknown transform `{transform}`")),
-            },
-        };
-        actions.push(json!({ "Transform": { "transform": value } }));
-    }
-    if let Some([x, y]) = settings.position {
-        actions.push(json!({ "Position": { "position": { "Specific": { "x": x, "y": y } } } }));
-    }
-    if let Some(vrr) = settings.vrr {
-        actions.push(json!({ "Vrr": { "vrr": { "vrr": vrr, "on_demand": false } } }));
-    }
-    Ok(actions)
-}
-
 pub fn request(req: Value) -> Result<Value, String> {
     request_waiting(req, Duration::from_secs(2))
 }
@@ -328,28 +264,6 @@ impl Backend for Niri {
         action("PowerOffMonitors", json!({}))
     }
 
-    fn switch_layout(&self, next: bool) -> Result<(), String> {
-        action("SwitchLayout", json!({ "layout": if next { "Next" } else { "Prev" } }))
-    }
-
-    fn output_states(&self) -> Vec<(String, crate::core::config::OutputSettings)> {
-        let Ok(Value::Object(outputs)) = request(json!("Outputs")).map(|r| r["Outputs"].clone()) else { return Vec::new() };
-        let mut states: Vec<_> = outputs.into_iter().map(|(name, o)| (name, output_settings(&o))).collect();
-        states.sort_by(|a, b| a.0.cmp(&b.0));
-        states
-    }
-
-    fn configure_output(&self, name: &str, settings: &crate::core::config::OutputSettings) -> Result<(), String> {
-        for action in output_actions(settings)? {
-            let reply = request(json!({ "Output": { "output": name, "action": action } }))?;
-            // niri answers OutputConfigChanged::OutputWasMissing for unknown outputs
-            if reply.to_string().contains("Missing") {
-                return Err(format!("no output named {name}"));
-            }
-        }
-        Ok(())
-    }
-
     fn keyboard_layout(&self) -> Option<String> {
         let layouts = request(json!("KeyboardLayouts")).ok()?;
         let layouts = &layouts["KeyboardLayouts"];
@@ -368,19 +282,6 @@ impl Backend for Niri {
             .collect()
     }
 
-    fn screenshot(&self, kind: &str) -> Result<(), String> {
-        match kind {
-            "screen" => action("ScreenshotScreen", json!({ "write_to_disk": true, "show_pointer": false })),
-            "window" => action("ScreenshotWindow", json!({ "id": null, "write_to_disk": true })),
-            _ => action("Screenshot", json!({ "show_pointer": false })),
-        }
-    }
-
-    fn pick_color(&self) -> Result<Option<[f64; 3]>, String> {
-        let reply = request_waiting(json!("PickColor"), Duration::from_secs(60))?;
-        Ok(parse(&reply["PickedColor"]["rgb"]))
-    }
-
     fn quit(&self) -> Result<(), String> {
         action("Quit", json!({ "skip_confirmation": true }))
     }
@@ -388,31 +289,6 @@ impl Backend for Niri {
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn output_settings_round_trip_through_actions() {
-        let output = serde_json::json!({
-            "current_mode": 1,
-            "modes": [{ "width": 1280, "height": 720, "refresh_rate": 60000 }, { "width": 1920, "height": 1080, "refresh_rate": 143912 }],
-            "logical": { "x": 1280, "y": 0, "width": 1920, "height": 1080, "scale": 1.25, "transform": "Flipped90" },
-            "vrr_enabled": false
-        });
-        let settings = output_settings(&output);
-        assert_eq!(settings.mode.as_deref(), Some("1920x1080@143.912"));
-        assert_eq!((settings.scale, settings.position, settings.transform.as_deref(), settings.off), (Some(1.25), Some([1280, 0]), Some("flipped-90"), false));
-        let actions = output_actions(&settings).unwrap();
-        assert_eq!(actions[0], json!("On"));
-        assert!(actions.contains(&json!({ "Mode": { "mode": { "Specific": { "width": 1920, "height": 1080, "refresh": 143.912 } } } })));
-        assert!(actions.contains(&json!({ "Transform": { "transform": "Flipped90" } })));
-        assert!(actions.contains(&json!({ "Position": { "position": { "Specific": { "x": 1280, "y": 0 } } } })));
-        assert!(output_settings(&serde_json::json!({ "current_mode": null })).off);
-        let off = crate::core::config::OutputSettings { off: true, ..Default::default() };
-        assert_eq!(output_actions(&off).unwrap(), [json!("Off")]);
-        let bad = crate::core::config::OutputSettings { mode: Some("huge".into()), ..Default::default() };
-        assert!(output_actions(&bad).is_err());
-        let auto = crate::core::config::OutputSettings { mode: Some("auto".into()), transform: Some("90".into()), ..Default::default() };
-        assert_eq!(output_actions(&auto).unwrap()[1..], [json!({ "Mode": { "mode": "Automatic" } }), json!({ "Transform": { "transform": "90" } })]);
-    }
-
     use super::*;
 
     #[test]

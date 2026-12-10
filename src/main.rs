@@ -4,7 +4,6 @@ mod bar;
 mod compositor;
 mod core;
 mod dim;
-mod idle;
 mod images;
 mod desktop;
 mod dock;
@@ -16,14 +15,14 @@ mod notifyd;
 mod osd;
 mod polkit;
 mod popup;
-mod profiles;
+mod sleep;
 mod services;
 mod theme;
 mod ui;
 mod wallpaper;
 mod widgets;
 
-use crate::core::{config, daemon, ipc, log, outputs};
+use crate::core::{config, daemon, ipc, log};
 use config::Config;
 use daemon::Component;
 
@@ -42,21 +41,12 @@ commands:
   wallpaper next|prev    cycle through the wallpapers
   wallpaper pick         a picker with live previews
   launcher               open the launcher, or close it if it is open
-  dmenu [-p prompt]      pick one of the lines of stdin, print it
-  theme [list]           the built-in palettes
-  theme show             the colors in use, as [theme] lines
-  theme generate [w]     palettes from a wallpaper or a picture
-  theme templates        the bundled app templates
-  theme dark|light|toggle  switch the running shell
-  look [list]            the built-in looks (layout, theme, fonts, motion)
-  look export            the look of your configuration, to keep or share
   popup <widget>         toggle a widget's popup: clock, player, clipboard,
                          bluetooth, network, volume, notifications, power, …
   lock [--off]           lock the session (and turn the screens off)
   widget list            the widgets, and configured instances of them
   widget run <name>      show a widget in a window, to work on it
   msg <command> [--json] send a command to the daemon, `rashell msg help`
-  outputs                list the outputs (monitors)
   doctor                 check what rashell needs
   help                   show this help
   version                show the version
@@ -78,18 +68,6 @@ fn main() {
             Some(result) => result.map(drop),
             None => launcher::standalone(&Config::load()),
         },
-        "dmenu" => match launcher::dmenu(&Config::load(), &args[1..]) {
-            Ok(code) => std::process::exit(code),
-            Err(e) => Err(e),
-        },
-        "look" => theme::looks::command(&args[1..]),
-        "theme" => match args.get(1).map(String::as_str) {
-            Some(mode @ ("dark" | "light" | "toggle")) => match ipc::forward(&["theme", mode]) {
-                Some(result) => result.map(drop),
-                None => Err("rashell is not running: dark and light switch the running shell".into()),
-            },
-            _ => theme::command(&args[1..]),
-        },
         "popup" => match args.get(1) {
             Some(name) => match ipc::forward(&["popup", name]) {
                 Some(result) => result.map(drop),
@@ -100,11 +78,6 @@ fn main() {
         "lock" => lock::run(&Config::load(), &args[1..]),
         "msg" => msg(&args[1..]),
         "widget" | "widgets" => widget_command(&args[1..]),
-        "outputs" => outputs::current().map(|list| {
-            for o in list {
-                println!("{:<12} {}x{} scale {}  {}", o.name.as_deref().unwrap_or("?"), o.width, o.height, o.scale, o.description.unwrap_or_default());
-            }
-        }),
         "doctor" => doctor::run(),
         "help" | "-h" | "--help" => {
             print!("{HELP}");

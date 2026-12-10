@@ -3,14 +3,16 @@
 A terminal-themed Wayland shell for [niri], drawn entirely with [ratatui]
 widgets through [raclettui].
 
-- **bar**: workspaces, windows, clock with a calendar, media player,
-  clipboard history, bluetooth, network, volume, notification center and
-  power menu
+- **bar**: workspaces, windows, clock with a calendar, system monitor,
+  media player, clipboard history, bluetooth, VPN status, network, volume,
+  notification center, control center and power menu
 - **notification daemon** with action buttons, markup, pictures, grouping,
   inline replies, sounds, per-app rules, quiet hours and a saved history
 - **launcher** for desktop applications, with fuzzy search and usage ranking
 - **wallpapers**: 14 built-in ASCII art scenes, most of them animated
 - **lock screen** using `ext-session-lock-v1`, on every output
+- **dock** of the workspace's windows at the bottom edge, and **notes** on
+  the desktop
 - **daemon** with a control socket (`rashell msg`), per-output bars and
   wallpapers that follow monitors being plugged in, configuration reloaded
   on change, and components restarted when they fail
@@ -105,13 +107,11 @@ rashell wallpaper list        list the wallpapers
 rashell wallpaper set <name>  switch the wallpaper
 rashell wallpaper next|prev   cycle through them
 rashell launcher              open the launcher, or close it when open
-rashell dmenu [-p prompt]     pick a line of stdin, print it (a dmenu/fuzzel stand-in)
 rashell popup <widget>        toggle a widget's popup (clock, player, clipboard,
                               bluetooth, network, volume, notifications, power)
 rashell lock                  lock the session
 rashell msg <command>         control the daemon, `rashell msg help`
 rashell widget list|run <name>     widgets, see below
-rashell outputs               list the outputs (monitors)
 rashell doctor                check what rashell needs
 ```
 
@@ -136,11 +136,10 @@ rashell msg notifications dnd until 07:00      (or: dnd for 30)
 rashell msg notifications invoke-last          run the latest one's default action
 rashell msg notifications dismiss-last
 rashell msg toast "build finished"             an on-screen message (`volume 40%` shows "volume" and a level)
-rashell msg theme palette nord | mode auto | reset   a theme chosen in the shell, over `[theme]` until reset
+rashell msg theme palette nord | mode dark | reset   a theme chosen in the shell, over `[theme]` until reset
 rashell msg volume up|down [5%] | set 40% | mute   the default output, for media keys (`mic` for the input)
 rashell msg brightness up|down [5%] | set 40%      every display: backlight or DDC/CI
 rashell msg dim 30%                            dim below the lowest brightness (0 to undo)
-rashell msg display apply docked               an output profile, kept only if confirmed
 rashell msg widget list|restart|log <name>
 rashell msg widget send <name> '<json>'
 rashell msg lock
@@ -182,7 +181,6 @@ The names in `left`, `center` and `right` are widgets (see
 | workspaces | focus | | switch workspace |
 | windows | focus | | |
 | clock | calendar | | |
-| command | `on_click` | | |
 | player | player: seek, controls, players | play/pause | next/previous |
 | clipboard | history, filter, remove | | |
 | bluetooth | devices: connect, scan for nearby ones (pair and connect), trust, forget | power | |
@@ -191,28 +189,9 @@ The names in `left`, `center` and `right` are widgets (see
 | notifications | notification center, timed do not disturb | do not disturb | |
 | power | lock, monitors off, suspend, log out, reboot, shut down | | |
 | control | the control center: quick settings, sliders and tabs | | |
-| lyrics | synced lyrics popup | | |
-| tray | activate an item | its menu | scroll it |
-| battery | batteries (peripherals too) and power profile | | |
-| brightness | a slider per display | | brightness |
-| keyboard | next layout | previous layout | layouts |
-| power-profile | next profile | | next profile |
-| weather | forecast | | |
-| privacy | who uses the mic, camera or screen | | |
-| caffeine | keep the session awake | | |
-| night-light | toggle | | temperature |
-| dark-mode | dark or light apps | | |
-| screenshot | an area | the screen | (middle) a window |
-| color-picker | pick and copy a color | forget it | |
-| taskbar | focus a window, start a pinned app | | |
 | notes | an editor for the notes it shows (desktop) | | |
-| pomodoro | start/pause | reset | minutes |
 | vpn | (status only: a closed padlock through a VPN, open otherwise) | | |
-| recorder | | | |
-| visualizer | spectrum popup | | |
-| window | | | |
 | sysmon | a dashboard like `bottom`: CPU and cores, memory, GPU, temperatures, network, disks, processes | | |
-| text, spacer | `on_click` | | |
 
 Bars can sit on any edge (`position = "left"` makes a vertical bar), and
 `[[bars]]` adds more of them, each limited to some `outputs`. `style`
@@ -239,22 +218,19 @@ restarts. To change one or add your own, edit the source and rebuild:
 
 ```sh
 rashell widget list                     # every widget, and your instances of them
-rashell widget run weather              # a window showing one widget
-rashell msg widget log weather          # its log and last error
+rashell widget run sysmon               # a window showing one widget
+rashell msg widget log sysmon           # its log and last error
 ```
 
 `[widgets.<name>]` in `config.toml` sets a widget's params; changed params
-reach a running widget without restarting it. `command` shows the output
-of a shell command and can be used several times:
+reach a running widget without restarting it. `widget = "<other>"` makes
+an instance of another widget, e.g. a second notes panel:
 
 ```toml
-[widgets.uptime]
-widget = "command"
-command = "uptime -p"
-interval = 60          # seconds, 0 for commands that keep printing
-on_click = "foot -e htop"
+[widgets.todo]
+widget = "notes"
+title = "todo"
 ```
-
 
 ### Notifications
 
@@ -273,44 +249,19 @@ timeout or sound. The history survives restarts (`persist`).
 The `notifications` widget's popup is the notification center: grouped by
 application, with keys for everything (see `rashell widget list`).
 
-### Idle and power
+### Power
 
-With `[idle] enabled = true`, rashell manages idling itself: it dims the
-screens, locks, turns them off and suspends after the timeouts you set,
-with shorter ones on battery. Applications' idle inhibitors, caffeine,
-playing media and fullscreen windows keep it awake. It also locks before
-the machine sleeps and on `loginctl lock-session`. Leave it off if
-swayidle or hypridle does this already.
-
-Caffeine (the `caffeine` widget, `ShellAction::CaffeineFor`) can last 30
-minutes, 1 or 2 hours (right click), and stays on across restarts.
-`rashell msg dim 30%` dims below the screen's lowest brightness. Battery
-notifications come at `[battery] warn` and `critical`, and `action` can
-suspend or hibernate when it runs out. The power popup offers hibernation
-when the system supports it, and counts down before logging out,
-rebooting or shutting down.
+Keep awake (the control center's toggle) holds off idling for 30
+minutes, 1 or 2 hours, or until turned off, and stays on across restarts.
+`rashell msg dim 30%` dims below the screen's lowest brightness. The
+power popup offers hibernation when the system supports it, and counts
+down before logging out, rebooting or shutting down.
 
 ### Media
 
 The `player` popup shows the album art (the picture itself by default,
 `art = "blocks"` for half-blocks), and lets you pick between players with
-1–9. The `lyrics` widget follows the playing track with synced lyrics from
-`.lrc` files next to the music or in `~/.lyrics`; `online = true` fetches
-missing ones from lrclib.net, which sends it the track's title, artist and
-album.
-
-### Displays
-
-`[[display.profiles]]` describe monitor setups (mode, scale, position,
-rotation, variable refresh, or off) for a set of connected outputs. The
-matching profile applies when monitors come and go.
-`rashell msg display apply <profile>` applies one by hand and asks to keep
-it, reverting after `revert_seconds` otherwise, and
-`rashell msg display show <name>` prints the current setup as a profile.
-Profiles change niri at runtime; its config file is left alone.
-
-The `night-light` widget follows `from`/`to` times, or the sun with
-`schedule = "sun"` and your coordinates.
+1–9.
 
 ### On-screen displays
 
@@ -325,8 +276,8 @@ The `control` widget is a button that opens the control center: quick
 toggles (wifi, bluetooth, silence, night light, keep awake, dark mode,
 power profile), volume, microphone and brightness sliders, what plays and
 the next events, and tabs for audio devices and per-app streams, a
-neofetch-style summary of the system (`fetch`), the theme (dark, light
-or by the schedule, and every palette with its colors), the wallpaper
+neofetch-style summary of the system (`fetch`), the theme (dark or
+light, and every palette with its colors), the wallpaper
 (previous, next, the picker; a folder of pictures you type in, shown as
 previews to choose from; the scenes), bluetooth pairing, the
 weather forecast,
@@ -346,11 +297,8 @@ The launcher searches what its providers return, in the order of
 | power | | session actions: type `reboot`, `lock`, … |
 | windows | `@` | open windows, Enter focuses one |
 | clipboard | `#` | the clipboard history |
-| emoji | `:` | emoji by name or shortcode, Enter copies |
 | files | `/` | files under your home |
 | web | `?` | a web search; `?w rust` uses the `w` engine |
-| wallpapers | `wp ` | switch the wallpaper |
-| ssh | `ssh ` | hosts from `~/.ssh`, in a terminal |
 | run | `>` | a shell command, with the history of commands run |
 
 The input line takes readline keys (Ctrl+A/E/B/F/W/U/K/Y/T, Alt+B/F/D).
@@ -374,10 +322,6 @@ providers = ["apps", "projects", "calc"]
 
 Providers are widgets too, in `src/launcher/providers/`: a `launcher`
 prefix in their `META` and `query` and `activate` methods.
-
-`rashell dmenu` shows the same window over lines from stdin and prints
-the chosen one (or what was typed), exiting with 1 when dismissed:
-`printf 'a\nb' | rashell dmenu -p pick`.
 
 ### Dock
 
@@ -437,11 +381,10 @@ column, `scramble` through random glyphs, `crt` collapsing into a line,
 or a `random` one each time.
 
 Any widget with a `desktop` surface can be the wallpaper:
-`rashell wallpaper set widget:big-clock` (a large clock, bundled). A widget
-with a `desktop` surface draws the whole screen and gets the desktop's
+`rashell wallpaper set widget:clock`. A widget with a `desktop` surface draws the whole screen and gets the desktop's
 clicks and pointer. Widgets never run on the lock screen.
 
-`rashell wallpaper pick` (or `wp ` in the launcher) opens a picker where
+`rashell wallpaper pick` (or the control center's picker) opens a picker where
 every wallpaper plays live in its tile; Enter or a click applies it.
 
 ### Administrator prompts (polkit)
@@ -467,38 +410,21 @@ khal.
 
 ### Location
 
-`[location]` says where you are, once, for the weather widget, the
-control center's forecast, the theme's sun schedule and night light (each
-can still be given its own place). A `city` is looked up once with
+`[location]` says where you are, once, for the control center's
+forecast and the daylight of the wallpaper scenes. A `city` is looked up once with
 open-meteo's geocoding and remembered; `latitude` and `longitude` need no
 lookup. There is no automatic location.
 
 ### Theme
 
-`[theme] palette` picks one of the built-in palettes (`rashell theme list`:
-gruvbox, catppuccin, nord, tokyo night, rosé pine, dracula, kanagawa,
-everforest, solarized, one), or `wallpaper` for colors taken from the
-wallpaper, picture or scene (`rashell theme generate` shows what it
-would give). Any color can be replaced on its own.
-
-`mode = "auto"` switches between the dark and light members of the
-palette's family by the clock (`day`, `night`) or by the sun (`schedule =
-"sun"` with your `latitude` and `longitude`), and sets GNOME's
-`color-scheme` so applications follow. `rashell theme dark|light|toggle`,
-or the `dark-mode` widget, overrides it until the next switch. `borders`
-draws boxes `rounded`, `plain`, `double`, `thick` or in `ascii`.
-
-`[[theme.templates]]` write the colors into other applications' configs
-whenever they change: alacritty, kitty, foot, ghostty, GTK, Qt (qt6ct),
-helix, neovim, btop, cava and tmux are bundled (`rashell theme
-templates`), with a reload command each; your own templates use `{{bg}}`,
-`{{bg.hex}}` and `{{bg.rgb}}`. Files not written by rashell are never
-replaced.
-
-A look is a preset of the bar's layout, the theme, fonts and the
-wallpaper: `look = "pills"` (or `retro`, `zen`, `neon`, `paper`, or a
-file) at the top of the configuration, with your own settings over it.
-`rashell look export` prints the look of your configuration to share.
+`[theme] palette` picks one of the built-in palettes (gruvbox,
+catppuccin, nord, tokyo night, rosé pine, dracula, kanagawa, everforest,
+solarized, one), or `wallpaper` for colors taken from the wallpaper,
+picture or scene. Any color can be replaced on its own. `mode` is `dark`
+or `light`; the control center's dark toggle overrides it until the next
+start, and `gnome = true` sets GNOME's `color-scheme` to follow. `borders`
+draws boxes `rounded`, `plain`, `double`, `thick` or in `ascii`. The
+control center's theme tab chooses a palette and mode over `[theme]`.
 
 ### Lock screen
 
@@ -519,8 +445,8 @@ lock is pointed out. `layout` arranges it (`center`, `corner`, `split`,
 (never the title: apps choose it), waiting notifications and the keyboard
 layout, all read locally. `rashell lock
 --off` also turns the screens off; `screens_off_after` does it after a
-pause, and `grace_seconds` lets a key dismiss locks made by the idle
-manager during their first seconds.
+pause. It also locks before the machine sleeps and on `loginctl
+lock-session` (`before_sleep = false` turns that off).
 
 If you ever cannot unlock, switch to a TTY and run
 `pkill -USR1 -f 'rashell lock'`.

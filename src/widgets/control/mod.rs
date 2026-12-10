@@ -149,7 +149,7 @@ const PICTURE: u64 = 28;
 const WALL_LIST: u64 = 29;
 
 /// The modes the theme tab offers.
-const MODES: [&str; 3] = ["dark", "light", "auto"];
+const MODES: [&str; 2] = ["dark", "light"];
 
 fn id(kind: u64, index: usize) -> u64 {
     kind << 32 | index as u64

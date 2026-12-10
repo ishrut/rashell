@@ -21,7 +21,6 @@ pub mod edit;
 
 pub mod providers;
 use std::collections::{HashMap, HashSet};
-use std::io::BufRead;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::Duration;
@@ -31,7 +30,7 @@ use raclettui::event::KeyCode;
 use raclettui::widgets::image::{FontSize, Image, Picker, Protocol, Resize};
 use raclettui::{KeyboardInteractivity, Layer};
 use crate::widgets::kit::image::ImageSource;
-use crate::widgets::kit::launcher::{Item, fuzzy};
+use crate::widgets::kit::launcher::Item;
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Constraint, Layout, Rect, Size};
 use ratatui::style::{Modifier, Style};
@@ -97,10 +96,6 @@ pub trait Backend {
     fn items(&mut self) -> (bool, &[Entry]);
     /// Runs an action of an item: `"default"` or one of its `actions`.
     fn choose(&mut self, entry: &Entry, action: &str);
-    /// Enter with nothing to choose; returns whether that closes the launcher.
-    fn accept_text(&mut self, _text: &str) -> bool {
-        false
-    }
 }
 
 /// The providers a query goes to, and the text each gets.
@@ -598,11 +593,7 @@ pub fn show(config: &Config, close: &AtomicBool, options: &Options, backend: &mu
                     }
                     match key.code {
                         KeyCode::Esc => return Ok(()),
-                        KeyCode::Enter if entries.is_empty() => {
-                            if backend.accept_text(&line.text()) {
-                                return Ok(());
-                            }
-                        }
+                        KeyCode::Enter if entries.is_empty() => {}
                         KeyCode::Enter => chosen = Some((selected, "default".into())),
                         KeyCode::Tab => {
                             if let Some(entry) = entries.get(selected).filter(|e| !e.item.actions.is_empty()) {
@@ -662,73 +653,6 @@ pub fn show(config: &Config, close: &AtomicBool, options: &Options, backend: &mu
     Ok(())
 }
 
-/// `rashell dmenu`: lines from stdin, the chosen one to stdout.
-struct Dmenu {
-    lines: Vec<String>,
-    shown: Vec<Entry>,
-    dirty: bool,
-    chosen: Option<String>,
-}
-
-impl Dmenu {
-    fn new(lines: Vec<String>) -> Self {
-        Self { lines, shown: Vec::new(), dirty: true, chosen: None }
-    }
-}
-
-impl Backend for Dmenu {
-    fn query(&mut self, text: &str) {
-        let mut matches: Vec<(i32, usize)> = self.lines.iter().enumerate().filter_map(|(i, line)| Some((fuzzy(text, line)?, i))).collect();
-        // best first, input order among equals
-        matches.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
-        self.shown = matches.into_iter().map(|(score, i)| Entry { provider: String::new(), item: Item::new(i.to_string(), self.lines[i].clone()).score(score) }).collect();
-        self.dirty = true;
-    }
-
-    fn items(&mut self) -> (bool, &[Entry]) {
-        (std::mem::take(&mut self.dirty), &self.shown)
-    }
-
-    fn choose(&mut self, entry: &Entry, _action: &str) {
-        self.chosen = Some(entry.item.title.clone());
-    }
-
-    fn accept_text(&mut self, text: &str) -> bool {
-        // like dmenu, Enter without a match returns what was typed
-        if text.is_empty() {
-            return false;
-        }
-        self.chosen = Some(text.to_string());
-        true
-    }
-}
-
-/// `rashell dmenu [-p prompt]`: returns the exit code.
-pub fn dmenu(config: &Config, args: &[String]) -> Result<i32, String> {
-    let mut title = "dmenu".to_string();
-    let mut args = args.iter();
-    while let Some(arg) = args.next() {
-        match arg.as_str() {
-            "-p" | "--prompt" => title = args.next().cloned().ok_or("-p needs a prompt")?,
-            // dmenu/fuzzel flags that make no difference here
-            "-i" | "--dmenu" => {}
-            other => return Err(format!("unknown dmenu option `{other}`")),
-        }
-    }
-    let lines: Vec<String> = std::io::stdin().lock().lines().map_while(Result::ok).filter(|l| !l.is_empty()).collect();
-    let mut backend = Dmenu::new(lines);
-    // a list: no icons, the grid would make no sense for lines
-    let layout = if config.launcher.layout == LauncherLayout::Spotlight { LauncherLayout::Spotlight } else { LauncherLayout::List };
-    show(config, &AtomicBool::new(false), &Options { title, layout, icons: false }, &mut backend)?;
-    match backend.chosen {
-        Some(line) => {
-            println!("{line}");
-            Ok(0)
-        }
-        None => Ok(1),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -740,11 +664,11 @@ mod tests {
 
     #[test]
     fn queries_are_routed_by_prefix() {
-        let providers = [provider("apps", None, true), provider("calc", Some("="), true), provider("emoji", Some(":"), false)];
+        let providers = [provider("apps", None, true), provider("calc", Some("="), true), provider("web", Some("?"), false)];
         let names = |text: &str| route(&providers, text).into_iter().map(|(p, t)| format!("{}:{t}", p.name)).collect::<Vec<_>>();
         assert_eq!(names("fire"), ["apps:fire", "calc:fire"]);
         assert_eq!(names("=2+2"), ["calc:2+2"]);
-        assert_eq!(names(":smile"), ["emoji:smile"]);
+        assert_eq!(names("?rust"), ["web:rust"]);
         assert_eq!(names(""), ["apps:", "calc:"]);
     }
 
@@ -771,17 +695,6 @@ mod tests {
         assert_eq!(navigate(LauncherLayout::List, 1, &key(KeyCode::Down), 1, 10), Some(2));
         assert_eq!(grid_columns(30), 2);
         assert_eq!(grid_columns(0), 1);
-    }
-
-    #[test]
-    fn dmenu_filters_and_keeps_order() {
-        let mut dmenu = Dmenu::new(vec!["alpha".into(), "beta".into(), "alphabet".into()]);
-        dmenu.query("");
-        assert_eq!(dmenu.items().1.iter().map(|e| e.item.title.as_str()).collect::<Vec<_>>(), ["alpha", "beta", "alphabet"]);
-        dmenu.query("bet");
-        assert_eq!(dmenu.items().1[0].item.title, "beta");
-        assert!(dmenu.accept_text("new"));
-        assert_eq!(dmenu.chosen.as_deref(), Some("new"));
     }
 
     #[test]

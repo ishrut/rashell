@@ -5,20 +5,14 @@
 //!
 //! - [`apps`] — applications, ranked by use
 //! - [`calc`] — arithmetic (`=`)
-//! - [`emoji`] — emoji by name (`:`)
 //! - [`files`] — files under your folders (`/`)
 //! - [`list`] — a list of your own: a command's lines (instances of it)
 //! - [`run`] — commands to run (`>`)
-//! - [`ssh`] — hosts of `~/.ssh/config` (`ssh `)
 //! - [`web`] — web searches (`?`)
-//! - [`wallpapers`] — wallpapers to set (`wp `)
 
 pub mod apps;
 pub mod calc;
-pub mod emoji;
 pub mod files;
 pub mod list;
 pub mod run;
-pub mod ssh;
 pub mod web;
-pub mod wallpapers;

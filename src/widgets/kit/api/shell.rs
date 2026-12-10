@@ -32,7 +32,7 @@ pub struct Shell {
     /// name, `wallpaper` for colors from the wallpaper).
     pub palettes: Vec<PaletteInfo>,
     pub palette: String,
-    /// `dark`, `light`, `auto`, or empty for the palette's own.
+    /// `dark`, `light`, or empty for the palette's own.
     pub theme_mode: String,
     /// The theme was chosen in the shell (`ShellAction::Theme`) rather than
     /// set in the configuration.
@@ -54,7 +54,7 @@ pub struct PaletteInfo {
 pub enum ThemeChoice {
     /// A palette or family by name, or `wallpaper`.
     Palette(String),
-    /// `dark`, `light` or `auto` (by the configured schedule).
+    /// `dark` or `light`.
     Mode(String),
     /// Back to the configuration's `[theme]`.
     Reset,
@@ -105,10 +105,6 @@ pub enum ShellAction {
     NightLight(Option<u32>),
     /// Asks applications for dark (`true`) or light themes.
     ColorScheme { dark: bool },
-    /// `area` (interactive), `screen` or `window`.
-    Screenshot(String),
-    /// Lets the user click a pixel; answers `Reply::Message("#rrggbb")`.
-    PickColor,
     /// A short on-screen message (not a notification); a level when it
     /// ends in a percentage, e.g. `"volume 40%"`.
     Toast(String),

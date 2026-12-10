@@ -69,16 +69,6 @@ pub trait Backend: Send + Sync {
     /// Starts a program so that it is not a child of rashell.
     fn spawn(&self, command: &[String]) -> Result<(), String>;
     fn power_off_monitors(&self) -> Result<(), String>;
-    /// Switches to the next (`next`) or previous keyboard layout.
-    fn switch_layout(&self, next: bool) -> Result<(), String>;
-    /// Every output (on or off) and how it is set up.
-    fn output_states(&self) -> Vec<(String, crate::core::config::OutputSettings)> {
-        Vec::new()
-    }
-    /// Changes how an output is set up, until the compositor restarts.
-    fn configure_output(&self, _name: &str, _settings: &crate::core::config::OutputSettings) -> Result<(), String> {
-        Err("not supported on this compositor".into())
-    }
     /// The name of the active keyboard layout.
     fn keyboard_layout(&self) -> Option<String> {
         None
@@ -87,11 +77,6 @@ pub trait Backend: Send + Sync {
     fn output_sizes(&self) -> Vec<(String, (u32, u32))> {
         Vec::new()
     }
-    /// Takes a screenshot: `screen`, `window`, or anything else to choose
-    /// an area interactively.
-    fn screenshot(&self, kind: &str) -> Result<(), String>;
-    /// Lets the user click a pixel, returns its color (0 to 1), `None` if cancelled.
-    fn pick_color(&self) -> Result<Option<[f64; 3]>, String>;
     /// Ends the session.
     fn quit(&self) -> Result<(), String>;
 }
@@ -155,18 +140,6 @@ impl Backend for Generic {
     }
 
     fn power_off_monitors(&self) -> Result<(), String> {
-        Err("not supported on this compositor".into())
-    }
-
-    fn switch_layout(&self, _: bool) -> Result<(), String> {
-        Err("not supported on this compositor".into())
-    }
-
-    fn screenshot(&self, _: &str) -> Result<(), String> {
-        Err("not supported on this compositor".into())
-    }
-
-    fn pick_color(&self) -> Result<Option<[f64; 3]>, String> {
         Err("not supported on this compositor".into())
     }
 

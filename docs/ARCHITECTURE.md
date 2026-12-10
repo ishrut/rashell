@@ -107,14 +107,14 @@ command table is `Daemon::handle` plus `COMMANDS` in `src/core/daemon.rs`.
 | `desktop.rs` | `[[desktop]]` panels: widget surfaces below the windows |
 | `dock.rs` | The dock: a strip along the bottom edge that reveals the `dock` widget's window (`docs/design/dock.md`) |
 | `widgets/` | The widgets (one file each, `control/` one file per tab), the toolkit (`kit/`), the host and the state they read |
-| `launcher/` | The launcher window; `providers/` the widgets that only answer queries (apps, calc, emoji, …); `edit.rs` the readline line |
-| `services/` | The system's state: PipeWire, NetworkManager, BlueZ, MPRIS, UPower, brightness, tray, clipboard, calendar…, in a shared `Status` |
+| `launcher/` | The launcher window; `providers/` the widgets that only answer queries (apps, calc, files, …); `edit.rs` the readline line |
+| `services/` | The system's state: PipeWire, NetworkManager, BlueZ, MPRIS, UPower, brightness, clipboard, calendar…, in a shared `Status` |
 | `compositor/` | The `Backend` trait and the niri backend |
 | `wallpaper/` | Scenes, ASCII art, pictures, widget wallpapers, transitions, slideshow, picker |
 | `lock/` | The lock screen: `auth.rs` (password, `unix_chkpwd`), `view.rs` (drawing), `mod.rs` (locking and its loop) |
-| `theme/` | Palettes, dark/light schedule, the choice made in the shell, templates, looks |
+| `theme/` | Palettes, dark/light, the choice made in the shell, palettes from the wallpaper |
 | `notifyd/` | The notification daemon and its cards |
-| `osd.rs`, `dim.rs`, `idle.rs`, `polkit.rs`, `profiles.rs`, `location.rs`, `images.rs`, `ui.rs`, `doctor.rs` | On-screen displays, dimming, idle stages, the polkit agent, output profiles, location, image loading, window helpers, `rashell doctor` |
+| `osd.rs`, `dim.rs`, `sleep.rs`, `polkit.rs`, `location.rs`, `images.rs`, `ui.rs`, `doctor.rs` | On-screen displays, dimming, locking before sleep, the polkit agent, location, image loading, window helpers, `rashell doctor` |
 
 ## Rendering (raclettui)
 
@@ -143,7 +143,7 @@ the timeout passes.
 
 - Only niri has a compositor backend.
 - `services::Status` is one mutex shared by every service.
-- The bar checks for new widget frames every 33 ms; the tray, MPRIS,
+- The bar checks for new widget frames every 33 ms; MPRIS,
   Bluetooth and the OSD watcher still poll their sources.
 - Multiple outputs at once are implemented but were only tested with a
   single monitor.

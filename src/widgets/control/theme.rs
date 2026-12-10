@@ -1,9 +1,9 @@
-//! Theme: dark, light or by the schedule, and every palette with its colors.
+//! Theme: dark or light, and every palette with its colors.
 
 use super::*;
 
 impl ControlCenter {
-    /// Dark, light or by the schedule, and the palettes with their colors.
+    /// Dark or light, and the palettes with their colors.
     pub(super) fn draw_theme(&self, ctx: &Ctx<Self>, buf: &mut Buffer, ui: &mut Ui) {
         let theme = *ui.theme();
         let area = buf.area;
