@@ -35,7 +35,7 @@ mod view;
 
 use auth::{Secret, authenticate, username};
 pub(crate) use auth::helper;
-use view::{Layout, View, draw, stars};
+use view::{Check, Layout, View, draw, stars};
 
 static FORCE_UNLOCK: AtomicBool = AtomicBool::new(false);
 
@@ -197,12 +197,13 @@ pub fn run(config: &Config, args: &[String]) -> Result<(), String> {
     }
 
     let theme = config.theme;
+    let icons = crate::widgets::kit::icons::get(config.icons);
     let (tx, rx) = mpsc::channel::<bool>();
     let mut password = Secret::default();
     let mut verifying = false;
-    let mut failures = 0;
     let mut caps = false;
-    let mut message: Option<(String, Color)> = None;
+    // refused, until something is typed again
+    let mut rejected = false;
     let start = Instant::now();
     let mut failed_at: Option<Instant> = None;
     let mut typed_at: Option<Instant> = None;
@@ -229,9 +230,8 @@ pub fn run(config: &Config, args: &[String]) -> Result<(), String> {
             if ok {
                 unlocking = Some(Instant::now());
             } else {
-                failures += 1;
+                rejected = true;
                 failed_at = Some(Instant::now());
-                message = Some((format!("wrong password ({failures})"), theme.red));
             }
         }
         // the password was right: unlock once faded out
@@ -279,9 +279,17 @@ pub fn run(config: &Config, args: &[String]) -> Result<(), String> {
             theme: &theme,
             user: &user,
             host: &host,
-            padlock: crate::widgets::kit::icons::get(config.icons).lock,
+            padlock: (icons.lock, icons.unlocked),
             typed: password.chars(),
-            message: message.as_ref().map(|(m, c)| (m.as_str(), *c)),
+            check: if unlocking.is_some() {
+                Check::Accepted
+            } else if verifying {
+                Check::Verifying
+            } else if rejected {
+                Check::Rejected
+            } else {
+                Check::Idle
+            },
             caps,
             t: start.elapsed().as_secs_f32(),
             layout,
@@ -336,7 +344,6 @@ pub fn run(config: &Config, args: &[String]) -> Result<(), String> {
             match &key.code {
                 KeyCode::Enter if password.chars() > 0 => {
                     verifying = true;
-                    message = Some(("verifying…".into(), theme.yellow));
                     let (tx, helper, user, secret) = (tx.clone(), helper.clone(), user.clone(), password.take());
                     std::thread::spawn(move || {
                         let _ = tx.send(authenticate(&helper, &user, secret));
@@ -348,9 +355,7 @@ pub fn run(config: &Config, args: &[String]) -> Result<(), String> {
                 KeyCode::Char(c) if !ui::ctrl(&key) => {
                     password.push(*c);
                     typed_at = Some(Instant::now());
-                    if message.as_ref().is_some_and(|m| m.1 == theme.red) {
-                        message = None;
-                    }
+                    rejected = false;
                 }
                 _ => {}
             }
@@ -382,7 +387,7 @@ mod tests {
                 let area = Rect::new(0, 0, w, h);
                 let mut buf = Buffer::empty(area);
                 for (fade, shake, pulse) in [(1.0, 0.0, 0.0), (0.3, 0.7, 1.0)] {
-                    let view = View { theme: &theme, user: "ishrut", host: "alice", padlock: "#", typed: 7, message: None, caps: true, t: 1.0, layout, fade, shake, pulse, info: &info };
+                    let view = View { theme: &theme, user: "ishrut", host: "alice", padlock: ("#", "-"), typed: 7, check: Check::Rejected, caps: true, t: 1.0, layout, fade, shake, pulse, info: &info };
                     stars(&mut buf, area, &view);
                     draw(&mut buf, area, &view);
                 }
@@ -393,5 +398,23 @@ mod tests {
         }
         assert_eq!(Layout::parse("split"), Layout::Split);
         assert_eq!(Layout::parse("nonsense"), Layout::Center);
+    }
+
+    #[test]
+    fn the_check_shows_in_colors_and_the_padlock() {
+        let theme = Theme::default();
+        let info = Info::default();
+        let area = Rect::new(0, 0, 100, 36);
+        for layout in [Layout::Center, Layout::Minimal] {
+            for (check, color, padlock) in [(Check::Verifying, theme.yellow, "-"), (Check::Accepted, theme.green, "-"), (Check::Rejected, theme.red, "#")] {
+                let view = View { theme: &theme, user: "me", host: "box", padlock: ("#", "-"), typed: 3, check, caps: false, t: 0.0, layout, fade: 1.0, shake: 0.0, pulse: 0.0, info: &info };
+                let mut buf = Buffer::empty(area);
+                draw(&mut buf, area, &view);
+                let found = buf.content().iter().any(|c| c.symbol() == padlock && c.fg == color);
+                assert!(found, "{layout:?} {check:?}: the padlock in its color");
+                let text: String = buf.content().iter().map(|c| c.symbol()).collect();
+                assert!(!text.contains("verifying") && !text.contains("wrong password") && !text.contains("locked"), "{layout:?} {check:?}: no words for it");
+            }
+        }
     }
 }

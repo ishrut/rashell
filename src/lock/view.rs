@@ -28,15 +28,27 @@ impl Layout {
     }
 }
 
+/// Where checking the password stands. The field's color tells, no text:
+/// yellow while checking, green when accepted, red when refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Check {
+    Idle,
+    Verifying,
+    Accepted,
+    /// Until something is typed again.
+    Rejected,
+}
+
 /// What the lock screen shows.
 pub(super) struct View<'a> {
     pub(super) theme: &'a Theme,
     pub(super) user: &'a str,
     pub(super) host: &'a str,
-    /// The icon set's padlock, in the password box's title.
-    pub(super) padlock: &'a str,
+    /// The icon set's padlocks, closed and open: the open one while the
+    /// password is checked and once accepted.
+    pub(super) padlock: (&'a str, &'a str),
     pub(super) typed: usize,
-    pub(super) message: Option<(&'a str, Color)>,
+    pub(super) check: Check,
     pub(super) caps: bool,
     pub(super) t: f32,
     pub(super) layout: Layout,
@@ -152,16 +164,32 @@ pub(super) fn label(buf: &mut Buffer, area: Rect, text: &str, (x, y): (u16, u16)
     buf.set_stringn(rect.x + 2.min(rect.width), y, ui::ellipsize(text, rect.width.saturating_sub(4) as usize), rect.width.saturating_sub(2) as usize, style);
 }
 
+/// The color of the password field: the check's, else the accent,
+/// brightened by each keystroke.
+fn field_color(v: &View) -> Color {
+    let theme = v.theme;
+    match v.check {
+        Check::Verifying => theme.yellow,
+        Check::Accepted => theme.green,
+        Check::Rejected => theme.red,
+        Check::Idle => crate::wallpaper::mix(theme.accent, Color::Rgb(255, 255, 255), v.pulse * 0.6),
+    }
+}
+
+/// The padlock: open while the password is checked and once accepted.
+fn padlock<'a>(v: &View<'a>) -> &'a str {
+    if matches!(v.check, Check::Verifying | Check::Accepted) { v.padlock.1 } else { v.padlock.0 }
+}
+
 /// The password box at `rect`.
 pub(super) fn password_box(buf: &mut Buffer, rect: Rect, v: &View) {
     let theme = v.theme;
-    // a keystroke brightens the border, a failure turns it red
-    let border = if v.shake > 0.0 { theme.red } else { crate::wallpaper::mix(theme.accent, Color::Rgb(255, 255, 255), v.pulse * 0.6) };
-    let block = theme
-        .block()
-        .border_style(Style::new().fg(border))
-        .title(Span::styled(format!(" {}  {}@{} ", v.padlock, v.user, v.host), Style::new().fg(theme.accent).add_modifier(Modifier::BOLD)))
-        .style(Style::new().bg(theme.surface));
+    let field = field_color(v);
+    let title = Line::from(vec![
+        Span::styled(format!(" {} ", padlock(v)), Style::new().fg(field)),
+        Span::styled(format!(" {}@{} ", v.user, v.host), Style::new().fg(theme.accent).add_modifier(Modifier::BOLD)),
+    ]);
+    let block = theme.block().border_style(Style::new().fg(field)).title(title).style(Style::new().bg(theme.surface));
     let inner = block.inner(rect);
     Clear.render(rect, buf);
     block.render(rect, buf);
@@ -169,17 +197,14 @@ pub(super) fn password_box(buf: &mut Buffer, rect: Rect, v: &View) {
     let max_dots = inner.width.saturating_sub(14) as usize;
     let dots: String = "•".repeat(v.typed.min(max_dots));
     let cursor = if ((v.t * 2.0) as u64).is_multiple_of(2) { "▏" } else { " " };
-    let message = match (v.message, v.caps) {
-        (Some((m, c)), _) => Span::styled(m.to_string(), Style::new().fg(c)),
-        (None, true) => Span::styled("caps lock is on", Style::new().fg(theme.yellow).add_modifier(Modifier::BOLD)),
-        // nothing to say: no hint, the box speaks for itself
-        (None, false) => Span::raw(""),
-    };
+    // only a warning: the check is told by the colors
+    let message = if v.caps { Span::styled("caps lock is on", Style::new().fg(theme.yellow).add_modifier(Modifier::BOLD)) } else { Span::raw("") };
+    let dots_color = if v.check == Check::Idle { theme.fg } else { field };
     let lines = vec![
         Line::default(),
         Line::from(vec![
             Span::styled(" password: ", Style::new().fg(theme.dim)),
-            Span::styled(dots, Style::new().fg(theme.fg)),
+            Span::styled(dots, Style::new().fg(dots_color)),
             Span::styled(cursor, Style::new().fg(theme.accent)),
         ]),
         Line::default(),
@@ -243,17 +268,8 @@ pub(super) fn draw(buf: &mut Buffer, area: Rect, v: &View) {
         Layout::Minimal => {
             label(buf, area, &format!("{time}  ·  {date}"), (area.x + 1, area.y + 1), false, text, theme);
             let dots: String = "•".repeat(v.typed.min(area.width.saturating_sub(16) as usize));
-            let prompt = match (v.message, v.caps) {
-                (Some((m, _)), _) => m.to_string(),
-                (None, true) => "caps lock is on".into(),
-                (None, false) => format!("{}@{} › {dots}▏", v.user, v.host),
-            };
-            let color = match (v.message, v.caps, v.shake > 0.0) {
-                (_, _, true) => theme.red,
-                (Some((_, c)), _, _) => c,
-                (None, true, _) => theme.yellow,
-                _ => crate::wallpaper::mix(theme.accent, Color::Rgb(255, 255, 255), v.pulse * 0.6),
-            };
+            let prompt = if v.caps && v.check == Check::Idle { "caps lock is on".to_string() } else { format!("{} {}@{} › {dots}▏", padlock(v), v.user, v.host) };
+            let color = if v.caps && v.check == Check::Idle { theme.yellow } else { field_color(v) };
             let y = area.bottom().saturating_sub(3);
             label(buf, area, &prompt, ((i32::from(area.x + area.width / 2) + shake).max(0) as u16, y), true, Style::new().fg(color), theme);
             label(buf, area, &info, (area.x + area.width / 2, y + 1), true, dim, theme);
