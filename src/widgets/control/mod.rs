@@ -968,11 +968,15 @@ mod tests {
         let mut h = Harness::<ControlCenter>::new(r#"{"tabs":["theme","wallpaper"]}"#);
         h.state(StateUpdate::Shell(shell));
         let popup = h.open(SurfaceKind::Popup { parent: None, output: None }, (62, 20));
-        let rows = text(&h.render(popup));
+        let buf = h.render(popup);
+        let rows = text(&buf);
         if std::env::var_os("SHOW").is_some() {
             println!("{}", rows.join("\n"));
         }
-        assert!(rows.iter().any(|r| r.contains("[light]") && r.contains("back to config")), "{rows:?}");
+        assert!(rows.iter().any(|r| r.contains(" light ") && r.contains("back to config")), "{rows:?}");
+        // the mode in use is a chip filled with the accent
+        let light = rows[2].find(" light ").unwrap() as u16 + 1;
+        assert_eq!(buf[(light, 2)].bg, Theme::default().accent);
         assert!(rows.iter().any(|r| r.contains("●") && r.contains("palette-3")));
         // the wheel scrolls the list, the selection stays, a scrollbar shows
         use crate::widgets::kit::messages::Input;

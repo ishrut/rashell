@@ -758,15 +758,15 @@ impl Popups {
                         buttons.push((label, CardAction::Reply(n.id)));
                     }
                     if !buttons.is_empty() && row < inner.bottom() {
+                        let rounded = self.config.icons == crate::widgets::kit::icons::IconSet::Nerd;
                         for (label, action) in buttons {
-                            let text = format!("[{label}]");
-                            let w = text.chars().count() as u16;
+                            let w = label.chars().count() as u16 + 2;
                             if x + w > inner.right() {
                                 break;
                             }
-                            let rect = Rect::new(x, row, w, 1);
-                            let style = if pointer.pos.is_some_and(|p| rect.contains(p)) { Style::new().fg(theme.bg).bg(theme.accent) } else { Style::new().fg(theme.accent) };
-                            buf.set_string(x, row, text, style);
+                            let hovered = pointer.pos.is_some_and(|p| Rect::new(x, row, w, 1).contains(p));
+                            let style = if hovered { ui::ChipStyle { fg: theme.bg, bg: theme.accent, bold: true } } else { ui::ChipStyle { fg: theme.fg, bg: theme.surface, bold: false } };
+                            let rect = ui::chip(buf, x, row, &label, style, rounded);
                             hitboxes.push(rect, action);
                             x += w + 1;
                         }

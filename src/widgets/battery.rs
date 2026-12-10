@@ -166,6 +166,6 @@ mod tests {
         assert!(text(&h.render_bar((40, 1)))[0].contains("8%"));
         let popup = h.open(SurfaceKind::Popup { parent: None, output: None }, (52, 5));
         let shown = text(&h.render(popup)).join("\n");
-        assert!(shown.contains("MX Master") && shown.contains("1h 05m left") && shown.contains("[balanced]"), "{shown}");
+        assert!(shown.contains("MX Master") && shown.contains("1h 05m left") && shown.contains(" balanced "), "{shown}");
     }
 }

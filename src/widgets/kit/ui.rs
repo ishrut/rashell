@@ -132,21 +132,24 @@ impl Ui {
         crate::widgets::kit::image::draw_blocks(buf, rect, id);
     }
 
-    /// Draws a clickable `[label]` button at `(x, y)`, returns its width.
+    /// Draws a clickable button at `(x, y)`: a chip, rounded with Nerd
+    /// Font glyphs, filled with the accent when `active`. Returns its width,
+    /// that of `[label]`.
     pub fn button(&mut self, buf: &mut Buffer, x: u16, y: u16, label: &str, id: u64, active: bool) -> u16 {
-        let text = format!("[{label}]");
-        let rect = Rect::new(x, y, text.chars().count() as u16, 1).intersection(buf.area);
+        let t = &self.theme;
+        let full = Rect::new(x, y, label.chars().count() as u16 + 2, 1);
+        let style = if active {
+            crate::ui::ChipStyle { fg: t.bg, bg: t.accent, bold: true }
+        } else if self.hovered(full) {
+            crate::ui::ChipStyle { fg: t.fg, bg: t.border, bold: true }
+        } else {
+            crate::ui::ChipStyle { fg: t.fg, bg: t.surface, bold: false }
+        };
+        let rounded = t.icon_set == crate::widgets::kit::icons::IconSet::Nerd;
+        let rect = crate::ui::chip(buf, x, y, label, style, rounded);
         if rect.is_empty() {
             return 0;
         }
-        let style = if self.hovered(rect) {
-            Style::new().fg(self.theme.bg).bg(self.theme.accent)
-        } else if active {
-            Style::new().fg(self.theme.accent).add_modifier(Modifier::BOLD)
-        } else {
-            self.theme.text()
-        };
-        buf.set_stringn(rect.x, rect.y, &text, rect.width as usize, style);
         self.hit(rect, id);
         rect.width
     }

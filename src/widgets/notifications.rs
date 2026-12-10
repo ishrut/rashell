@@ -238,7 +238,7 @@ impl Center {
                     let arrow = if *folded { "▸" } else { "▾" };
                     let line = Line::from(vec![Span::styled(format!("{arrow} {app}"), Style::new().fg(theme.accent).add_modifier(Modifier::BOLD)), ui.dim(format!("  {count}"))]);
                     ui.row(buf, Rect::new(0, y, area.width.saturating_sub(3), 1), line, i as u64 | GROUP, selected);
-                    ui.button(buf, area.width.saturating_sub(3), y, "×", i as u64 | GROUP | DISMISS, false);
+                    ui.button(buf, area.width.saturating_sub(3), y, theme.icons().close, i as u64 | GROUP | DISMISS, false);
                 }
                 Row::Note(n) => {
                     let rect = Rect::new(0, y, area.width.saturating_sub(3), 2.min(area.height - y));
@@ -266,7 +266,7 @@ impl Center {
                     let color = if n.urgency >= 2 { theme.red } else { theme.fg };
                     let summary = ellipsize(&n.summary, text_w.saturating_sub(when.len() + 2));
                     buf.set_line(text_x, y, &Line::from(vec![Span::styled(summary, Style::new().fg(color).add_modifier(Modifier::BOLD)), ui.dim(format!("  {when}"))]), text_w as u16);
-                    ui.button(buf, area.width.saturating_sub(3), y, "×", u64::from(n.id) | DISMISS, false);
+                    ui.button(buf, area.width.saturating_sub(3), y, theme.icons().close, u64::from(n.id) | DISMISS, false);
                     if y + 1 < area.height {
                         let body = n.body.split_whitespace().collect::<Vec<_>>().join(" ");
                         buf.set_stringn(text_x, y + 1, ellipsize(&body, text_w), text_w, theme.dimmed());

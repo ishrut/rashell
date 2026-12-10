@@ -108,7 +108,7 @@ const KEEP: u8 = 1;
 const REVERT: u8 = 2;
 
 /// Draws the keep-or-revert question.
-pub fn draw_ask(theme: &Theme, left: u32, buf: &mut Buffer, area: Rect, hits: &mut Hitboxes<u8>) {
+pub fn draw_ask(theme: &Theme, rounded: bool, left: u32, buf: &mut Buffer, area: Rect, hits: &mut Hitboxes<u8>) {
     if area.is_empty() {
         return;
     }
@@ -127,13 +127,14 @@ pub fn draw_ask(theme: &Theme, left: u32, buf: &mut Buffer, area: Rect, hits: &m
     }
     if inner.height > 3 {
         let y = inner.bottom() - 1;
-        let (keep, revert) = ("[ keep ]", "[ revert ]");
-        let x = center(&format!("{keep}  {revert}"));
-        buf.set_stringn(x, y, keep, inner.right().saturating_sub(x) as usize, Style::new().fg(theme.accent).add_modifier(Modifier::BOLD));
-        hits.push(Rect::new(x, y, keep.len() as u16, 1).intersection(inner), KEEP);
-        let rx = x + keep.len() as u16 + 2;
-        buf.set_stringn(rx, y, revert, inner.right().saturating_sub(rx) as usize, Style::new().fg(theme.fg));
-        hits.push(Rect::new(rx, y, revert.len() as u16, 1).intersection(inner), REVERT);
+        let (keep, revert) = (" keep ", " revert ");
+        // two chips: keeping is the accent
+        let x = center(&format!("[{keep}]  [{revert}]"));
+        let rect = ui::chip(buf, x, y, keep, ui::ChipStyle { fg: theme.bg, bg: theme.accent, bold: true }, rounded);
+        hits.push(rect.intersection(inner), KEEP);
+        let rx = x + keep.len() as u16 + 4;
+        let rect = ui::chip(buf, rx, y, revert, ui::ChipStyle { fg: theme.fg, bg: theme.surface, bold: false }, rounded);
+        hits.push(rect.intersection(inner), REVERT);
     }
 }
 
@@ -153,9 +154,10 @@ fn ask(bus: &Bus, seconds: u32) -> Result<bool, String> {
         let left = deadline.saturating_duration_since(Instant::now()).as_secs() as u32 + 1;
         hits.clear();
         let theme = bus.config().get().theme;
+        let rounded = bus.config().get().icons == crate::widgets::kit::icons::IconSet::Nerd;
         term.draw(|f| {
             let area = f.area();
-            draw_ask(&theme, left, f.buffer_mut(), area, &mut hits);
+            draw_ask(&theme, rounded, left, f.buffer_mut(), area, &mut hits);
         })
         .map_err(|e| e.to_string())?;
         for input in pointer.wait(&events, Duration::from_millis(200))? {
@@ -216,7 +218,7 @@ transform = "flipped-90"
         for (w, h) in [(0, 0), (1, 1), (5, 3), (40, 6), (80, 20)] {
             let area = Rect::new(0, 0, w, h);
             let mut buf = Buffer::empty(area);
-            draw_ask(&Theme::default(), 12, &mut buf, area, &mut Hitboxes::new());
+            draw_ask(&Theme::default(), true, 12, &mut buf, area, &mut Hitboxes::new());
         }
     }
 }

@@ -63,6 +63,8 @@ pub struct Icons {
     pub memory: &'static str,
     pub gpu: &'static str,
     pub temperature: &'static str,
+    /// Closes or dismisses something.
+    pub close: &'static str,
 }
 
 const ASCII: Icons = Icons {
@@ -111,6 +113,7 @@ const ASCII: Icons = Icons {
     memory: "mem",
     gpu: "gpu",
     temperature: "tmp",
+    close: "x",
 };
 
 const UNICODE: Icons = Icons {
@@ -159,6 +162,7 @@ const UNICODE: Icons = Icons {
     memory: "▤",
     gpu: "▧",
     temperature: "°",
+    close: "×",
 };
 
 const NERD: Icons = Icons {
@@ -207,6 +211,7 @@ const NERD: Icons = Icons {
     memory: "\u{f035b}",
     gpu: "\u{f08ae}",
     temperature: "\u{f050f}",
+    close: "\u{f0156}",
 };
 
 /// The glyphs of `set`.
