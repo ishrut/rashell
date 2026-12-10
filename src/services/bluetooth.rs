@@ -37,8 +37,8 @@ pub fn run(shared: Shared, kick: Kick) {
     loop {
         let bluetooth = Connection::system().ok().and_then(|c| read(&c)).unwrap_or_default();
         let scan = {
+            let scan = shared.wanted(super::Want::BluetoothScan);
             let mut status = shared.lock();
-            let scan = status.scan_bluetooth();
             status.bluetooth = bluetooth.clone();
             scan
         };

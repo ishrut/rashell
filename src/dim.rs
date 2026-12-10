@@ -29,6 +29,10 @@ pub fn set(source: Source, level: f32) -> bool {
     let level = level.clamp(0.0, 0.95);
     if source == Source::User {
         *USER.lock().unwrap_or_else(|e| e.into_inner()) = level;
+        // the brightness widget shows it
+        if let Some(shared) = crate::services::global() {
+            shared.touch();
+        }
     }
     SENDER.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|tx| tx.send((source, level)).is_ok())
 }

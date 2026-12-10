@@ -2,7 +2,6 @@
 //! the bus, and actions mapped onto the shell's functions.
 
 use std::sync::Mutex;
-use std::time::Instant;
 
 use crate::widgets::sdk::api::{
     self, Action, BluetoothAction, ClipboardAction, CompositorAction, MediaAction, NetworkAction, NotificationAction, Reply,
@@ -11,7 +10,7 @@ use crate::widgets::sdk::api::{
 
 use crate::bus::{Bus, Command};
 use crate::compositor;
-use crate::services::{Services, Status, bluetooth, brightness, mpris, network, notifications, power, tray};
+use crate::services::{Services, Status, Want, bluetooth, brightness, mpris, network, notifications, power, tray};
 
 /// Builds the current value of topics.
 pub struct Topics {
@@ -46,18 +45,18 @@ impl Topics {
             TopicKind::Shell => StateUpdate::Shell(self.shell()),
             TopicKind::Audio => StateUpdate::Audio(self.services.shared.lock().audio.clone()),
             TopicKind::Network | TopicKind::NetworkScan => {
-                let mut status = self.services.shared.lock();
+                let shared = &self.services.shared;
                 if kind == TopicKind::NetworkScan {
-                    status.network_scan_wanted = Some(Instant::now());
+                    shared.ask(Want::NetworkScan);
                 }
-                StateUpdate::Network(network_state(&status))
+                StateUpdate::Network(network_state(&shared.lock(), shared.wanted(Want::NetworkScan)))
             }
             TopicKind::Bluetooth | TopicKind::BluetoothScan => {
-                let mut status = self.services.shared.lock();
+                let shared = &self.services.shared;
                 if kind == TopicKind::BluetoothScan {
-                    status.bluetooth_scan_wanted = Some(Instant::now());
+                    shared.ask(Want::BluetoothScan);
                 }
-                StateUpdate::Bluetooth(bluetooth_state(&status))
+                StateUpdate::Bluetooth(bluetooth_state(&shared.lock(), shared.wanted(Want::BluetoothScan)))
             }
             TopicKind::Media => StateUpdate::Media(media_state(&self.services.shared.lock().player)),
             TopicKind::Clipboard => StateUpdate::Clipboard(api::Clipboard { history: self.services.shared.lock().clipboard.clone() }),
@@ -65,9 +64,8 @@ impl Topics {
             TopicKind::Tray => StateUpdate::Tray(self.services.shared.lock().tray.clone()),
             TopicKind::Calendar => StateUpdate::Calendar(self.services.shared.lock().calendar.clone()),
             TopicKind::Spectrum => {
-                let mut status = self.services.shared.lock();
-                status.spectrum_asked = Some(Instant::now());
-                StateUpdate::Spectrum(api::Spectrum { bars: status.spectrum.clone() })
+                self.services.shared.ask(Want::Spectrum);
+                StateUpdate::Spectrum(api::Spectrum { bars: self.services.shared.lock().spectrum.clone() })
             }
             TopicKind::Power => StateUpdate::Power(self.services.shared.lock().power.clone()),
             TopicKind::Brightness => {
@@ -157,7 +155,8 @@ fn compositor_state(state: &compositor::State) -> api::Compositor {
     }
 }
 
-fn network_state(status: &Status) -> api::Network {
+/// The network for widgets; access points nearby only while scanning.
+fn network_state(status: &Status, scanning: bool) -> api::Network {
     let n = &status.network;
     api::Network {
         available: n.available,
@@ -168,10 +167,10 @@ fn network_state(status: &Status) -> api::Network {
             .map(|d| api::network::Device { name: d.name.clone(), kind: d.kind.clone(), state: d.state.clone(), connection: d.connection.clone() })
             .collect(),
         // the list is only kept fresh while scanning
-        access_points: if status.scan_network() || n.access_points.iter().any(|a| a.in_use) {
+        access_points: if scanning || n.access_points.iter().any(|a| a.in_use) {
             n.access_points
                 .iter()
-                .filter(|a| status.scan_network() || a.in_use)
+                .filter(|a| scanning || a.in_use)
                 .map(|a| api::network::AccessPoint { ssid: a.ssid.clone(), signal: a.signal, secure: a.secure, in_use: a.in_use, saved: a.saved, enterprise: a.enterprise })
                 .collect()
         } else {
@@ -183,7 +182,8 @@ fn network_state(status: &Status) -> api::Network {
     }
 }
 
-fn bluetooth_state(status: &Status) -> api::Bluetooth {
+/// Bluetooth for widgets; devices nearby only while discovering.
+fn bluetooth_state(status: &Status, scanning: bool) -> api::Bluetooth {
     let b = &status.bluetooth;
     api::Bluetooth {
         available: b.available && b.adapter.is_some(),
@@ -193,7 +193,7 @@ fn bluetooth_state(status: &Status) -> api::Bluetooth {
             .devices
             .iter()
             // devices nearby only while scanning, known ones always
-            .filter(|d| d.paired || d.connected || status.scan_bluetooth())
+            .filter(|d| d.paired || d.connected || scanning)
             .map(|d| api::bluetooth::Device {
                 path: d.path.clone(),
                 name: d.name.clone(),

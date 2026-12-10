@@ -402,10 +402,12 @@ fn update_signals(signals: &mut Signals, output: Option<&str>, audio: bool, dt: 
     signals.hour = signals::hour();
     signals.daylight = signals::daylight(crate::location::current().map(|p| (p.latitude, p.longitude)));
     let Some(shared) = crate::services::global() else { return };
-    let mut status = shared.lock();
     if audio {
         // keeps the capture running while the scene shows
-        status.spectrum_asked = Some(Instant::now());
+        shared.ask(crate::services::Want::Spectrum);
+    }
+    let status = shared.lock();
+    if audio {
         signals.spectrum = status.spectrum.clone();
         signals.level = if signals.spectrum.is_empty() { 0.0 } else { signals.spectrum.iter().sum::<f32>() / signals.spectrum.len() as f32 };
     }

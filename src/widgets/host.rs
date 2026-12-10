@@ -7,8 +7,9 @@
 //!
 //! - starts the widget's thread ([`runtime::start`]) with its params and the
 //!   theme;
-//! - pushes the topics it subscribed to when they change, and new params or
-//!   theme after a configuration reload;
+//! - pushes the topics it subscribed to as soon as they change (the
+//!   services announce changes, see [`crate::services::Shared::wait_change`]),
+//!   and new params or theme after a configuration reload;
 //! - restarts it when it panics, with the daemon's crash backoff (1, 2, 4,
 //!   8 s, given up after 5 failures in a minute until the configuration
 //!   changes);
@@ -46,8 +47,12 @@ use crate::services::Services;
 const IDLE: Duration = Duration::from_secs(30);
 /// A widget stuck in its own code this long is marked as not responding.
 const HUNG: Duration = Duration::from_secs(5);
-/// How often the supervisor pushes state and checks for changes.
-const TICK: Duration = Duration::from_millis(50);
+/// How often the supervisor looks at the widget's thread, the
+/// configuration and the watchdog. State is pushed as soon as it changes.
+const TICK: Duration = Duration::from_millis(250);
+/// State without a change signal (lock key LEDs, the location) is pushed
+/// at least this often.
+const REFRESH: Duration = Duration::from_secs(1);
 /// Lines of log kept per widget for `rashell msg widget log`.
 const LOG_LINES: usize = 200;
 
@@ -750,8 +755,11 @@ fn handle(widget: &Arc<Widget>, conn: &Arc<Conn>, bus: &Bus, msg: WidgetMsg) {
             }
         }
         WidgetMsg::Subscribe(kind) => {
-            // sent with the next tick of the supervisor
             widget.lock().subscriptions.insert(kind);
+            // wakes the supervisor, which sends it at once
+            if let Some(host) = widget.host.upgrade() {
+                host.topics.services().shared.touch();
+            }
         }
         WidgetMsg::Unsubscribe(kind) => {
             let mut inner = widget.lock();
@@ -944,8 +952,14 @@ fn run(widget: &Arc<Widget>, host: &HostInner, running: Running, source: &Source
     let mut config_version = host.bus.config().version();
     let mut sent_params = params(&widget.name, &source.entry.meta, &host.bus.config().get());
     let mut sent_theme = theme(&host.bus.config().get());
+    let shared = host.topics.services().shared.clone();
+    let mut seen = shared.version();
+    // the outputs and the wallpaper: topics follow them too
+    let bus_versions = || (host.bus.outputs().version(), host.bus.wallpaper_version());
+    let mut seen_bus = bus_versions();
+    let mut published: Option<Instant> = None;
     let ended = loop {
-        std::thread::sleep(TICK);
+        let state = shared.wait_change(seen, TICK);
         if thread.is_finished() {
             return match thread.join() {
                 Err(panic) => Ended::Crashed(format!("panicked: {}", panic_message(panic))),
@@ -990,8 +1004,10 @@ fn run(widget: &Arc<Widget>, host: &HostInner, running: Running, source: &Source
                 sent_theme = new_theme;
             }
         }
-        if conn.ready.load(Ordering::Acquire) {
+        let due = state != seen || bus_versions() != seen_bus || published.is_none_or(|t| t.elapsed() >= REFRESH);
+        if due && conn.ready.load(Ordering::Acquire) {
             publish(widget, host, &conn);
+            (seen, seen_bus, published) = (state, bus_versions(), Some(Instant::now()));
         }
     };
     conn.send(HostMsg::Shutdown);

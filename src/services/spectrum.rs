@@ -84,7 +84,7 @@ pub fn bars(samples: &[f32], rate: f32) -> Vec<f32> {
 pub fn run(shared: Shared) {
     pw::init();
     loop {
-        while !shared.lock().spectrum_wanted() {
+        while !shared.wanted(super::Want::Spectrum) {
             std::thread::sleep(Duration::from_millis(250));
         }
         if let Err(e) = capture(&shared) {
@@ -157,7 +157,7 @@ fn capture(shared: &Shared) -> Result<(), String> {
     let (timer_shared, weak_loop) = (shared.clone(), main_loop.downgrade());
     let levels = Rc::new(RefCell::new(vec![0.0f32; BARS]));
     let timer = main_loop.loop_().add_timer(move |_| {
-        if !timer_shared.lock().spectrum_wanted() {
+        if !timer_shared.wanted(super::Want::Spectrum) {
             if let Some(main_loop) = weak_loop.upgrade() {
                 main_loop.quit();
             }
@@ -214,13 +214,13 @@ mod tests {
 #[ignore = "captures the running PipeWire"]
 fn captures_the_output() {
     let shared = Shared::default();
-    shared.lock().spectrum_asked = Some(std::time::Instant::now());
+    shared.ask(super::Want::Spectrum);
     let capture_shared = shared.clone();
     std::thread::spawn(move || run(capture_shared));
     let mut loudest = 0.0f32;
     for _ in 0..20 {
         std::thread::sleep(Duration::from_millis(100));
-        shared.lock().spectrum_asked = Some(std::time::Instant::now());
+        shared.ask(super::Want::Spectrum);
         loudest = loudest.max(shared.lock().spectrum.iter().copied().fold(0.0, f32::max));
     }
     println!("bars: {}, loudest level {loudest:.2}", shared.lock().spectrum.len());

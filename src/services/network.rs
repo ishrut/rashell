@@ -96,7 +96,7 @@ pub fn run(shared: Shared, kick: Kick) {
         if conn.is_none() {
             conn = Connection::system().ok();
         }
-        let popup_open = shared.lock().scan_network();
+        let popup_open = shared.wanted(super::Want::NetworkScan);
         let mut network = match &conn {
             Some(conn) => read(conn).unwrap_or_else(|e| {
                 crate::log::debug!("networkmanager: {e}");

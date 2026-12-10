@@ -3,6 +3,10 @@
 //! Each service runs in its own thread and writes into the shared [`Status`].
 //! Actions (changing the volume, connecting a device, ...) run on short lived
 //! threads and then [`Kick`] their service so the change shows up immediately.
+//!
+//! Every write to the status bumps a version and wakes whoever waits for a
+//! change ([`Shared::wait_change`]): the widget host pushes new state to
+//! widgets then, instead of polling.
 
 pub mod audio;
 pub mod bluetooth;
@@ -18,8 +22,9 @@ pub mod spectrum;
 pub mod tray;
 pub mod watch;
 
+use std::ops::{Deref, DerefMut};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use crate::compositor;
@@ -37,9 +42,8 @@ pub struct Status {
     pub power: crate::widgets::sdk::api::Power,
     pub brightness: crate::widgets::sdk::api::Brightness,
     pub calendar: crate::widgets::sdk::api::Calendar,
-    /// Spectrum levels while a visualizer asks, see `spectrum_wanted`.
+    /// Spectrum levels while a visualizer asks, see [`Shared::spectrum_wanted`].
     pub spectrum: Vec<f32>,
-    pub spectrum_asked: Option<Instant>,
     pub caffeine: bool,
     /// When caffeine ends (unix seconds), `None` while it holds until
     /// turned off.
@@ -47,11 +51,24 @@ pub struct Status {
     pub night_light: Option<u32>,
     /// `prefer-dark` in GNOME's `color-scheme`.
     pub dark: bool,
-    /// When a widget subscribed to `NetworkScan` last asked: wifi is
-    /// scanned while that is recent.
-    pub network_scan_wanted: Option<Instant>,
-    /// The same for `BluetoothScan`: devices nearby are discovered.
-    pub bluetooth_scan_wanted: Option<Instant>,
+}
+
+/// What widgets keep asking for while they show it: wifi scans, bluetooth
+/// discovery, the spectrum. Kept apart from [`Status`] since asking is not
+/// a change of state.
+#[derive(Default)]
+struct Wants {
+    network_scan: Option<Instant>,
+    bluetooth_scan: Option<Instant>,
+    spectrum: Option<Instant>,
+}
+
+/// Something a widget asks for, see [`Shared::ask`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Want {
+    NetworkScan,
+    BluetoothScan,
+    Spectrum,
 }
 
 static GLOBAL: std::sync::OnceLock<Shared> = std::sync::OnceLock::new();
@@ -62,30 +79,105 @@ pub fn global() -> Option<Shared> {
     GLOBAL.get().cloned()
 }
 
+/// The services' state, shared with everything that shows it. Cheap to clone.
 #[derive(Clone, Default)]
-pub struct Shared(Arc<Mutex<Status>>);
+pub struct Shared(Arc<SharedInner>);
 
-impl Status {
-    /// Whether some widget wants wifi scanning.
-    pub fn scan_network(&self) -> bool {
-        self.network_scan_wanted.is_some_and(|t| t.elapsed() < Duration::from_secs(2))
-    }
+#[derive(Default)]
+struct SharedInner {
+    status: Mutex<Status>,
+    /// Bumped by every write to `status`, with `changed` notified.
+    version: Mutex<u64>,
+    changed: Condvar,
+    wants: Mutex<Wants>,
+}
 
-    /// Whether some widget subscribes to the spectrum.
-    pub fn spectrum_wanted(&self) -> bool {
-        self.spectrum_asked.is_some_and(|t| t.elapsed() < Duration::from_secs(2))
-    }
+/// The status, locked. Writing through it counts as a change, announced
+/// when it is dropped.
+pub struct StatusGuard<'a> {
+    guard: MutexGuard<'a, Status>,
+    shared: &'a SharedInner,
+    written: bool,
+}
 
-    /// Whether some widget wants bluetooth discovery.
-    pub fn scan_bluetooth(&self) -> bool {
-        self.bluetooth_scan_wanted.is_some_and(|t| t.elapsed() < Duration::from_secs(2))
+impl Deref for StatusGuard<'_> {
+    type Target = Status;
+    fn deref(&self) -> &Status {
+        &self.guard
     }
 }
 
+impl DerefMut for StatusGuard<'_> {
+    fn deref_mut(&mut self) -> &mut Status {
+        self.written = true;
+        &mut self.guard
+    }
+}
+
+impl Drop for StatusGuard<'_> {
+    fn drop(&mut self) {
+        if self.written {
+            self.shared.bump();
+        }
+    }
+}
+
+impl SharedInner {
+    fn bump(&self) {
+        *self.version.lock().unwrap_or_else(|e| e.into_inner()) += 1;
+        self.changed.notify_all();
+    }
+}
+
+/// How long something asked for stays wanted.
+const WANTED: Duration = Duration::from_secs(2);
+
 impl Shared {
-    pub fn lock(&self) -> MutexGuard<'_, Status> {
+    pub fn lock(&self) -> StatusGuard<'_> {
         // a panicking service thread must not take the bar down with it
-        self.0.lock().unwrap_or_else(|e| e.into_inner())
+        let guard = self.0.status.lock().unwrap_or_else(|e| e.into_inner());
+        StatusGuard { guard, shared: &self.0, written: false }
+    }
+
+    /// The version of the status, bumped by every change.
+    pub fn version(&self) -> u64 {
+        *self.0.version.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Waits until the version differs from `seen`, at most `timeout`;
+    /// returns the version then.
+    pub fn wait_change(&self, seen: u64, timeout: Duration) -> u64 {
+        let version = self.0.version.lock().unwrap_or_else(|e| e.into_inner());
+        let (version, _) = self.0.changed.wait_timeout_while(version, timeout, |v| *v == seen).unwrap_or_else(|e| e.into_inner());
+        *version
+    }
+
+    /// Announces a change made outside the status (dimming, a location).
+    pub fn touch(&self) {
+        self.0.bump();
+    }
+
+    /// Asks for `want` to go on for a while; widgets ask again as long as
+    /// they show it.
+    pub fn ask(&self, want: Want) {
+        let mut wants = self.0.wants.lock().unwrap_or_else(|e| e.into_inner());
+        let slot = match want {
+            Want::NetworkScan => &mut wants.network_scan,
+            Want::BluetoothScan => &mut wants.bluetooth_scan,
+            Want::Spectrum => &mut wants.spectrum,
+        };
+        *slot = Some(Instant::now());
+    }
+
+    /// Whether `want` was asked for recently.
+    pub fn wanted(&self, want: Want) -> bool {
+        let wants = self.0.wants.lock().unwrap_or_else(|e| e.into_inner());
+        let asked = match want {
+            Want::NetworkScan => wants.network_scan,
+            Want::BluetoothScan => wants.bluetooth_scan,
+            Want::Spectrum => wants.spectrum,
+        };
+        asked.is_some_and(|t| t.elapsed() < WANTED)
     }
 }
 
@@ -241,4 +333,34 @@ pub fn spawn(name: &str, f: impl FnOnce() + Send + 'static) {
         .name(name.into())
         .spawn(f)
         .expect("failed to spawn a thread");
+}
+
+#[cfg(test)]
+mod change_tests {
+    use super::*;
+
+    #[test]
+    fn writes_announce_changes_reads_and_asks_do_not() {
+        let shared = Shared::default();
+        let start = shared.version();
+        let _ = shared.lock().caffeine;
+        shared.ask(Want::NetworkScan);
+        assert_eq!(shared.version(), start, "reading and asking change nothing");
+        assert!(shared.wanted(Want::NetworkScan) && !shared.wanted(Want::Spectrum));
+        shared.lock().caffeine = true;
+        assert_eq!(shared.version(), start + 1);
+        // a waiter wakes at once, not at its timeout
+        let waiter = shared.clone();
+        let seen = shared.version();
+        let woke = std::thread::spawn(move || {
+            let begin = Instant::now();
+            (waiter.wait_change(seen, Duration::from_secs(5)), begin.elapsed())
+        });
+        std::thread::sleep(Duration::from_millis(50));
+        shared.lock().dark = true;
+        let (version, waited) = woke.join().unwrap();
+        assert_eq!(version, seen + 1);
+        assert!(waited < Duration::from_secs(2), "{waited:?}");
+        assert_eq!(shared.wait_change(version, Duration::from_millis(10)), version, "times out without a change");
+    }
 }
