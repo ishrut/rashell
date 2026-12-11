@@ -11,9 +11,16 @@ in
 
     package = lib.mkOption {
       type = lib.types.package;
-      default = self.packages.${pkgs.stdenv.hostPlatform.system}.default;
-      defaultText = lib.literalExpression "rashell.packages.\${system}.default";
-      description = "The rashell package to use.";
+      # built with your nixpkgs, so its Vulkan loader and glibc match the
+      # GPU drivers of your system
+      default = pkgs.callPackage ./package.nix { };
+      defaultText = lib.literalExpression "pkgs.callPackage \"\${rashell}/nix/package.nix\" { }";
+      example = lib.literalExpression "inputs.rashell.packages.\${pkgs.stdenv.hostPlatform.system}.default";
+      description = ''
+        The rashell package to use. The default builds it with your nixpkgs
+        (it needs Rust 1.92 or newer); `rashell.packages.''${system}.default`
+        is the one built with rashell's own pinned nixpkgs.
+      '';
     };
 
     settings = lib.mkOption {
@@ -34,13 +41,24 @@ in
       '';
     };
 
-    systemd.enable = lib.mkOption {
-      type = lib.types.bool;
-      default = false;
-      description = ''
-        Start rashell with a systemd user service bound to
-        `graphical-session.target`, instead of `spawn-at-startup` in niri.
-      '';
+    systemd = {
+      enable = lib.mkOption {
+        type = lib.types.bool;
+        default = false;
+        description = ''
+          Start rashell with a systemd user service, instead of
+          `spawn-at-startup` in niri.
+        '';
+      };
+
+      target = lib.mkOption {
+        type = lib.types.str;
+        default = "graphical-session.target";
+        description = ''
+          The systemd user target that starts and stops rashell.
+          `niri-session` starts `graphical-session.target`.
+        '';
+      };
     };
   };
 
@@ -53,9 +71,10 @@ in
 
     systemd.user.services.rashell = lib.mkIf cfg.systemd.enable {
       description = "rashell, a terminal-themed shell for niri";
-      partOf = [ "graphical-session.target" ];
-      after = [ "graphical-session.target" ];
-      wantedBy = [ "graphical-session.target" ];
+      documentation = [ "https://github.com/ishrut/rashell" ];
+      partOf = [ cfg.systemd.target ];
+      after = [ cfg.systemd.target ];
+      wantedBy = [ cfg.systemd.target ];
       unitConfig.ConditionEnvironment = "WAYLAND_DISPLAY";
       serviceConfig = {
         ExecStart = lib.getExe cfg.package;

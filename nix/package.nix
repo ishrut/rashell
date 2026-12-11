@@ -8,19 +8,26 @@
 , libglvnd
 , pipewire
 , systemd
+, curl
 }:
 
 let
   # libraries loaded at runtime: wgpu opens vulkan and wayland itself
   runtimeLibs = [ wayland libxkbcommon vulkan-loader libglvnd ];
-  # tools the services call. They are appended to PATH, so the versions
-  # installed on the system are preferred when present.
-  runtimeTools = [ systemd ];
+  # tools the services call (systemctl for power, curl for the weather).
+  # They are appended to PATH, so the versions installed on the system are
+  # preferred when present.
+  runtimeTools = [ systemd curl ];
 in
 rustPlatform.buildRustPackage {
   pname = "rashell";
   version = (lib.importTOML ../Cargo.toml).package.version;
-  src = lib.cleanSource ../.;
+  # only what the build reads, so editing the README or the Nix modules
+  # doesn't rebuild the package
+  src = lib.fileset.toSource {
+    root = ../.;
+    fileset = lib.fileset.unions [ ../Cargo.toml ../Cargo.lock ../src ../config.example.toml ];
+  };
   cargoLock.lockFile = ../Cargo.lock;
 
   # bindgenHook: the pipewire crate generates its bindings with clang

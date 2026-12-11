@@ -28,7 +28,7 @@ With Nix:
 nix run github:ishrut/rashell             # or `nix build`, `nix develop`
 ```
 
-### NixOS / Home Manager module
+### Home Manager
 
 Add the flake to your inputs:
 
@@ -36,53 +36,50 @@ Add the flake to your inputs:
 inputs.rashell.url = "github:ishrut/rashell";
 ```
 
-Then import the NixOS module (system wide config in `/etc/xdg/rashell`):
+and import its module (config in `~/.config/rashell`):
 
 ```nix
-{ inputs, ... }: {
-  imports = [ inputs.rashell.nixosModules.default ];
+{ inputs, pkgs, ... }: {
+  imports = [ inputs.rashell.homeModules.default ];
 
   programs.rashell = {
     enable = true;
     systemd.enable = true;       # or spawn-at-startup "rashell" in niri
     settings = {
       icons = "nerd";
-      wallpaper.name = "nixos";
-      widgets.apps.terminal = "foot";
-    };
-  };
-}
-```
-
-or the Home Manager module (config in `~/.config/rashell`):
-
-```nix
-{ inputs, ... }: {
-  imports = [ inputs.rashell.homeManagerModules.default ];
-
-  programs.rashell = {
-    enable = true;
-    systemd.enable = true;
-    settings = {
+      font = "${pkgs.nerd-fonts.jetbrains-mono}/share/fonts/truetype/NerdFonts/JetBrainsMono/JetBrainsMonoNerdFontMono-Regular.ttf";
       wallpaper.name = "nixos";
       bar.position = "bottom";
       theme.accent = "#7ebae4";
     };
-    # extra static wallpapers, ~/.config/rashell/wallpapers/<name>.txt
-    wallpapers.hello = ''
-      hello from home manager
-    '';
+    wallpapers = {
+      hello = "hello from home manager";   # ASCII art, hello.txt
+      beach = ./beach.jpg;                 # a picture, beach.jpg
+    };
   };
 }
 ```
 
-`settings` takes the same keys as `config.example.toml`. An overlay is
-available as `overlays.default`, providing `pkgs.rashell`.
+- `settings` takes the keys of `config.example.toml`. After
+  `home-manager switch` a running rashell reloads the new file by itself.
+- rashell is built with your nixpkgs, so it uses the same Vulkan loader
+  and glibc as your GPU drivers. It needs Rust 1.92 or newer; on an older
+  nixpkgs, set `package = inputs.rashell.packages.${pkgs.stdenv.hostPlatform.system}.default;`
+  to use the one built with rashell's own nixpkgs.
+- `systemd.enable` runs rashell as a user service of
+  `wayland.systemd.target` (`graphical-session.target`, which niri starts
+  when launched through `niri-session`; `systemd.target` changes it), and
+  a switch that upgrades rashell restarts it. Leave it off when niri starts
+  rashell with `spawn-at-startup`, otherwise it runs twice.
+- With [niri-flake], key bindings go in `programs.niri.settings.binds`,
+  e.g. `"Mod+D".action.spawn = [ "rashell" "launcher" ];`.
 
-With `systemd.enable`, rashell runs as a user service bound to
-`graphical-session.target`, which niri starts when launched through
-`niri-session`. Leave it disabled when using `spawn-at-startup` instead,
-otherwise rashell runs twice.
+### NixOS
+
+`nixosModules.default` takes the same `package`, `settings` (written to
+`/etc/xdg/rashell/config.toml`, below each user's own file) and
+`systemd` options. An overlay is available as `overlays.default`,
+providing `pkgs.rashell`.
 
 ### Cargo
 
@@ -713,3 +710,4 @@ Licensed under either of [Apache License, Version 2.0](./LICENSE-APACHE) or
 [niri]: https://github.com/YaLTeR/niri
 [ratatui]: https://ratatui.rs
 [raclettui]: https://github.com/ishrut/raclettui
+[niri-flake]: https://github.com/sodiboo/niri-flake

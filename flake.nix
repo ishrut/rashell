@@ -18,6 +18,8 @@
 
         apps.default = utils.lib.mkApp { drv = rashell; };
 
+        checks.package = rashell;
+
         devShells.default = pkgs.mkShell {
           inputsFrom = [ rashell ];
           packages = with pkgs; [
@@ -40,7 +42,9 @@
       nixosModules.default = import ./nix/nixos.nix self;
       nixosModules.rashell = self.nixosModules.default;
 
-      homeManagerModules.default = import ./nix/home-manager.nix self;
-      homeManagerModules.rashell = self.homeManagerModules.default;
+      homeModules.default = import ./nix/home-manager.nix self;
+      homeModules.rashell = self.homeModules.default;
+      # the older name, kept for configurations that use it
+      homeManagerModules = self.homeModules;
     };
 }

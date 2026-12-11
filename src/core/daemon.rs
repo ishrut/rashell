@@ -699,11 +699,15 @@ pub(crate) fn reload(bus: &Bus) -> Result<(), String> {
     Ok(())
 }
 
-/// The configuration file and its modification time, `None` without file.
-fn config_stamp() -> Option<(PathBuf, SystemTime)> {
+/// The configuration file, where it really is and its modification time,
+/// `None` without file. The real path tells a Home Manager switch apart:
+/// the file is a symlink into the Nix store, where every file has the same
+/// modification time, and the switch only changes where it points.
+fn config_stamp() -> Option<(PathBuf, PathBuf, SystemTime)> {
     let path = Config::locate()?;
-    let modified = std::fs::metadata(&path).and_then(|m| m.modified()).ok()?;
-    Some((path, modified))
+    let real = std::fs::canonicalize(&path).ok()?;
+    let modified = std::fs::metadata(&real).and_then(|m| m.modified()).ok()?;
+    Some((path, real, modified))
 }
 
 /// Reloads the configuration whenever the file changes. Polling the
