@@ -8,16 +8,15 @@ Noctalia, DankMaterialShell and Mandara.
 
 ## Where things are
 
-- `TODO.md`: the feature roadmap. The user curates it, so ask before
-  reordering it or removing items. Tick boxes when you finish something.
-- `docs/ARCHITECTURE.md`: how the code is structured: daemon, bus, IPC,
-  supervisor, compositor backends. **Read this before changing structure.**
-- `docs/design/`: design docs for large features. Write or update one
-  *before* implementing anything non-trivial, and get the user's go-ahead on
-  the open questions.
-- `docs/decisions/`: short ADRs for decisions that have been made.
-- `docs/HACKING.md`: where to change what, and how to add a widget.
-- rashell is **one crate** (decision 0006). `src/widgets/`: one module per
+- `README.md` is the only documentation: user docs, and under
+  *Development* where to change what, how to add a widget, the UI style,
+  the architecture (daemon, bus, IPC, supervisor, compositor backends),
+  the decisions made and what's not done yet. **Read its Development
+  section before changing structure**, and keep it up to date.
+- There is no `docs/` folder or `TODO.md`: don't recreate them. For a large
+  feature, discuss the options and open questions with the user before
+  implementing.
+- rashell is **one crate**. `src/widgets/`: one module per
   widget, listed in `WIDGETS` (`src/widgets/mod.rs`); `src/widgets/kit/`:
   the toolkit they're written with; `src/widgets/host.rs`: runs each
   widget on its own thread. Launcher-only providers are in
@@ -63,8 +62,7 @@ start a new `rashell lock` and signal that one.
   `offscreen::Offscreen`, `EventReader::pointer_cell`,
   `WindowBuilder::cell_size`, `WindowBuilder::set_click_through`,
   `WgpuWindow::is_hidden`/`is_closed` and the
-  image widget `widgets::image` (feature `image`, see `docs/design/images.md`). See
-  `docs/decisions/0001-raclettui-path-dependency.md`. `nix build` fails
+  image widget `widgets::image` (feature `image`). `nix build` fails
   until rashell depends on a raclettui release again.
 - The API of 0.5:
   - Crossterm-style events (`raclettui::event`), with mouse positions and
@@ -117,10 +115,10 @@ start a new `rashell lock` and signal that one.
 
 ## Workflow for a feature
 
-1. Find it in `TODO.md`. If it is large, write `docs/design/<feature>.md`
-   with options and open questions, and check with the user.
-2. Record any decision that was made in `docs/decisions/NNNN-title.md`.
-3. Implement it, add a size-robustness test for any new drawing code, and
+1. If it is large, talk through the options and open questions with the
+   user first.
+2. Implement it, add a size-robustness test for any new drawing code, and
    update `config.example.toml`, `README.md` and the Nix modules if config
    keys changed.
-4. Tick the item in `TODO.md`.
+3. Update the README: the feature's user docs, the Development section if
+   the structure changed, and *Not done yet* if it was listed there.

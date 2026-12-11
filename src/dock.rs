@@ -1,5 +1,5 @@
 //! The dock (`dock@<output>`, `[dock] enabled`): the windows of the
-//! workspace, revealed by touching the bottom edge. See `docs/design/dock.md`.
+//! workspace, revealed by touching the bottom edge.
 //!
 //! Two surfaces, since a layer surface can't change size once made:
 //!

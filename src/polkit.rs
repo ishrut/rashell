@@ -1,4 +1,4 @@
-//! The polkit authentication agent, see `docs/design/polkit.md`.
+//! The polkit authentication agent.
 //!
 //! It registers for our session when no other agent holds it (and keeps
 //! trying while one does), shows a password dialog when polkit asks, and

@@ -1,5 +1,5 @@
 //! Drawing helpers that look like the rest of the shell, following
-//! `docs/design/ui-style.md`: list rows, section headings, buttons, key
+//! the UI style in the README: list rows, section headings, buttons, key
 //! hints and empty states.
 //!
 //! The helpers follow the shell's [`Theme`] and are part of the stable API:

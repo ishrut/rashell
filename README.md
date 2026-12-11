@@ -213,7 +213,7 @@ Widgets are part of rashell's source: each is a module in `src/widgets/`
 (launcher providers in `src/launcher/providers/`), and each runs on its own
 thread, so a widget that crashes only blanks its slot for a moment and
 restarts. To change one or add your own, edit the source and rebuild:
-`docs/HACKING.md` says where everything is and how to add a widget.
+[Development](#development) says where everything is and how to add a widget.
 
 ```sh
 rashell widget list                     # every widget, and your instances of them
@@ -235,7 +235,7 @@ title = "todo"
 
 `rashell notifyd` (part of `rashell start`) shows notifications as cards
 in the top right corner, one per application while `group` is on. Bodies
-keep their bold, italic, underline and links; pictures sent with them, or
+keep their italic, underline and links, and bold text shows brighter; pictures sent with them, or
 the application's icon, show beside the text. A click runs the default
 action, a right click dismisses (a whole group), a middle click dismisses
 everything, and applications that offer it get a reply field.
@@ -488,6 +488,218 @@ Missing services simply hide their widget.
   stopped for rashell's notifications to work: rashell does not take the
   name from it, and gives up after a few attempts (`rashell doctor` tells
   who owns it).
+
+## Development
+
+rashell is one program in one crate: to change what it does, change its
+source and rebuild.
+
+```sh
+nix develop -c cargo build --release
+nix develop -c cargo test
+nix develop -c cargo clippy --all-targets
+RASHELL_PREVIEW_DIR=/tmp/out nix develop -c cargo test scenes_render_at_any_size   # PPM previews of the wallpapers
+
+rashell msg quit && rashell &            # the Home Manager wrapper runs target/release
+rashell widget run clock                 # one widget in a window
+rashell msg widget list                  # the widget threads and their state
+rashell msg widget log clock             # a widget's log and last error
+```
+
+To try it without touching your setup, point `XDG_CONFIG_HOME` and
+`XDG_STATE_HOME` at a scratch directory. Outside the dev shell the bare
+binary can't load Vulkan, so run it as `nix develop -c ./target/release/rashell …`.
+
+### Where to change…
+
+| I want to change… | Open |
+| --- | --- |
+| a bar widget (clock, volume, sysmon, …) | `src/widgets/<name>.rs` |
+| the control center | `src/widgets/control/`: `mod.rs` (tabs, clicks, keys), one file per tab (`home.rs`, `theme.rs`, …) |
+| the look of popups (rows, headings, hints) | `src/widgets/kit/ui.rs`, see [UI style](#ui-style) |
+| a launcher provider (apps, calc, files, …) | `src/launcher/providers/<name>.rs` |
+| the launcher window (search line, list, grid) | `src/launcher/mod.rs` |
+| how the bar lays out its widgets, borders, auto-hide | `src/bar.rs` |
+| the dock: when it shows and hides | `src/dock.rs`; its icons: `src/widgets/dock.rs` |
+| a popup's window (border, placement, autoclose) | `src/popup/mod.rs` |
+| a wallpaper scene | `src/wallpaper/scenes.rs` (animated), `art.rs` (ASCII art) |
+| the lock screen's look | `src/lock/view.rs` |
+| password checking | `src/lock/auth.rs` (security-critical: never log the password, never unlock on error) |
+| notification cards | `src/notifyd/mod.rs` |
+| on-screen displays (volume, brightness) | `src/osd.rs` |
+| palettes, dark/light | `src/theme/` |
+| what the system reports (audio, network, …) | `src/services/<name>.rs` |
+| what a widget can read, and the actions it can take | `src/widgets/kit/api/` (types), `src/widgets/state.rs` (`Topics::get`, `act`) |
+| compositor actions (workspaces, windows) | `src/compositor/` |
+| a `rashell msg` command | `Daemon::handle` and `COMMANDS` in `src/core/daemon.rs` |
+| a config key | `src/core/config.rs`, and `config.example.toml` |
+
+### Adding a widget
+
+1. Write `src/widgets/<name>.rs`, starting from a small one such as
+   `text.rs`:
+   - `pub const META: Meta` with its name, surfaces (`"bar"`, `"popup"`,
+     `"desktop"`), `launcher: None` (or a prefix for a launcher provider)
+     and its params defaults as TOML;
+   - a `pub struct` implementing `RashellWidget`: `new` (read params,
+     subscribe, start timers), `update` (events), `size` and `render`.
+2. List it in `src/widgets/mod.rs`: `pub mod <name>;` and an `Entry` in
+   `WIDGETS`.
+3. Test that it draws at any size, including 0×0:
+   ```rust
+   #[test]
+   fn draws_at_any_size() {
+       crate::widgets::kit::testing::Harness::<MyWidget>::new("{}").assert_any_size();
+   }
+   ```
+4. Put its name in the bar (`right = [..., "<name>"]`), rebuild, and see it
+   alone with `rashell widget run <name>`.
+
+A widget reads state with `ctx.state::<Audio>()` after
+`ctx.subscribe::<Audio>()` in `new`; the shell pushes a new value whenever
+the service behind it changes (`Topics::get` in `src/widgets/state.rs`
+builds it from `src/services/`). It changes things with
+`ctx.act(AudioAction::SetVolume(…))`, which runs on the widget's own
+thread in `act` in `src/widgets/state.rs`, so a slow action delays only
+that widget.
+
+### UI style
+
+One look for every popup, panel and the control center. The helpers in
+`src/widgets/kit/ui.rs` draw each piece, so widgets don't style them by hand.
+
+- **Popup titles**: the widget's icon and a capitalized name in the
+  border, in the accent color: `╭─ 󰐥 Power ───╮`.
+- **Section headings** (`Ui::heading`): an accent icon, the name, and a
+  rule in the border color to the edge: ` 󰂯 Devices ─────────`.
+- **List rows** (`Ui::item`): an icon column colored by meaning, the label,
+  and a dim detail right-aligned. One highlight across the row: the
+  pointer's while it is on the surface, the keyboard selection otherwise.
+  The icon gets two cells, as Nerd Font glyphs draw wider than one.
+- **Buttons** (`Ui::button`): chips with rounded ends in the Nerd set, an
+  icon before the label where one fits, filled with the accent when on.
+- **Key hints** (`Ui::hints`): keys drawn as small chips, their actions dim
+  beside them: ` ⏎ connect  s scan`.
+- **Empty states** (`Ui::empty`): a dim icon and a short sentence, centered.
+- **No bold text** anywhere: it smears Nerd Font glyphs. Emphasis comes
+  from color only.
+- **Colors** come from the theme, never hardcoded (except in art and scenes
+  colorful on purpose). Icons are accent by default; green means on or
+  connected, yellow busy, red errors and actions that can't be undone.
+  Secondary text is `theme.dim`.
+- **Icons** come from `Icons` (`src/widgets/kit/icons.rs`) in all three
+  sets, so `icons = "ascii"` and `"unicode"` keep working.
+
+Every drawing function must handle any `Rect`, including 0×0 and 1×1.
+
+### Architecture
+
+**Processes.** `rashell` is one program with subcommands (`src/main.rs`).
+
+- **The daemon** (`rashell`, `rashell start`; `src/core/daemon.rs`) runs
+  the long-lived components, each on its own thread under a supervisor:
+  `bar@<output>`, `wallpaper@<output>`, `desktop@<output>` and
+  `dock@<output>` once per output, and a single `notifyd`. `rashell bar`,
+  `rashell notifyd` and `rashell wallpaper` run the same daemon with only
+  that component.
+- **Widgets** run on their own threads inside the daemon. The widget host
+  (`src/widgets/host.rs`) starts one thread per widget instance when a bar
+  slot, popup or desktop panel needs it, and stops it 30 s after its last
+  surface closed. A panicking widget restarts with a backoff; a hung one
+  keeps its last frame and is marked not responding after 5 s.
+- **Short-lived UI** (launcher, popups) runs as threads of the daemon,
+  opened by `Command`s from the bar or the control socket.
+  `rashell launcher` and `rashell popup <name>` forward to the daemon and
+  run on their own when there is none.
+- **The lock** (`rashell lock`) is always its own process, even when the
+  daemon asks for it, so a bug elsewhere can't take it down and a failure
+  after locking leaves the session locked.
+- A crash no thread can contain (a segfault in a C library) ends the
+  daemon; niri or systemd restart it.
+
+**Daemon internals.** Everything meets on the `Bus` (`src/core/bus.rs`):
+the configuration and the outputs as `Watch<T>` values (a value plus a
+version counter, checked with one atomic load per frame), the stopping
+flag, and a `Command` sender to the daemon's main loop.
+
+- A config watcher checks the file's mtime every second; an outputs thread
+  keeps its own Wayland connection and follows `wl_output` names.
+- `Lifetime::over()` is true when the daemon stops or the configuration
+  changed. Components return `Ok(())` then, and the supervisor
+  (`daemon::supervise`) restarts them with the new configuration if they
+  are still wanted. It also catches errors and panics, restarts with a
+  delay of 1, 2, 4, then 8 s, and gives up after 5 failures in 60 s.
+- `Daemon::reconcile` starts the missing instances whenever the outputs or
+  the configuration change.
+- notifyd is the exception: it keeps its D-Bus name and notifications and
+  re-reads the configuration in place.
+- The control socket checks the peer's uid with `SO_PEERCRED`; a stale
+  socket file is replaced, and a live one makes a second daemon refuse to
+  start.
+
+**Modules.**
+
+| Path | Role |
+| --- | --- |
+| `main.rs` | CLI dispatch, IPC forwarding with local fallbacks |
+| `core/` | `daemon` (supervisor, per-output reconciliation, IPC commands), `bus`, `ipc`, `log`, `config` (`Config`, `[output.<name>]`, XDG helpers), `outputs`, `dbus` (the one system and session connection everything shares) |
+| `bar.rs` | The bar of one output: widget slots laid out left/center/right, borders, auto-hide |
+| `popup/` | The window of a widget's popup surface |
+| `desktop.rs` | `[[desktop]]` panels: widget surfaces below the windows |
+| `dock.rs` | The strip along the bottom edge that reveals the `dock` widget's window |
+| `widgets/` | The widgets (one file each, `control/` one file per tab), the toolkit (`kit/`), the host and the state they read (`state.rs`) |
+| `launcher/` | The launcher window; `providers/` the widgets that only answer queries; `edit.rs` the readline line |
+| `services/` | The system's state: PipeWire, NetworkManager, BlueZ, MPRIS, UPower, brightness, clipboard, calendar…, in a shared `Status` that wakes waiters on change |
+| `compositor/` | The `Backend` trait and the niri backend |
+| `wallpaper/` | Scenes, ASCII art, pictures, widget wallpapers, transitions, slideshow, picker |
+| `lock/` | `auth.rs` (password, `unix_chkpwd`), `view.rs` (drawing), `mod.rs` (locking and its loop) |
+| `theme/` | Palettes, dark/light, the choice made in the shell, palettes from the wallpaper |
+| `notifyd/` | The notification daemon and its cards |
+| `osd.rs`, `dim.rs`, `sleep.rs`, `polkit.rs`, `location.rs`, `images.rs`, `ui.rs`, `doctor.rs` | On-screen displays, dimming, locking before sleep, the polkit agent, location, image loading, window helpers, `rashell doctor` |
+
+**Rendering.** Every surface is a ratatui cell grid drawn by
+[raclettui] on Vulkan, which only renders the cells that changed, paced by
+the compositor's frame callbacks. A component's loop is: draw, then
+`Pointer::wait(events, timeout)`, which returns on input or when the
+timeout passes. rashell uses raclettui's `set_output` to pick a monitor,
+`cell_size()`, `EventReader::pointer_cell()`, `is_hidden()` to pause
+animations, `lock::SessionLock`, `offscreen::Offscreen` (previews, tests,
+`doctor`) and its native image widget, which draws pictures texel for
+texel through placeholder cells. Backend features belong in raclettui
+rather than workarounds here.
+
+### Decisions
+
+- **One crate, widgets are modules.** Widgets were briefly Rust scripts run
+  as separate processes; that cost about 6,000 lines of SDK, compiler and
+  protocol. Being easy to change by editing the source matters more than
+  loading widgets at run time.
+- **One supervising daemon with a JSON line control socket**, with the
+  lock as its own process.
+- **A compositor backend trait, niri only for now.** `Generic` hides the
+  workspace and window modules elsewhere; other backends are a single file
+  each once they can be tested.
+- **raclettui as a path dependency** (`../raclettui`) until its `main`
+  branch is released, so `nix build` fails until then.
+- **Components degrade gracefully**: a missing service hides its module and
+  never crashes the shell.
+- **Lean dependencies**: D-Bus (zbus, blocking) or Wayland protocols over
+  shelling out; the remaining `gsettings` and `ddcutil` calls are debt.
+
+### Not done yet
+
+- Compositor backends other than niri; several monitors are supported but
+  only tested with one.
+- Proper PAM for the lock (a service file, fingerprint, U2F keys).
+- Wallpapers: span mode across monitors, layers and blend modes, cell
+  shaders, any TUI program or video as a wallpaper.
+- Dock: pinned apps, other edges, several docks. Desktop widgets: an edit
+  mode to move them.
+- Clipboard history that survives restarts, with image previews and pins.
+- Screenshot annotation, killing processes from `sysmon`, hot corners, a
+  keybind cheatsheet, hooks on events (theme, wallpaper, lock).
+- A settings window, a first-run wizard, motion settings, localization.
+- Packages beyond Nix, a man page, a greetd greeter.
 
 ## License
 
