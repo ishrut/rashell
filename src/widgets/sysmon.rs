@@ -615,8 +615,8 @@ impl Sysmon {
         }
     }
 
-    fn spec(&self) -> PopupSpec {
-        PopupSpec::new("system", (self.params.width, self.params.height))
+    fn spec(&self, ctx: &Ctx<Self>) -> PopupSpec {
+        PopupSpec::new(format!("{} System", ctx.theme().icons().cpu), (self.params.width, self.params.height))
     }
 }
 
@@ -668,11 +668,11 @@ impl RashellWidget for Sysmon {
             }
             Event::Theme => Redraw::Yes,
             Event::Click { surface, .. } if ctx.surface(surface).is_some_and(SurfaceInfo::is_bar) => {
-                ctx.toggle_popup(self.spec());
+                ctx.toggle_popup(self.spec(ctx));
                 Redraw::No
             }
             Event::Activate { .. } => {
-                ctx.toggle_popup(self.spec());
+                ctx.toggle_popup(self.spec(ctx));
                 Redraw::No
             }
             _ => Redraw::No,

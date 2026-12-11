@@ -193,11 +193,9 @@ impl Center {
     fn popup(&mut self, ctx: &Ctx<Self>, buf: &mut Buffer, ui: &mut Ui) {
         let theme = *ui.theme();
         let area = buf.area;
+        let icons = theme.icons();
         let Some(center) = ctx.state::<Notifications>().filter(|n| n.available) else {
-            buf.set_stringn(0, 0, "the notification daemon is not running", area.width as usize, theme.text());
-            if area.height > 1 {
-                buf.set_stringn(0, 1, "start it with `rashell notifyd`", area.width as usize, theme.dimmed());
-            }
+            ui.empty(buf, area, icons.dnd, "The notification daemon is not running");
             return;
         };
         let now = now();
@@ -207,19 +205,21 @@ impl Center {
                 if left > 3600 { format!("silent for {}h", (left + 1799) / 3600) } else { format!("silent for {}m", (left + 59) / 60) }
             }
             None if center.dnd => "silent".into(),
-            None => "not silent".into(),
+            None => "notify".into(),
         };
-        let mut x = ui.button(buf, 0, 0, &dnd, DND, center.dnd) + 1;
-        x += ui.button(buf, x, 0, "1h", HOUR, false) + 1;
-        ui.button(buf, x, 0, "until morning", MORNING, false);
+        let bell = if center.dnd { icons.dnd } else { icons.bell };
+        let mut x = 1 + ui.button(buf, 1, 0, &format!("{bell} {dnd}"), DND, center.dnd) + 1;
+        x += ui.button(buf, x, 0, &format!("{} 1h", icons.clock), HOUR, false) + 1;
+        ui.button(buf, x, 0, &format!("{} morning", icons.sun), MORNING, false);
         if !center.history.is_empty() {
-            ui.button(buf, area.width.saturating_sub(11), 0, "clear all", CLEAR, false);
+            let clear = format!("{} clear", icons.trash);
+            ui.button(buf, area.width.saturating_sub(clear.chars().count() as u16 + 3), 0, &clear, CLEAR, false);
         }
 
         let rows = rows(&center.history, &self.folded);
         self.selected = self.selected.min(rows.len().saturating_sub(1));
         // rows above the selection scroll out of view
-        let room = area.height.saturating_sub(2);
+        let room = area.height.saturating_sub(4);
         if self.selected < self.offset {
             self.offset = self.selected;
         }
@@ -228,8 +228,9 @@ impl Center {
         }
         let w = area.width as usize;
         let mut y = 2;
+        let list_end = area.height.saturating_sub(2);
         for (i, row) in rows.iter().enumerate().skip(self.offset) {
-            if y >= area.height {
+            if y >= list_end {
                 break;
             }
             let selected = i == self.selected;
@@ -259,7 +260,12 @@ impl Center {
                             ui.image(buf, Rect::new(2, y, 4, 2).intersection(area), id);
                             7
                         }
-                        None => 2,
+                        // no picture: a bell, red when urgent
+                        None => {
+                            let color = if n.urgency >= 2 { theme.red } else { theme.accent };
+                            buf.set_stringn(2, y, icons.bell, area.width.saturating_sub(2) as usize, Style::new().fg(color));
+                            5
+                        }
                     };
                     let text_w = w.saturating_sub(text_x as usize + 3);
                     let when = age(n.time, now);
@@ -282,9 +288,10 @@ impl Center {
             }
             y += row.height(ctx);
         }
-        if center.history.is_empty() && area.height > 2 {
-            buf.set_stringn(0, 2, "no notifications", w, theme.dimmed());
+        if center.history.is_empty() {
+            ui.empty(buf, Rect::new(0, 2, area.width, list_end.saturating_sub(2)), icons.bell, "No notifications");
         }
+        ui.hints(buf, area.bottom().saturating_sub(1), &[(icons.enter, "open"), ("x", "dismiss"), ("space", "fold"), ("d", "silence")]);
     }
 }
 
@@ -370,7 +377,7 @@ impl RashellWidget for Center {
                 Redraw::No
             }
             Event::Click { .. } | Event::Activate { .. } => {
-                ctx.toggle_popup(PopupSpec::new("notifications", (56, 24)));
+                ctx.toggle_popup(PopupSpec::new(format!("{} Notifications", ctx.theme().icons().bell), (56, 25)));
                 Redraw::No
             }
             _ => Redraw::No,
@@ -448,9 +455,12 @@ mod tests {
         let mut h = Harness::<Center>::new("{}");
         h.state(state());
         assert!(text(&h.render_bar((20, 1)))[0].contains('3'));
-        let popup = h.open(SurfaceKind::Popup { parent: None, output: None }, (56, 24));
+        let popup = h.open(SurfaceKind::Popup { parent: None, output: None }, (56, 25));
         let shown = text(&h.render(popup)).join("\n");
         assert!(shown.contains("▾ mail") && shown.contains("from chat 2") && shown.contains("2m ago"), "{shown}");
+        h.nerd();
+        let title = format!("{} Notifications", h.ctx().theme().icons().bell);
+        h.preview(popup, &title, "notifications");
         // space on the first group folds it
         h.input(popup, Input::Key(Key::new(KeyCode::Char(' '))));
         let shown = text(&h.render(popup)).join("\n");

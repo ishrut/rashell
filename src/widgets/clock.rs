@@ -119,11 +119,12 @@ impl Clock {
         let Some(first) = NaiveDate::from_ymd_opt(self.year, self.month, 1) else { return };
         let today = Local::now().date_naive();
 
+        let icons = theme.icons();
         let header = first.format("%B %Y").to_string();
         let x = area.width.saturating_sub(header.chars().count() as u16) / 2;
         buf.set_stringn(x, 0, &header, area.width as usize, theme.text().add_modifier(Modifier::BOLD));
-        ui.button(buf, 0, 0, "<", PREV, false);
-        ui.button(buf, area.width.saturating_sub(3), 0, ">", NEXT, false);
+        ui.button(buf, 0, 0, icons.back, PREV, false);
+        ui.button(buf, area.width.saturating_sub(icons.forward.chars().count() as u16 + 2), 0, icons.forward, NEXT, false);
 
         let grid_x = area.width.saturating_sub(20) / 2;
         for (i, day) in ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"].iter().enumerate() {
@@ -156,17 +157,20 @@ impl Clock {
 
         // the next events of the month shown (from today in this month)
         let from = NaiveDate::from_ymd_opt(self.year, self.month, 1).map(|first| first.max(today)).unwrap_or(today);
-        let list_top = 10u16;
+        let list_top = 11u16;
         let list_end = area.height.saturating_sub(1);
+        if list_end > list_top && ctx.state::<Calendar>().is_some_and(|c| c.configured) {
+            ui.heading(buf, 0, list_top - 1, area.width, icons.event, "Events");
+        }
         let upcoming = events.iter().filter(|(start, ..)| start.date() >= from && start.date().month() == from.month() && start.date().year() == from.year());
         for (row, (start, all_day, summary)) in upcoming.take(list_end.saturating_sub(list_top) as usize).enumerate() {
-            let when = if *all_day { start.format("%d").to_string() } else { start.format("%d %H:%M").to_string() };
-            let line = Line::from(vec![Span::styled(format!("{when:<9}"), theme.dimmed()), Span::styled(summary.clone(), theme.text())]);
-            buf.set_line(1, list_top + row as u16, &line, area.width.saturating_sub(1));
+            let when = if *all_day { start.format("%a %d").to_string() } else { start.format("%a %d %H:%M").to_string() };
+            let icon = Span::styled(icons.dot, Style::new().fg(theme.yellow));
+            ui.item(buf, Rect::new(0, list_top + row as u16, area.width, 1), icon, ui.text(summary.clone()), ui.dim(when), u64::MAX, false);
         }
 
         if area.height > 0 {
-            let footer = Local::now().format("%A %d %B, %H:%M").to_string();
+            let footer = format!("{}  {}", icons.calendar, Local::now().format("%A %d %B, %H:%M"));
             let y = area.height - 1;
             let x = area.width.saturating_sub(footer.chars().count() as u16) / 2;
             buf.set_stringn(x, y, &footer, area.width as usize, theme.dimmed());
@@ -229,8 +233,8 @@ impl RashellWidget for Clock {
             Event::Click { .. } | Event::Activate { .. } => {
                 self.today();
                 // room for the next events when there are calendars
-                let rows = if ctx.state::<Calendar>().is_some_and(|c| c.configured) { 16 } else { 11 };
-                ctx.toggle_popup(PopupSpec::new("calendar", (26, rows)));
+                let rows = if ctx.state::<Calendar>().is_some_and(|c| c.configured) { 17 } else { 11 };
+                ctx.toggle_popup(PopupSpec::new(format!("{} Calendar", ctx.theme().icons().calendar), (30, rows)));
                 Redraw::Yes
             }
             _ => Redraw::No,
@@ -305,9 +309,12 @@ mod tests {
         let start = Local.from_local_datetime(&soon).single().unwrap().timestamp();
         let event = Event { start, end: None, all_day: false, summary: "Late call".into(), location: String::new(), calendar: "work".into() };
         h.state(StateUpdate::Calendar(Calendar { configured: true, events: vec![event] }));
-        let popup = h.open(SurfaceKind::Popup { parent: None, output: None }, (26, 16));
+        let popup = h.open(SurfaceKind::Popup { parent: None, output: None }, (30, 17));
         let shown = text(&h.render(popup)).join("\n");
         assert!(shown.contains("23:30") && shown.contains("Late call"), "{shown}");
+        h.nerd();
+        let title = format!("{} Calendar", h.ctx().theme().icons().calendar);
+        h.preview(popup, &title, "calendar");
         h.assert_popup_any_size();
     }
 

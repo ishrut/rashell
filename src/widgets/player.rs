@@ -61,7 +61,6 @@ pub enum Message {
 const PREV: u64 = 1;
 const PLAY: u64 = 2;
 const NEXT: u64 = 3;
-const CYCLE: u64 = 4;
 const SEEK: u64 = 5;
 
 pub struct Player {
@@ -128,7 +127,7 @@ impl Player {
         let area = buf.area;
         let media = ctx.state::<Media>();
         let Some(p) = media.and_then(Media::current) else {
-            buf.set_stringn(0, 0, "nothing is playing", area.width as usize, theme.dimmed());
+            ui.empty(buf, area, theme.icons().music, "Nothing is playing");
             return;
         };
         let players = media.map_or(0, |m| m.players.len());
@@ -141,17 +140,22 @@ impl Player {
                 if self.art == "image" { ui.image(buf, rect, id) } else { ui.image_blocks(buf, rect, id) }
                 ART.0 + 2
             }
-            _ => 0,
+            // the margin rows have
+            _ => 1,
         };
         let full = area;
         let area = Rect::new(text_x, 0, area.width.saturating_sub(text_x), area.height);
         let w = area.width as usize;
         let icons = theme.icons();
+        let with_icon = |icon: &str, text: &str, style: Style| {
+            let shown = if text.is_empty() { String::new() } else { ellipsize(text, w.saturating_sub(3)) };
+            Line::from(vec![Span::styled(format!("{icon}  "), Style::new().fg(theme.accent)), Span::styled(shown, style)])
+        };
         let lines = [
-            Line::from(vec![Span::styled(format!("{} ", icons.music), Style::new().fg(theme.magenta)), ui.dim(format!("{} ({index}/{players})", p.identity))]),
-            Line::from(Span::styled(ellipsize(if p.title.is_empty() { "unknown title" } else { &p.title }, w), theme.text().add_modifier(Modifier::BOLD))),
-            Line::from(Span::styled(ellipsize(&p.artist, w), Style::new().fg(theme.accent))),
-            Line::from(ui.dim(ellipsize(&p.album, w))),
+            Line::from(vec![Span::styled(format!("{}  ", icons.music), Style::new().fg(theme.accent)), ui.dim(format!("{} · {index}/{players}", p.identity))]),
+            Line::from(Span::styled(ellipsize(if p.title.is_empty() { "Unknown title" } else { &p.title }, w), theme.text().add_modifier(Modifier::BOLD))),
+            if p.artist.is_empty() { Line::default() } else { with_icon(icons.artist, &p.artist, theme.text()) },
+            if p.album.is_empty() { Line::default() } else { with_icon(icons.album, &p.album, theme.dimmed()) },
         ];
         for (y, line) in lines.iter().enumerate() {
             if (y as u16) < area.height {
@@ -176,18 +180,20 @@ impl Player {
             x += ui.button(buf, x, 7, &format!(" {} ", icons.prev), PREV, false) + 1;
             x += ui.button(buf, x, 7, &format!(" {state} "), PLAY, true) + 1;
             ui.button(buf, x, 7, &format!(" {} ", icons.next), NEXT, false);
-            if players > 1 {
-                ui.button(buf, area.right().saturating_sub(5), 7, "tab", CYCLE, false);
-            }
         }
         // the players to pick from
-        if let Some(media) = media.filter(|m| m.players.len() > 1 && full.height > 8) {
-            let mut x = 0;
+        if let Some(media) = media.filter(|m| m.players.len() > 1 && full.height > 10) {
+            let mut x = 1;
             for (i, player) in media.players.iter().enumerate() {
                 let label = format!("{} {}", i + 1, ellipsize(&player.identity, 14));
-                x += ui.button(buf, x, full.height - 1, &label, PICK + i as u64, player.id == p.id) + 1;
+                x += ui.button(buf, x, 9, &label, PICK + i as u64, player.id == p.id) + 1;
             }
         }
+        let mut hints = vec![("space", "play"), ("←→", "skip")];
+        if players > 1 {
+            hints.push(("tab", "next player"));
+        }
+        ui.hints(buf, full.bottom().saturating_sub(1), &hints);
     }
 }
 
@@ -226,7 +232,6 @@ impl RashellWidget for Player {
                     Some(PREV) => Self::control(ctx, Control::Previous),
                     Some(PLAY) => Self::control(ctx, Control::PlayPause),
                     Some(NEXT) => Self::control(ctx, Control::Next),
-                    Some(CYCLE) => ctx.act_or_log(MediaAction::Cycle),
                     Some(hit) if hit >= PICK => {
                         if let Some(player) = ctx.state::<Media>().and_then(|m| m.players.get((hit - PICK) as usize)).cloned() {
                             ctx.act_or_log(MediaAction::Select(player.id));
@@ -268,7 +273,7 @@ impl RashellWidget for Player {
                 Redraw::No
             }
             Event::Click { .. } | Event::Activate { .. } => {
-                ctx.toggle_popup(PopupSpec::new("player", (62, 10)));
+                ctx.toggle_popup(PopupSpec::new(format!("{} Player", ctx.theme().icons().music), (62, 12)));
                 Redraw::No
             }
             Event::Scroll { steps, .. } => {
@@ -334,7 +339,7 @@ mod tests {
         assert!(text(&h.render_bar((60, 1)))[0].contains("Song - Band"));
         let popup = h.open(SurfaceKind::Popup { parent: None, output: None }, (46, 8));
         let shown = text(&h.render(popup)).join("\n");
-        assert!(shown.contains("1:01") && shown.contains("3:00") && shown.contains("Spotify (1/1)"), "{shown}");
+        assert!(shown.contains("1:01") && shown.contains("3:00") && shown.contains("Spotify · 1/1"), "{shown}");
     }
 
     #[test]
@@ -351,9 +356,12 @@ mod tests {
         media.players.push(other);
         let mut h = Harness::<Player>::new("{}");
         h.state(StateUpdate::Media(media));
-        let popup = h.open(SurfaceKind::Popup { parent: None, output: None }, (62, 10));
+        let popup = h.open(SurfaceKind::Popup { parent: None, output: None }, (62, 12));
         let shown = text(&h.render(popup));
-        assert!(shown[9].contains("1 Spotify") && shown[9].contains("2 mpv"), "{shown:?}");
+        assert!(shown[9].contains("1 Spotify") && shown[9].contains("2 mpv") && shown[11].contains("next player"), "{shown:?}");
+        h.nerd();
+        let title = format!("{} Player", h.ctx().theme().icons().music);
+        h.preview(popup, &title, "player");
         h.assert_popup_any_size();
     }
 }

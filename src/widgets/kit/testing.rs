@@ -130,6 +130,47 @@ impl<W: RashellWidget> Harness<W> {
         requested.into_iter().map(|(parent, spec)| self.open(SurfaceKind::Popup { parent, output: None }, spec.size)).collect()
     }
 
+    /// Draws with the Nerd Font icons, for [`preview`](Self::preview).
+    pub fn nerd(&mut self) -> &mut Self {
+        let theme = crate::widgets::kit::Theme { icon_set: crate::widgets::kit::icons::IconSet::Nerd, ..Default::default() };
+        self.runtime.host(&mut self.ctx, HostMsg::Theme(theme), &mut BTreeSet::new());
+        self
+    }
+
+    /// With `RASHELL_PREVIEW_DIR` set, renders a surface the way the shell
+    /// shows a popup (in its border, `title` on it) with the real fonts, to
+    /// `<dir>/<name>.png`. Needs a GPU; does nothing otherwise.
+    pub fn preview(&mut self, surface: SurfaceId, title: &str, name: &str) {
+        use ratatui::style::{Modifier, Style};
+        use ratatui::text::Span;
+        use ratatui::widgets::{Block, BorderType, Widget};
+        let Some(dir) = std::env::var_os("RASHELL_PREVIEW_DIR").map(std::path::PathBuf::from) else { return };
+        let content = self.render(surface);
+        let theme = *self.ctx.theme();
+        let area = ratatui::layout::Rect::new(0, 0, content.area.width + 2, content.area.height + 2);
+        let mut buf = Buffer::empty(area);
+        buf.set_style(area, Style::new().bg(theme.bg).fg(theme.fg));
+        Block::bordered()
+            .border_type(BorderType::Rounded)
+            .border_style(Style::new().fg(theme.accent))
+            .title(Span::styled(format!(" {title} "), Style::new().fg(theme.accent).add_modifier(Modifier::BOLD)))
+            .render(area, &mut buf);
+        for y in 0..content.area.height {
+            for x in 0..content.area.width {
+                if let (Some(src), Some(dst)) = (content.cell((x, y)), buf.cell_mut((x + 1, y + 1))) {
+                    crate::widgets::blit(dst, src);
+                }
+            }
+        }
+        let config = crate::core::config::Config::default();
+        let builder = crate::ui::builder(&config, "rashell-preview", config.font_size);
+        let Ok(mut offscreen) = raclettui::offscreen::Offscreen::new(&builder) else { return };
+        let _ = std::fs::create_dir_all(&dir);
+        if let Ok(image) = offscreen.render(&buf) {
+            let _ = image.save_png(dir.join(format!("{name}.png")));
+        }
+    }
+
     /// Renders a popup surface at many sizes; panics if drawing does.
     pub fn assert_popup_any_size(&mut self) -> &mut Self {
         for max in [(0, 0), (1, 1), (3, 2), (10, 4), (24, 11), (60, 24), (120, 40)] {

@@ -7,7 +7,7 @@ use crate::widgets::kit::api::network::{AccessPoint, Enterprise, HotspotConfig, 
 use crate::widgets::kit::api::{NetworkScan, Shell};
 use crate::widgets::kit::icons::signal_bars;
 use crate::widgets::kit::prelude::*;
-use crate::widgets::kit::ui::{ellipsize, scroll_offset};
+use crate::widgets::kit::ui::{ellipsize, scroll_offset, scrollbar};
 use crate::widgets::kit::RequestId;
 
 use crate::widgets::Meta;
@@ -176,89 +176,98 @@ impl NetworkWidget {
     fn popup(&mut self, ctx: &Ctx<Self>, buf: &mut Buffer, ui: &mut Ui) {
         let theme = *ui.theme();
         let area = buf.area;
+        let icons = theme.icons();
         let Some(net) = Self::network(ctx).cloned() else {
-            buf.set_stringn(0, 0, "NetworkManager is unavailable", area.width as usize, theme.dimmed());
+            ui.empty(buf, area, icons.offline, "NetworkManager is unavailable");
             return;
         };
+        // the devices, with what they're connected to
         let mut y = 0;
         for device in net.devices.iter().filter(|d| d.kind != "other") {
             if y >= area.height {
                 return;
             }
-            let color = if device.state == "connected" { theme.green } else { theme.dim };
-            let conn = if device.connection.is_empty() { "-".to_string() } else { device.connection.clone() };
-            let line = Line::from(vec![
-                Span::styled(format!("{:<9}", device.kind), Style::new().fg(theme.accent)),
-                Span::styled(format!("{:<13}", ellipsize(&device.state, 12)), Style::new().fg(color)),
-                ui.text(ellipsize(&conn, area.width.saturating_sub(36) as usize)),
-            ]);
-            buf.set_line(0, y, &line, area.width);
-            if device.state == "connected" {
+            let connected = device.state == "connected";
+            let icon = if device.kind == "wifi" { icons.wifi } else { icons.ethernet };
+            let icon = Span::styled(icon, Style::new().fg(if connected { theme.green } else { theme.dim }));
+            let label = if device.connection.is_empty() { device.kind.clone() } else { device.connection.clone() };
+            let row = Rect::new(0, y, area.width, 1);
+            let detail = if connected { Span::raw("") } else { ui.dim(device.state.clone()) };
+            ui.item(buf, row, icon, if connected { ui.text(label) } else { ui.dim(label) }, detail, u64::MAX, false);
+            if connected {
                 let id = self.hit(Hit::Disconnect(device.name.clone()));
-                ui.button(buf, area.width.saturating_sub(12), y, "disconnect", id, false);
+                let label = format!("{} disconnect", icons.disconnect);
+                ui.button(buf, area.width.saturating_sub(label.chars().count() as u16 + 3), y, &label, id, false);
             }
             y += 1;
         }
 
         y += 1;
-        let mut x = 0;
+        let mut x = 1;
         if net.devices.iter().any(|d| d.kind == "wifi") {
             let id = self.hit(Hit::Wifi);
-            x += ui.button(buf, x, y, if net.wifi_enabled { "wi-fi: on" } else { "wi-fi: off" }, id, net.wifi_enabled) + 1;
+            let wifi = if net.wifi_enabled { format!("{} wi-fi", icons.wifi) } else { format!("{} wi-fi off", icons.wifi_off) };
+            x += ui.button(buf, x, y, &wifi, id, net.wifi_enabled) + 1;
             let id = self.hit(Hit::Hotspot);
-            x += ui.button(buf, x, y, if net.hotspot { "hotspot: on" } else { "hotspot" }, id, net.hotspot) + 1;
+            x += ui.button(buf, x, y, &format!("{} hotspot", icons.hotspot), id, net.hotspot) + 1;
         }
         for vpn in &net.vpns {
             let id = self.hit(Hit::Vpn(vpn.name.clone(), vpn.active));
-            x += ui.button(buf, x, y, &format!("vpn {}", ellipsize(&vpn.name, 12)), id, vpn.active) + 1;
+            x += ui.button(buf, x, y, &format!("{} {}", icons.vpn, ellipsize(&vpn.name, 12)), id, vpn.active) + 1;
         }
         y += 2;
 
         if let Some(prompt) = &self.prompt {
             let (title, field, masked) = match prompt {
-                Prompt::Password { ssid, text } => (format!("password for {ssid}"), text.clone(), true),
-                Prompt::Hotspot { text } => ("hotspot password (8+ characters)".to_string(), text.clone(), true),
-                Prompt::Enterprise { ssid, identity, on_password: false, .. } => (format!("identity for {ssid}"), identity.clone(), false),
-                Prompt::Enterprise { ssid, password, .. } => (format!("password for {ssid}"), password.clone(), true),
+                Prompt::Password { ssid, text } => (format!("Password for {ssid}"), text.clone(), true),
+                Prompt::Hotspot { text } => ("Hotspot password (8+ characters)".to_string(), text.clone(), true),
+                Prompt::Enterprise { ssid, identity, on_password: false, .. } => (format!("Identity for {ssid}"), identity.clone(), false),
+                Prompt::Enterprise { ssid, password, .. } => (format!("Password for {ssid}"), password.clone(), true),
             };
+            ui.heading(buf, 0, y, area.width, icons.lock, &title);
             let shown = if masked { "•".repeat(field.chars().count()) } else { field };
-            let lines = [
-                Line::from(ui.text(title)),
-                Line::from(vec![Span::styled("> ", Style::new().fg(theme.accent)), ui.text(shown), Span::styled("▏", Style::new().fg(theme.accent))]),
-                Line::from(ui.dim("enter to continue · esc to cancel")),
-            ];
-            for (i, line) in lines.iter().enumerate() {
-                if y + (i as u16) < area.height {
-                    buf.set_line(0, y + i as u16, line, area.width);
-                }
+            let field_row = Rect::new(0, y + 2, area.width, 1).intersection(area);
+            buf.set_style(field_row, Style::new().bg(theme.surface));
+            let line = Line::from(vec![ui.text(format!(" {shown}")), Span::styled("▏", Style::new().fg(theme.accent))]);
+            if !field_row.is_empty() {
+                buf.set_line(0, field_row.y, &line, area.width);
             }
+            ui.hints(buf, area.bottom().saturating_sub(1), &[(icons.enter, "continue"), ("esc", "cancel")]);
             return;
         }
 
-        let list_h = area.height.saturating_sub(y + 1) as usize;
+        if !net.access_points.is_empty() || net.wifi_enabled {
+            ui.heading(buf, 0, y, area.width, icons.wifi, "Wi-Fi networks");
+            y += 1;
+        }
+        let list_h = area.height.saturating_sub(y + 2) as usize;
         self.selected = self.selected.min(net.access_points.len().saturating_sub(1));
         let first = scroll_offset(&mut self.offset, self.selected, list_h);
-        let set = theme.icons();
+        let width = area.width.saturating_sub(u16::from(net.access_points.len() > list_h));
+        scrollbar(buf, Rect::new(width, y, 1, list_h as u16), first, list_h, net.access_points.len(), theme.accent, theme.border);
         for (row, (i, ap)) in net.access_points.iter().enumerate().skip(first).take(list_h).enumerate() {
-            let bars = signal_bars(theme.icon_set, ap.signal);
-            let flags = format!("{}{}", if ap.secure { set.lock } else { " " }, if ap.saved { "★" } else { " " });
-            let color = if ap.in_use { theme.green } else { theme.fg };
-            let name_w = area.width.saturating_sub(12) as usize;
-            let line = Line::from(vec![
-                Span::styled(format!(" {bars} "), Style::new().fg(color)),
-                Span::styled(format!("{:<name_w$}", ellipsize(&ap.ssid, name_w)), Style::new().fg(color)),
-                ui.dim(flags),
-            ]);
+            let color = if ap.in_use { theme.green } else { theme.accent };
+            let icon = Span::styled(signal_bars(theme.icon_set, ap.signal), Style::new().fg(color));
+            let mut detail = String::new();
+            if ap.saved {
+                detail.push_str(icons.star);
+                detail.push_str("  ");
+            }
+            if ap.secure {
+                detail.push_str(icons.lock);
+            }
+            let label = if ap.in_use { Span::styled(ap.ssid.clone(), Style::new().fg(theme.green)) } else { ui.text(ap.ssid.clone()) };
             let id = self.hit(Hit::AccessPoint(i));
-            ui.row(buf, Rect::new(0, y + row as u16, area.width, 1), line, id, i == self.selected);
+            ui.item(buf, Rect::new(0, y + row as u16, width, 1), icon, label, ui.dim(detail.trim_end().to_string()), id, i == self.selected);
         }
-        if net.access_points.is_empty() && net.wifi_enabled && y < area.height {
-            buf.set_stringn(0, y, "scanning…", area.width as usize, theme.dimmed());
+        if net.access_points.is_empty() && net.wifi_enabled {
+            ui.empty(buf, Rect::new(0, y, area.width, list_h as u16), icons.refresh, "Looking for networks…");
         }
-        if let Some(message) = self.message.as_ref().or(net.message.as_ref())
-            && area.height > 0
-        {
-            buf.set_stringn(0, area.height - 1, ellipsize(message, area.width as usize), area.width as usize, Style::new().fg(theme.yellow));
+        match self.message.as_ref().or(net.message.as_ref()) {
+            Some(message) if area.height > 0 => {
+                buf.set_stringn(1, area.height - 1, ellipsize(message, area.width.saturating_sub(1) as usize), area.width as usize, Style::new().fg(theme.yellow));
+            }
+            _ => ui.hints(buf, area.bottom().saturating_sub(1), &[(icons.enter, "connect"), ("esc", "close")]),
         }
     }
 }
@@ -346,7 +355,7 @@ impl RashellWidget for NetworkWidget {
                 Redraw::Yes
             }
             Event::Click { .. } | Event::Activate { .. } => {
-                let mut spec = PopupSpec::new("network", (56, 20));
+                let mut spec = PopupSpec::new(format!("{} Network", ctx.theme().icons().wifi), (56, 22));
                 // Esc first cancels a password prompt
                 spec.esc_closes = false;
                 ctx.toggle_popup(spec);
@@ -410,9 +419,12 @@ mod tests {
         let mut h = Harness::<NetworkWidget>::new("{}");
         h.state(state());
         assert!(text(&h.render_bar((40, 1)))[0].contains("home"));
-        let popup = h.open(SurfaceKind::Popup { parent: None, output: None }, (56, 20));
+        let popup = h.open(SurfaceKind::Popup { parent: None, output: None }, (56, 22));
         let list = text(&h.render(popup)).join("\n");
-        assert!(list.contains("cafe") && list.contains("vpn office"), "{list}");
+        assert!(list.contains("cafe") && list.contains("office") && list.contains("Wi-Fi networks"), "{list}");
+        h.nerd();
+        let title = format!("{} Network", h.ctx().theme().icons().wifi);
+        h.preview(popup, &title, "network");
         // select cafe, which needs a password
         h.input(popup, Input::Key(Key::new(KeyCode::Down)));
         h.input(popup, Input::Key(Key::new(KeyCode::Enter)));
@@ -420,12 +432,12 @@ mod tests {
             h.input(popup, Input::Key(Key::new(KeyCode::Char(c))));
         }
         let shown = text(&h.render(popup)).join("\n");
-        assert!(shown.contains("password for cafe") && shown.contains("••••••") && !shown.contains("secret"), "{shown}");
+        assert!(shown.contains("Password for cafe") && shown.contains("••••••") && !shown.contains("secret"), "{shown}");
         h.input(popup, Input::Key(Key::new(KeyCode::Esc)));
         assert!(h.widget().prompt.is_none());
         // an enterprise network asks for an identity first
         h.input(popup, Input::Key(Key::new(KeyCode::Down)));
         h.input(popup, Input::Key(Key::new(KeyCode::Enter)));
-        assert!(text(&h.render(popup)).join("\n").contains("identity for work"));
+        assert!(text(&h.render(popup)).join("\n").contains("Identity for work"));
     }
 }

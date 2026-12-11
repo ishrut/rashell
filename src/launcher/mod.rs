@@ -511,7 +511,7 @@ fn show(config: &Config, close: &AtomicBool, backend: &mut Providers) -> Result<
                     .style(Style::new().bg(theme.bg).fg(theme.fg));
                 if layout != LauncherLayout::Spotlight {
                     block = block
-                        .title(Span::styled(" launch ", Style::new().fg(theme.accent).add_modifier(Modifier::BOLD)))
+                        .title(Span::styled(format!(" {} Launch ", crate::widgets::kit::icons::get(config.icons).launcher), Style::new().fg(theme.accent).add_modifier(Modifier::BOLD)))
                         .title_bottom(Line::from(Span::styled(hint, Style::new().fg(theme.dim))).centered());
                 }
                 let inner = block.inner(area);

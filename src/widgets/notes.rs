@@ -284,14 +284,14 @@ impl RashellWidget for Notes {
             }
             // a click on the panel opens the editor, in the middle of the screen
             Event::Click { surface, .. } if !popup(ctx, surface) => {
-                let mut spec = PopupSpec::new("notes", EDITOR);
+                let mut spec = PopupSpec::new(format!("{} Notes", ctx.theme().icons().pencil), EDITOR);
                 spec.autoclose = false;
                 spec.esc_closes = false;
                 ctx.toggle_popup(spec);
                 Redraw::No
             }
             Event::Activate { .. } => {
-                let mut spec = PopupSpec::new("notes", EDITOR);
+                let mut spec = PopupSpec::new(format!("{} Notes", ctx.theme().icons().pencil), EDITOR);
                 spec.autoclose = false;
                 spec.esc_closes = false;
                 ctx.toggle_popup(spec);

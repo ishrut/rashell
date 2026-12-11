@@ -51,6 +51,18 @@ impl Entry {
         }
     }
 
+    fn icon(self, icons: &Icons) -> &'static str {
+        match self {
+            Entry::Lock => icons.lock,
+            Entry::MonitorsOff => icons.monitor_off,
+            Entry::Suspend => icons.sleep,
+            Entry::Hibernate => icons.hibernate,
+            Entry::Logout => icons.logout,
+            Entry::Reboot => icons.reboot,
+            Entry::Poweroff => icons.power,
+        }
+    }
+
     /// Asks for confirmation: a second click.
     fn dangerous(self) -> bool {
         matches!(self, Entry::Logout | Entry::Reboot | Entry::Poweroff)
@@ -167,7 +179,7 @@ impl RashellWidget for Power {
                 Redraw::Yes
             }
             Event::Click { .. } | Event::Activate { .. } => {
-                let mut spec = PopupSpec::new("power", (28, self.entries.len() as u16 + 1));
+                let mut spec = PopupSpec::new(format!("{} Power", ctx.theme().icons().power), (30, self.entries.len() as u16 + 2));
                 // Esc first cancels a countdown
                 spec.esc_closes = false;
                 ctx.toggle_popup(spec);
@@ -215,14 +227,19 @@ impl RashellWidget for Power {
             ui.segment(buf, 0, 0, &[Span::styled(format!(" {} ", theme.icons().power), Style::new().fg(theme.red))], Some(0));
             return;
         }
+        let icons = theme.icons();
         for (i, entry) in self.entries.iter().enumerate() {
-            let line = if let Some((_, left)) = self.countdown.filter(|(c, _)| *c == i) {
-                Line::from(Span::styled(format!(" {} in {left}… (click: now)", entry.label()), Style::new().fg(theme.red)))
-            } else {
-                Line::from(ui.text(format!(" {}", entry.label())))
+            // what can't be undone is red
+            let color = if entry.dangerous() { theme.red } else { theme.accent };
+            let icon = Span::styled(entry.icon(icons), Style::new().fg(color));
+            let detail = match self.countdown.filter(|(c, _)| *c == i) {
+                Some((_, left)) => Span::styled(format!("in {left}s"), Style::new().fg(theme.red)),
+                None => Span::raw(""),
             };
-            ui.row(buf, Rect::new(0, i as u16, buf.area.width, 1), line, i as u64, i == self.selected);
+            ui.item(buf, Rect::new(0, i as u16, buf.area.width, 1), icon, ui.text(entry.label()), detail, i as u64, i == self.selected);
         }
+        let hints = if self.countdown.is_some() { [(icons.enter, "now"), ("esc", "cancel")] } else { [(icons.enter, "run"), ("esc", "close")] };
+        ui.hints(buf, buf.area.bottom().saturating_sub(1), &hints);
     }
 }
 
@@ -238,15 +255,29 @@ mod tests {
         Harness::<Power>::new(r#"{"hibernate":true}"#).assert_popup_any_size();
     }
 
+    /// `RASHELL_PREVIEW_DIR=/tmp/out cargo test popup_preview` writes it as a PNG.
+    #[test]
+    fn popup_preview() {
+        let mut h = Harness::<Power>::new(r#"{"hibernate":true}"#);
+        h.nerd();
+        let popup = h.open(SurfaceKind::Popup { parent: None, output: None }, (30, 9));
+        let title = format!("{} Power", h.ctx().theme().icons().power);
+        h.preview(popup, &title, "power");
+        h.render(popup);
+        h.input(popup, Input::Click { x: 1, y: 5, button: Button::Left });
+        h.preview(popup, &title, "power-countdown");
+    }
+
     #[test]
     fn dangerous_entries_count_down() {
         let mut h = Harness::<Power>::new("{}");
         let popup = h.open(SurfaceKind::Popup { parent: None, output: None }, (28, 7));
         h.render(popup);
         h.input(popup, Input::Click { x: 1, y: 4, button: Button::Left });
-        assert!(text(&h.render(popup))[4].contains("reboot in 5"), "{:?}", text(&h.render(popup)));
+        let rows = text(&h.render(popup));
+        assert!(rows[4].contains("reboot") && rows[4].contains("in 5s"), "{rows:?}");
         h.event(Event::Timer(crate::widgets::kit::TimerId(1)));
-        assert!(text(&h.render(popup))[4].contains("reboot in 4"));
+        assert!(text(&h.render(popup))[4].contains("in 4s"));
         // Esc cancels
         h.input(popup, Input::Key(Key::new(KeyCode::Esc)));
         assert!(!text(&h.render(popup))[4].contains(" in "));

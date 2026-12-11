@@ -71,6 +71,7 @@ pub use widget::{Event, RashellWidget, Redraw};
 #[allow(unused_imports)]
 pub mod prelude {
     pub use super::api::{self, Action, CompositorAction, ShellAction, Topic};
+    pub use super::icons::Icons;
     pub use super::image::{ImageId, ImageSource};
     pub use super::launcher::{Item, Query, fuzzy};
     pub use super::{Button, Ctx, Event, Key, KeyCode, Level, PopupSpec, RashellWidget, Redraw, SurfaceId, SurfaceInfo, SurfaceKind, Theme, Ui};

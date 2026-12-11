@@ -8,20 +8,21 @@ impl ControlCenter {
         let theme = *ui.theme();
         let area = buf.area;
         let Some(shell) = ctx.state::<Shell>() else { return };
+        let icons = theme.icons();
         let mut y = 2;
         if y < area.height {
-            buf.set_stringn(1, y, "mode", 6, theme.dimmed());
-            let mut x = 7;
+            let mut x = 1;
             for (i, mode) in MODES.iter().enumerate() {
-                x += ui.button(buf, x, y, mode, id(THEME_MODE, i), shell.theme_mode == *mode) + 1;
+                let icon = if *mode == "dark" { icons.moon } else { icons.sun };
+                x += ui.button(buf, x, y, &format!("{icon} {mode}"), id(THEME_MODE, i), shell.theme_mode == *mode) + 1;
             }
             if shell.theme_chosen {
-                let label = "back to config";
-                ui.button(buf, area.width.saturating_sub(label.len() as u16 + 3), y, label, id(THEME_RESET, 0), false);
+                let label = format!("{} back to config", icons.refresh);
+                ui.button(buf, area.width.saturating_sub(label.chars().count() as u16 + 3), y, &label, id(THEME_RESET, 0), false);
             }
         }
         y += 2;
-        heading(buf, y, "palettes", &theme);
+        ui.heading(buf, 0, y, area.width, icons.palette, "Palettes");
         y += 1;
         let rows = area.height.saturating_sub(y) as usize;
         let total = shell.palettes.len();

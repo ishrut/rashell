@@ -5,44 +5,45 @@ use super::*;
 impl ControlCenter {
     pub(super) fn draw_audio(&self, ctx: &Ctx<Self>, buf: &mut Buffer, ui: &mut Ui) {
         let theme = *ui.theme();
+        let icons = theme.icons();
         let area = buf.area;
         let Some(audio) = ctx.state::<Audio>() else { return };
         if !audio.available {
-            heading(buf, 3, "PipeWire isn't running", &theme);
+            ui.empty(buf, Rect::new(0, 2, area.width, area.height.saturating_sub(2)), icons.muted, "PipeWire isn't running");
             return;
         }
+        let level = |volume: f32, muted: bool| if muted { "muted".to_string() } else { format!("{:.0}%", volume * 100.0) };
         let mut y = 2;
         let mut row = 0;
-        for (title, list, kind) in [("outputs", &audio.sinks, SINK), ("inputs", &audio.sources, SOURCE)] {
-            heading(buf, y, title, &theme);
+        for (icon, title, list, kind) in [(icons.speaker, "Outputs", &audio.sinks, SINK), (icons.mic, "Inputs", &audio.sources, SOURCE)] {
+            ui.heading(buf, 0, y, area.width, icon, title);
             y += 1;
             for (i, device) in list.iter().enumerate() {
                 if y >= area.height {
                     return;
                 }
-                let mark = if device.is_default { Span::styled(" ● ", Style::new().fg(theme.green)) } else { ui.dim(" ○ ") };
-                let volume = if device.muted { "muted".to_string() } else { format!("{:.0}%", device.volume * 100.0) };
-                let name = ellipsize(&device.description, (area.width as usize).saturating_sub(12));
-                ui.row(buf, Rect::new(0, y, area.width, 1), Line::from(vec![mark, ui.text(name), ui.dim(format!("  {volume}"))]), id(kind, i), row == self.selected);
+                // the default device is green
+                let color = if device.is_default { theme.green } else { theme.dim };
+                let detail = ui.dim(level(device.volume, device.muted));
+                ui.item(buf, Rect::new(0, y, area.width, 1), Span::styled(icon, Style::new().fg(color)), ui.text(device.description.clone()), detail, id(kind, i), row == self.selected);
                 y += 1;
                 row += 1;
             }
             y += 1;
         }
-        heading(buf, y, "applications", &theme);
+        ui.heading(buf, 0, y, area.width, icons.music, "Applications");
         y += 1;
         for (i, stream) in audio.streams.iter().enumerate() {
             if y >= area.height {
                 return;
             }
-            let dir = if stream.direction == Direction::Record { theme.icons().mic } else { theme.icons().volume };
-            let label = format!(" {dir} {}", ellipsize(&format!("{}: {}", stream.app, stream.title), (area.width as usize).saturating_sub(10)));
-            let volume = if stream.muted { "muted".to_string() } else { format!("{:.0}%", stream.volume * 100.0) };
-            ui.row(buf, Rect::new(0, y, area.width, 1), Line::from(vec![ui.text(label), ui.dim(format!("  {volume}"))]), id(STREAM, i), false);
+            let icon = if stream.direction == Direction::Record { icons.mic } else { icons.music };
+            let label = if stream.title.is_empty() { stream.app.clone() } else { format!("{}: {}", stream.app, stream.title) };
+            ui.item(buf, Rect::new(0, y, area.width, 1), Span::styled(icon, Style::new().fg(theme.accent)), ui.text(label), ui.dim(level(stream.volume, stream.muted)), id(STREAM, i), false);
             y += 1;
         }
-        if audio.streams.is_empty() && y < area.height {
-            buf.set_stringn(1, y, "no application plays or records", area.width as usize, theme.dimmed());
+        if audio.streams.is_empty() {
+            ui.empty(buf, Rect::new(0, y, area.width, area.height.saturating_sub(y)), icons.music, "Nothing plays or records");
         }
     }
 }

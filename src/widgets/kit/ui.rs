@@ -1,4 +1,6 @@
-//! Drawing helpers that look like the rest of the shell.
+//! Drawing helpers that look like the rest of the shell, following
+//! `docs/design/ui-style.md`: list rows, section headings, buttons, key
+//! hints and empty states.
 //!
 //! The helpers follow the shell's [`Theme`] and are part of the stable API:
 //! their signatures don't change within an API version. Plain ratatui
@@ -155,13 +157,110 @@ impl Ui {
         if rect.is_empty() {
             return;
         }
-        // one highlight: the row under the pointer while the pointer is on
-        // the surface, the keyboard's selection otherwise
-        let highlighted = if self.hover.is_some() { self.hovered(rect) } else { selected };
+        let highlighted = self.highlighted(rect, selected);
         let style = if highlighted { self.theme.hover().add_modifier(Modifier::BOLD) } else { Style::new() };
         buf.set_style(rect, style);
         buf.set_line(rect.x, rect.y, &line, rect.width);
         self.hit(rect, id);
+    }
+
+    /// Whether a row is highlighted: the one under the pointer while the
+    /// pointer is on the surface, the keyboard's selection otherwise.
+    fn highlighted(&self, rect: Rect, selected: bool) -> bool {
+        if self.hover.is_some() { self.hovered(rect) } else { selected }
+    }
+
+    /// A list row: an icon in its own color, the label, and a dim detail
+    /// at the right edge; highlighted across its width, clickable as `id`.
+    /// Pass `Span::raw("")` for no detail.
+    #[allow(clippy::too_many_arguments)]
+    pub fn item(&mut self, buf: &mut Buffer, rect: Rect, icon: Span, label: Span, detail: Span, id: u64, selected: bool) {
+        let rect = rect.intersection(buf.area);
+        if rect.is_empty() {
+            return;
+        }
+        if self.highlighted(rect, selected) {
+            buf.set_style(rect, self.theme.hover());
+        }
+        // ` I  label ……… detail `: the icon gets two cells, Nerd glyphs draw wider
+        let icon_w = icon.content.chars().count().max(2) as u16;
+        let mut x = rect.x + 1;
+        if x < rect.right() {
+            buf.set_span(x, rect.y, &icon, rect.right() - x);
+        }
+        x += icon_w + 1;
+        let detail_w = detail.content.chars().count() as u16;
+        let detail_x = rect.right().saturating_sub(detail_w + 1);
+        let room = if detail_w > 0 { detail_x.saturating_sub(x + 1) } else { rect.right().saturating_sub(x + 1) };
+        if x < rect.right() && room > 0 {
+            let label = Span::styled(ellipsize(&label.content, room as usize), label.style);
+            buf.set_span(x, rect.y, &label, room);
+        }
+        if detail_w > 0 && detail_x > x {
+            buf.set_span(detail_x, rect.y, &detail, detail_w);
+        }
+        self.hit(rect, id);
+    }
+
+    /// A section heading across `width` cells: an accent icon, the name in
+    /// bold, and a rule to the edge.
+    pub fn heading(&mut self, buf: &mut Buffer, x: u16, y: u16, width: u16, icon: &str, text: &str) {
+        let rect = Rect::new(x, y, width, 1).intersection(buf.area);
+        if rect.is_empty() {
+            return;
+        }
+        let t = &self.theme;
+        let line = Line::from(vec![
+            Span::styled(format!("{icon}  "), Style::new().fg(t.accent)),
+            Span::styled(format!("{text} "), Style::new().fg(t.fg).add_modifier(Modifier::BOLD)),
+        ]);
+        let used = self::width(&line.spans).min(rect.width);
+        buf.set_line(rect.x, rect.y, &line, rect.width);
+        if rect.width > used {
+            buf.set_stringn(rect.x + used, rect.y, "─".repeat((rect.width - used) as usize), (rect.width - used) as usize, Style::new().fg(t.border));
+        }
+    }
+
+    /// A footer of key hints on row `y`: each key a small chip, its action
+    /// dim beside it, as many as fit.
+    pub fn hints(&mut self, buf: &mut Buffer, y: u16, keys: &[(&str, &str)]) {
+        if y >= buf.area.bottom() {
+            return;
+        }
+        let t = self.theme;
+        let rounded = t.icon_set == crate::widgets::kit::icons::IconSet::Nerd;
+        let style = crate::ui::ChipStyle { fg: t.accent, bg: t.surface, bold: false };
+        let mut x = buf.area.x + 1;
+        for (key, action) in keys {
+            let width = key.chars().count() as u16 + 2 + 1 + action.chars().count() as u16;
+            if x + width > buf.area.right() {
+                break;
+            }
+            let chip = crate::ui::chip(buf, x, y, key, style, rounded);
+            x += chip.width + 1;
+            buf.set_stringn(x, y, action, action.chars().count(), t.dimmed());
+            x += action.chars().count() as u16 + 2;
+        }
+    }
+
+    /// An empty state: a dim icon and a sentence, centered in `area`.
+    pub fn empty(&mut self, buf: &mut Buffer, area: Rect, icon: &str, text: &str) {
+        let area = area.intersection(buf.area);
+        if area.is_empty() {
+            return;
+        }
+        let dim = self.theme.dimmed();
+        let lines = [icon, text];
+        let top = area.y + area.height.saturating_sub(lines.len() as u16 + 1) / 2;
+        for (i, line) in lines.iter().enumerate() {
+            let y = top + (i as u16) * 2;
+            if y >= area.bottom() {
+                break;
+            }
+            let shown = ellipsize(line, area.width as usize);
+            let x = area.x + area.width.saturating_sub(shown.chars().count() as u16) / 2;
+            buf.set_stringn(x, y, shown, area.width as usize, dim);
+        }
     }
 
     /// Plain text.
@@ -269,6 +368,25 @@ mod tests {
             ui.button(&mut buf, 2, 0, "ok", 3, true);
             ui.row(&mut buf, Rect::new(0, 1, 50, 1), Line::from("row"), 4, false);
         }
+    }
+
+    #[test]
+    fn style_pieces_draw_at_any_size() {
+        for (w, h) in [(0, 0), (1, 1), (3, 2), (10, 3), (60, 12)] {
+            let mut buf = Buffer::empty(Rect::new(0, 0, w, h));
+            let mut ui = Ui::new(Theme::default(), Some(Position::new(1, 0)));
+            ui.item(&mut buf, Rect::new(0, 0, w, 1), Span::raw("I"), Span::raw("a long label"), Span::raw("detail"), 1, true);
+            ui.heading(&mut buf, 0, 1, w, "H", "Heading");
+            ui.hints(&mut buf, h.saturating_sub(1), &[("enter", "run"), ("esc", "close")]);
+            let area = buf.area;
+            ui.empty(&mut buf, area, "E", "Nothing here");
+        }
+        let mut buf = Buffer::empty(Rect::new(0, 0, 30, 1));
+        let mut ui = Ui::new(Theme::default(), None);
+        let area = buf.area;
+        ui.item(&mut buf, area, Span::raw("I"), Span::raw("label"), Span::raw("detail"), 1, false);
+        let row: String = buf.content().iter().map(|c| c.symbol()).collect();
+        assert_eq!(row, " I  label              detail ");
     }
 
     #[test]

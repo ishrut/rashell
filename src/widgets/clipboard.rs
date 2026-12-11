@@ -5,7 +5,7 @@
 use crate::widgets::kit::api::clipboard::{Clipboard, ClipboardAction};
 use crate::widgets::kit::launcher::{Item, Query, fuzzy};
 use crate::widgets::kit::prelude::*;
-use crate::widgets::kit::ui::{ellipsize, scroll_offset};
+use crate::widgets::kit::ui::{ellipsize, scroll_offset, scrollbar};
 
 use crate::widgets::{LauncherMeta, Meta};
 
@@ -52,25 +52,30 @@ impl ClipboardWidget {
     fn popup(&mut self, ctx: &Ctx<Self>, buf: &mut Buffer, ui: &mut Ui) {
         let theme = *ui.theme();
         let area = buf.area;
-        let prompt = Line::from(vec![Span::styled("> ", Style::new().fg(theme.accent)), ui.text(self.filter.clone()), Span::styled("▏", Style::new().fg(theme.accent))]);
+        let icons = theme.icons();
+        // the search field
+        let field = Rect::new(0, 0, area.width, 1).intersection(area);
+        buf.set_style(field, Style::new().bg(theme.surface));
+        let typed = if self.filter.is_empty() { ui.dim("Search the history") } else { ui.text(self.filter.clone()) };
+        let prompt = Line::from(vec![Span::styled(format!(" {}  ", icons.search), Style::new().fg(theme.accent)), typed, Span::styled("▏", Style::new().fg(theme.accent))]);
         buf.set_line(0, 0, &prompt, area.width);
-        let list_h = area.height.saturating_sub(3) as usize;
-        if self.matches.is_empty() && area.height > 2 {
+        let list = Rect::new(0, 2, area.width, area.height.saturating_sub(4));
+        if self.matches.is_empty() {
             let empty = ctx.state::<Clipboard>().is_none_or(|c| c.history.is_empty());
-            buf.set_stringn(0, 2, if empty { "the clipboard history is empty" } else { "no match" }, area.width as usize, theme.dimmed());
+            ui.empty(buf, list, icons.clipboard, if empty { "The clipboard history is empty" } else { "No match" });
         }
+        let list_h = list.height as usize;
         let first = scroll_offset(&mut self.offset, self.selected, list_h);
+        let width = area.width.saturating_sub(u16::from(self.matches.len() > list_h));
+        scrollbar(buf, Rect::new(width, list.y, 1, list.height), first, list_h, self.matches.len(), theme.accent, theme.border);
         for (row, (i, entry)) in self.matches.iter().enumerate().skip(first).take(list_h).enumerate() {
             let flat = entry.split_whitespace().collect::<Vec<_>>().join(" ");
             let lines = entry.lines().count();
-            let extra = if lines > 1 { format!(" +{}", lines - 1) } else { String::new() };
-            let width = (area.width as usize).saturating_sub(1 + extra.len());
-            let line = Line::from(vec![ui.text(" "), ui.text(ellipsize(&flat, width)), ui.dim(extra)]);
-            ui.row(buf, Rect::new(0, 2 + row as u16, area.width, 1), line, i as u64, i == self.selected);
+            let (icon, detail) = if lines > 1 { (icons.lines, format!("{lines} lines")) } else { (icons.text, String::new()) };
+            let icon = Span::styled(icon, Style::new().fg(theme.accent));
+            ui.item(buf, Rect::new(0, list.y + row as u16, width, 1), icon, ui.text(flat), ui.dim(detail), i as u64, i == self.selected);
         }
-        if area.height > 0 {
-            buf.set_stringn(0, area.height - 1, " type to filter · enter copy · del remove", area.width as usize, theme.dimmed());
-        }
+        ui.hints(buf, area.bottom().saturating_sub(1), &[(icons.enter, "copy"), ("del", "remove"), ("esc", "close")]);
     }
 }
 
@@ -128,7 +133,7 @@ impl RashellWidget for ClipboardWidget {
                 Redraw::Yes
             }
             Event::Click { .. } | Event::Activate { .. } => {
-                let mut spec = PopupSpec::new("clipboard", (56, 18));
+                let mut spec = PopupSpec::new(format!("{} Clipboard", ctx.theme().icons().clipboard), (56, 18));
                 spec.esc_closes = false;
                 ctx.toggle_popup(spec);
                 Redraw::No
@@ -203,11 +208,17 @@ mod tests {
         let mut h = Harness::<ClipboardWidget>::new("{}");
         h.state(state());
         let popup = h.open(SurfaceKind::Popup { parent: None, output: None }, (40, 10));
-        assert!(text(&h.render(popup)).join("\n").contains("two lines +1"));
+        assert!(text(&h.render(popup)).join("\n").contains("2 lines"));
         for c in "ano".chars() {
             h.input(popup, Input::Key(Key::new(KeyCode::Char(c))));
         }
         let shown = text(&h.render(popup)).join("\n");
         assert!(shown.contains("another") && !shown.contains("hello"), "{shown}");
+        h.nerd();
+        h.input(popup, Input::Key(Key::new(KeyCode::Backspace)));
+        h.input(popup, Input::Key(Key::new(KeyCode::Backspace)));
+        h.input(popup, Input::Key(Key::new(KeyCode::Backspace)));
+        let title = format!("{} Clipboard", h.ctx().theme().icons().clipboard);
+        h.preview(popup, &title, "clipboard");
     }
 }

@@ -251,8 +251,8 @@ impl ControlCenter {
         ctx.popups().next().is_some()
     }
 
-    fn spec(&self) -> PopupSpec {
-        let mut spec = PopupSpec::new("control center", (self.params.width.max(30), self.params.height.max(10)));
+    fn spec(&self, ctx: &Ctx<Self>) -> PopupSpec {
+        let mut spec = PopupSpec::new(format!("{} Control center", ctx.theme().icons().settings), (self.params.width.max(30), self.params.height.max(10)));
         spec.esc_closes = false;
         spec.autoclose = self.params.sidebar.is_empty();
         match self.params.sidebar.as_str() {
@@ -335,18 +335,25 @@ impl ControlCenter {
 
     fn toggle_on(&self, ctx: &Ctx<Self>, toggle: Toggle) -> (bool, String) {
         let shell = ctx.state::<Shell>();
-        match toggle {
-            Toggle::Wifi => (ctx.state::<Network>().is_some_and(|n| n.wifi_enabled), "Wi-Fi".into()),
-            Toggle::Bluetooth => (ctx.state::<Bluetooth>().is_some_and(|b| b.powered), "Bluetooth".into()),
-            Toggle::Dnd => (ctx.state::<Notifications>().is_some_and(|n| n.dnd), "Silent".into()),
-            Toggle::NightLight => (shell.is_some_and(|s| s.night_light.is_some()), "Night".into()),
-            Toggle::Caffeine => (shell.is_some_and(|s| s.caffeine), "Awake".into()),
-            Toggle::Dark => (shell.is_some_and(|s| s.dark), "Dark".into()),
+        let icons = ctx.theme().icons();
+        let (on, icon, label) = match toggle {
+            Toggle::Wifi => (ctx.state::<Network>().is_some_and(|n| n.wifi_enabled), icons.wifi, "Wi-Fi".to_string()),
+            Toggle::Bluetooth => (ctx.state::<Bluetooth>().is_some_and(|b| b.powered), icons.bluetooth, "Bluetooth".into()),
+            Toggle::Dnd => (ctx.state::<Notifications>().is_some_and(|n| n.dnd), icons.dnd, "Silent".into()),
+            Toggle::NightLight => (shell.is_some_and(|s| s.night_light.is_some()), icons.moon, "Night".into()),
+            Toggle::Caffeine => (shell.is_some_and(|s| s.caffeine), icons.coffee, "Awake".into()),
+            Toggle::Dark => (shell.is_some_and(|s| s.dark), icons.contrast, "Dark".into()),
             Toggle::Profile => {
                 let profile = ctx.state::<Power>().and_then(|p| p.profile.clone()).unwrap_or_else(|| "profile".into());
-                (profile != "balanced" && profile != "profile", profile.replace('-', " "))
+                let icon = match profile.as_str() {
+                    "power-saver" => icons.power_saver,
+                    "performance" => icons.performance,
+                    _ => icons.balanced,
+                };
+                (profile != "balanced" && profile != "profile", icon, profile.replace('-', " "))
             }
-        }
+        };
+        (on, format!("{icon} {label}"))
     }
 
     fn flip(&self, ctx: &mut Ctx<Self>, toggle: Toggle) {
@@ -578,13 +585,6 @@ fn slider_value(bar: Rect, x: u16) -> f32 {
     (f32::from(x.saturating_sub(bar.x)) / f32::from(bar.width.saturating_sub(1).max(1))).clamp(0.0, 1.0)
 }
 
-/// A small header line.
-fn heading(buf: &mut Buffer, y: u16, text: &str, theme: &Theme) {
-    if y < buf.area.height {
-        buf.set_stringn(1, y, text, buf.area.width.saturating_sub(1) as usize, Style::new().fg(theme.accent).add_modifier(Modifier::BOLD));
-    }
-}
-
 impl ControlCenter {
     fn draw_tabs(&self, buf: &mut Buffer, ui: &mut Ui) {
         let theme = *ui.theme();
@@ -778,7 +778,7 @@ impl RashellWidget for ControlCenter {
                 Redraw::Yes
             }
             Event::Click { .. } | Event::Activate { .. } => {
-                let spec = self.spec();
+                let spec = self.spec(ctx);
                 ctx.toggle_popup(spec);
                 Redraw::No
             }
@@ -946,14 +946,14 @@ mod tests {
         let under = text(&buf)[10].clone();
         let selected = h.widget().selected;
         assert!(under.contains(&format!("palette-{selected} ")), "{under:?} is palette {selected}");
-        let highlighted = (0..buf.area.height).filter(|y| buf[(2, *y)].bg == Theme::default().surface).count();
+        let highlighted = (5..buf.area.height).filter(|y| buf[(2, *y)].bg == Theme::default().surface).count();
         assert_eq!(highlighted, 1, "one highlighted row");
         h.assert_popup_any_size();
         h.widget_mut().tab = 1;
         h.widget_mut().selected = 0;
         h.widget_mut().scroll = 0;
         let rows = text(&h.render(popup));
-        assert!(rows.iter().any(|r| r.contains("now  fire")) && rows.iter().any(|r| r.contains("click to choose a folder")), "{rows:?}");
+        assert!(rows.iter().any(|r| r.contains("  fire")) && rows.iter().any(|r| r.contains("click to choose a folder")), "{rows:?}");
         // the scenes, behind their chip
         h.widget_mut().show_scenes = true;
         let rows = text(&h.render(popup));

@@ -95,13 +95,16 @@ impl BluetoothWidget {
     fn popup(&mut self, ctx: &Ctx<Self>, buf: &mut Buffer, ui: &mut Ui) {
         let theme = *ui.theme();
         let area = buf.area;
+        let icons = theme.icons();
         let Some(bt) = Self::state(ctx) else {
-            buf.set_stringn(0, 0, "no bluetooth adapter", area.width as usize, theme.dimmed());
+            ui.empty(buf, area, icons.bluetooth_off, "No Bluetooth adapter");
             return;
         };
-        let x = ui.button(buf, 0, 0, if bt.powered { "power: on" } else { "power: off" }, POWER, bt.powered);
+        let power = if bt.powered { format!("{} on", icons.bluetooth) } else { format!("{} off", icons.bluetooth_off) };
+        let x = 1 + ui.button(buf, 1, 0, &power, POWER, bt.powered);
         if bt.powered {
-            ui.button(buf, x + 1, 0, if self.scanning.is_some() { "scanning…" } else { "scan" }, SCAN, self.scanning.is_some());
+            let scan = if self.scanning.is_some() { format!("{} scanning…", icons.refresh) } else { format!("{} scan", icons.refresh) };
+            ui.button(buf, x + 1, 0, &scan, SCAN, self.scanning.is_some());
         }
         let list_h = area.height.saturating_sub(4) as usize;
         self.selected = self.selected.min(bt.devices.len().saturating_sub(1));
@@ -109,43 +112,59 @@ impl BluetoothWidget {
         self.offset = first;
         crate::widgets::kit::ui::scrollbar(buf, Rect::new(area.width.saturating_sub(1), 2, 1, list_h as u16), first, list_h, bt.devices.len(), theme.accent, theme.border);
         let width = area.width.saturating_sub(u16::from(bt.devices.len() > list_h));
-        let icons = theme.icons();
         for (row, (i, device)) in bt.devices.iter().enumerate().skip(first).take(list_h).enumerate() {
             let busy = self.busy.as_ref().is_some_and(|(p, _)| *p == device.path);
-            let state = if busy {
-                Span::styled("…", Style::new().fg(theme.yellow))
+            let (color, state) = if busy {
+                (theme.yellow, "…")
             } else if device.connected {
-                Span::styled(icons.dot, Style::new().fg(theme.green))
+                (theme.green, "connected")
             } else if device.paired {
-                ui.dim(icons.dot)
+                (theme.accent, "paired")
             } else {
-                ui.dim("○")
+                // found by a scan: a click pairs and connects it
+                (theme.dim, "new")
             };
-            let mut extra = device.battery.map(|b| format!(" {b}%")).unwrap_or_default();
+            let icon = Span::styled(kind_icon(icons, device.icon.as_deref()), Style::new().fg(color));
+            let mut detail = String::new();
+            if let Some(battery) = device.battery {
+                detail.push_str(&format!("{battery}%  "));
+            }
             if device.trusted {
-                extra.push_str(" ★");
+                detail.push_str(&format!("{}  ", icons.star));
             }
-            // found by a scan: a click pairs and connects it
-            if !device.paired {
-                extra.push_str(" new");
-            }
-            let name_w = (width as usize).saturating_sub(4 + extra.chars().count());
-            let line = Line::from(vec![ui.text(" "), state, ui.text(format!(" {}", ellipsize(&device.name, name_w))), ui.dim(extra)]);
-            ui.row(buf, Rect::new(0, 2 + row as u16, width, 1), line, i as u64, i == self.selected);
+            detail.push_str(state);
+            ui.item(buf, Rect::new(0, 2 + row as u16, width, 1), icon, ui.text(device.name.clone()), Span::styled(detail, Style::new().fg(if device.connected { theme.green } else { theme.dim })), i as u64, i == self.selected);
         }
-        if bt.devices.is_empty() && area.height > 2 {
-            let text = match (bt.powered, self.scanning.is_some()) {
-                (false, _) => "bluetooth is off",
-                (true, true) => "looking for devices…",
-                (true, false) => "no devices: scan to find some",
+        if bt.devices.is_empty() {
+            let (icon, text) = match (bt.powered, self.scanning.is_some()) {
+                (false, _) => (icons.bluetooth_off, "Bluetooth is off"),
+                (true, true) => (icons.refresh, "Looking for devices…"),
+                (true, false) => (icons.bluetooth, "No devices: scan to find some"),
             };
-            buf.set_stringn(0, 2, text, area.width as usize, theme.dimmed());
+            ui.empty(buf, Rect::new(0, 2, area.width, list_h as u16), icon, text);
         }
-        if area.height > 0 {
-            let help = self.message.clone().unwrap_or_else(|| " enter connect · s scan · t trust · x forget · p power".into());
-            let style = if self.message.is_some() { Style::new().fg(theme.yellow) } else { theme.dimmed() };
-            buf.set_stringn(0, area.height - 1, ellipsize(&help, area.width as usize), area.width as usize, style);
+        if let Some(message) = &self.message {
+            if area.height > 0 {
+                buf.set_stringn(1, area.height - 1, ellipsize(message, area.width.saturating_sub(1) as usize), area.width as usize, Style::new().fg(theme.yellow));
+            }
+        } else {
+            ui.hints(buf, area.bottom().saturating_sub(1), &[(icons.enter, "connect"), ("s", "scan"), ("t", "trust"), ("x", "forget")]);
         }
+    }
+}
+
+/// The icon of a kind of device (BlueZ's `Icon`, freedesktop names).
+pub(crate) fn kind_icon(icons: &'static Icons, kind: Option<&str>) -> &'static str {
+    match kind.unwrap_or("") {
+        "audio-headphones" => icons.headphones,
+        "audio-headset" => icons.headset,
+        "audio-card" | "audio-speakers" => icons.speaker,
+        "input-gaming" => icons.gamepad,
+        "input-mouse" | "input-tablet" => icons.mouse,
+        "input-keyboard" => icons.keyboard,
+        "phone" => icons.phone,
+        "computer" => icons.computer,
+        _ => icons.bluetooth,
     }
 }
 
@@ -240,7 +259,7 @@ impl RashellWidget for BluetoothWidget {
             }
             Event::Click { .. } | Event::Activate { .. } => {
                 self.message = None;
-                ctx.toggle_popup(PopupSpec::new("bluetooth", (48, 16)));
+                ctx.toggle_popup(PopupSpec::new(format!("{} Bluetooth", ctx.theme().icons().bluetooth), (50, 16)));
                 Redraw::No
             }
             _ => Redraw::No,
@@ -296,9 +315,12 @@ mod tests {
         let mut h = Harness::<BluetoothWidget>::new("{}");
         h.state(state());
         assert!(text(&h.render_bar((40, 1)))[0].contains("headphones"));
-        let popup = h.open(SurfaceKind::Popup { parent: None, output: None }, (48, 16));
-        let list = text(&h.render(popup)).join("\n");
-        assert!(list.contains("headphones 80% ★") && list.contains("speaker new") && list.contains(" scan "), "{list}");
+        let popup = h.open(SurfaceKind::Popup { parent: None, output: None }, (50, 16));
+        let rows = text(&h.render(popup));
+        assert!(rows[2].contains("headphones") && rows[2].contains("80%  ★  connected") && rows[3].contains("speaker") && rows[3].ends_with("new ") && rows[0].contains(" scan "), "{rows:?}");
+        h.nerd();
+        let title = format!("{} Bluetooth", h.ctx().theme().icons().bluetooth);
+        h.preview(popup, &title, "bluetooth");
     }
 
     #[test]

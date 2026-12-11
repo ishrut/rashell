@@ -94,17 +94,18 @@ impl Volume {
         self.hits.push((kind, rect));
     }
 
-    /// One volume row: label, gauge, percent and a mute button.
+    /// One volume row: icon, label, gauge, percent and a mute button.
     #[allow(clippy::too_many_arguments)]
-    fn slider(&mut self, buf: &mut Buffer, ui: &mut Ui, y: u16, label: &str, volume: f32, muted: bool, target: Target2) {
+    fn slider(&mut self, buf: &mut Buffer, ui: &mut Ui, y: u16, icon: &str, label: &str, volume: f32, muted: bool, target: Target2) {
         let theme = *ui.theme();
         let area = buf.area;
         if y >= area.height {
             return;
         }
-        let label_w = (area.width / 3).clamp(8, 20).min(area.width);
-        let label = ellipsize(label, label_w.saturating_sub(1) as usize);
-        buf.set_stringn(0, y, &label, label_w as usize, theme.text());
+        let label_w = (area.width / 3).clamp(10, 22).min(area.width);
+        buf.set_stringn(1, y, icon, area.width.saturating_sub(1) as usize, Style::new().fg(if muted { theme.dim } else { theme.accent }));
+        let label = ellipsize(label, label_w.saturating_sub(5) as usize);
+        buf.set_stringn(4, y, &label, label_w.saturating_sub(4) as usize, theme.text());
         let percent = format!("{:>4}%", (volume * 100.0).round() as u32);
         let gauge_w = area.width.saturating_sub(label_w + 6 + 7);
         let color = if muted { theme.dim } else { theme.yellow };
@@ -126,52 +127,49 @@ impl Volume {
     fn mixer(&mut self, ctx: &Ctx<Self>, buf: &mut Buffer, ui: &mut Ui) {
         let theme = *ui.theme();
         let area = buf.area;
+        let icons = theme.icons();
         let Some(audio) = Self::audio(ctx).cloned() else {
-            buf.set_stringn(0, 0, "PipeWire is unavailable", area.width as usize, theme.dimmed());
+            ui.empty(buf, area, icons.muted, "PipeWire is unavailable");
             return;
         };
         let mut y = 0;
         if let Some(sink) = audio.default_sink() {
-            self.slider(buf, ui, y, "output", sink.volume, sink.muted, Target2::Sink);
+            self.slider(buf, ui, y, icons.speaker, "Output", sink.volume, sink.muted, Target2::Sink);
             y += 1;
         }
         if let Some(source) = audio.default_source() {
-            self.slider(buf, ui, y, theme.icons().mic, source.volume, source.muted, Target2::Source);
+            self.slider(buf, ui, y, icons.mic, "Input", source.volume, source.muted, Target2::Source);
             y += 1;
         }
-        let section = |this: &mut Self, buf: &mut Buffer, ui: &mut Ui, y: &mut u16, title: &str, devices: &[crate::widgets::kit::api::audio::Device]| {
+        let section = |this: &mut Self, buf: &mut Buffer, ui: &mut Ui, y: &mut u16, icon: &str, title: &str, devices: &[crate::widgets::kit::api::audio::Device]| {
             if devices.len() < 2 || *y + 2 >= area.height {
                 return;
             }
             *y += 1;
-            buf.set_stringn(0, *y, title, area.width as usize, theme.dimmed());
+            ui.heading(buf, 0, *y, area.width, icon, title);
             for device in devices {
                 *y += 1;
                 if *y >= area.height {
                     return;
                 }
-                let marker = if device.is_default { format!(" {} ", theme.icons().dot) } else { "   ".into() };
-                let line = Line::from(vec![
-                    Span::styled(marker, Style::new().fg(theme.accent)),
-                    ui.text(ellipsize(&device.description, area.width.saturating_sub(3) as usize)),
-                ]);
                 let rect = Rect::new(0, *y, area.width, 1);
                 let id = this.hits.len() as u64;
-                ui.row(buf, rect, line, id, false);
+                let (color, detail) = if device.is_default { (theme.green, Span::styled("default", Style::new().fg(theme.green))) } else { (theme.dim, Span::raw("")) };
+                ui.item(buf, rect, Span::styled(icon.to_string(), Style::new().fg(color)), ui.text(device.description.clone()), detail, id, false);
                 this.hits.push((Hit::Default(device.id), rect));
             }
         };
-        section(self, buf, ui, &mut y, "outputs", &audio.sinks);
-        section(self, buf, ui, &mut y, "inputs", &audio.sources);
+        section(self, buf, ui, &mut y, icons.speaker, "Outputs", &audio.sinks);
+        section(self, buf, ui, &mut y, icons.mic, "Inputs", &audio.sources);
 
         let streams: Vec<_> = audio.streams.iter().filter(|s| s.direction == Direction::Playback).collect();
         if !streams.is_empty() && y + 2 < area.height {
             y += 2;
-            buf.set_stringn(0, y, "applications", area.width as usize, theme.dimmed());
+            ui.heading(buf, 0, y, area.width, icons.music, "Applications");
             for stream in streams {
                 y += 1;
                 let label = if stream.title.is_empty() { stream.app.clone() } else { format!("{}: {}", stream.app, stream.title) };
-                self.slider(buf, ui, y, &label, stream.volume, stream.muted, Target2::Node(stream.id));
+                self.slider(buf, ui, y, icons.music, &label, stream.volume, stream.muted, Target2::Node(stream.id));
             }
         }
     }
@@ -238,7 +236,7 @@ impl RashellWidget for Volume {
             }
             Event::Click { .. } | Event::Activate { .. } => {
                 let height = Self::mixer_height(Self::audio(ctx));
-                ctx.toggle_popup(PopupSpec::new("volume", (52, height)));
+                ctx.toggle_popup(PopupSpec::new(format!("{} Volume", ctx.theme().icons().volume), (54, height)));
                 Redraw::No
             }
             Event::Scroll { steps, .. } => {
@@ -304,7 +302,10 @@ mod tests {
         h.input(bar, crate::widgets::kit::messages::Input::Click { x: 1, y: 0, button: Button::Left });
         let popups = h.open_requested_popups();
         let mixer = text(&h.render(popups[0])).join("\n");
-        assert!(mixer.contains("output") && mixer.contains("headphones") && mixer.contains("Firefox: mus"), "{mixer}");
+        assert!(mixer.contains("Output") && mixer.contains("headphones") && mixer.contains("Firefox: mus"), "{mixer}");
+        h.nerd();
+        let title = format!("{} Volume", h.ctx().theme().icons().volume);
+        h.preview(popups[0], &title, "volume");
         assert_eq!(Volume::mixer_height(Some(match &audio() { StateUpdate::Audio(a) => a, _ => unreachable!() })), 2 + 4 + 3);
     }
 }

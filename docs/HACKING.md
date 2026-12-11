@@ -10,6 +10,7 @@ things are. `docs/ARCHITECTURE.md` explains how they fit together.
 | --- | --- |
 | a bar widget (clock, volume, sysmon, …) | `src/widgets/<name>.rs` |
 | the control center | `src/widgets/control/`: `mod.rs` (tabs, clicks, keys), one file per tab (`home.rs`, `theme.rs`, …) |
+| the look of popups (rows, headings, hints) | `docs/design/ui-style.md`, `src/widgets/kit/ui.rs` |
 | a launcher provider (apps, calc, files, …) | `src/launcher/providers/<name>.rs` |
 | the launcher window (search line, list, grid) | `src/launcher/mod.rs` |
 | how the bar lays out its widgets, borders, auto-hide | `src/bar.rs` |
