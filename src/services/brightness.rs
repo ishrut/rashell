@@ -162,7 +162,7 @@ pub fn run(shared: Shared, kick: Kick) {
             })
             .collect();
         displays.extend(ddc::DISPLAYS.lock().unwrap_or_else(|e| e.into_inner()).iter().cloned());
-        shared.lock().brightness = Brightness { displays, ..Default::default() };
+        shared.lock().brightness = Brightness { displays };
         // backlight uevents and DDC reads wake it
         kick.wait(Duration::from_secs(30));
     }

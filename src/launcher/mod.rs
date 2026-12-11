@@ -13,8 +13,6 @@
 //! small `spotlight`. Running `rashell launcher` while it is open closes it,
 //! so it can be bound to one key: through the daemon when it runs,
 //! otherwise with a pid file.
-//!
-//! The same window serves `rashell dmenu` with another [`Backend`].
 
 pub mod edit;
 
@@ -87,17 +85,6 @@ pub struct Entry {
     pub item: Item,
 }
 
-/// Where the launcher's items come from and where choices go.
-pub trait Backend {
-    /// The text changed.
-    fn query(&mut self, text: &str);
-    /// The items to show now, best first, and whether they changed since
-    /// the last call.
-    fn items(&mut self) -> (bool, &[Entry]);
-    /// Runs an action of an item: `"default"` or one of its `actions`.
-    fn choose(&mut self, entry: &Entry, action: &str);
-}
-
 /// The providers a query goes to, and the text each gets.
 fn route<'a>(providers: &'a [Provider], text: &str) -> Vec<(&'a Provider, String)> {
     let prefixed = providers
@@ -137,7 +124,8 @@ struct Providers<'a> {
     dirty: bool,
 }
 
-impl Backend for Providers<'_> {
+impl Providers<'_> {
+    /// The text changed: asks the providers it goes to.
     fn query(&mut self, text: &str) {
         self.query_id += 1;
         let routes = route(&self.providers, text);
@@ -148,6 +136,7 @@ impl Backend for Providers<'_> {
         self.dirty = true;
     }
 
+    /// The items to show, best first, and whether they changed.
     fn items(&mut self) -> (bool, &[Entry]) {
         while let Ok((provider, id, items)) = self.rx.try_recv() {
             // answers to older queries are kept until the new ones arrive
@@ -163,6 +152,7 @@ impl Backend for Providers<'_> {
         (changed, &self.merged)
     }
 
+    /// Runs an action of an item: `"default"` or one of its `actions`.
     fn choose(&mut self, entry: &Entry, action: &str) {
         self.host.choose(&entry.provider, &entry.item.id, action);
     }
@@ -187,14 +177,7 @@ pub fn run(config: &Config, close: &AtomicBool, host: &Host) -> Result<(), Strin
     host.set_results(Some(tx));
     let _guard = ResultsGuard(host);
     let mut backend = Providers { host, providers, rx, query_id: 0, asked: Vec::new(), results: HashMap::new(), merged: Vec::new(), dirty: true };
-    show(config, close, &Options { title: "launch".into(), layout: config.launcher.layout, icons: config.launcher.icons }, &mut backend)
-}
-
-/// How the window looks.
-pub struct Options {
-    pub title: String,
-    pub layout: LauncherLayout,
-    pub icons: bool,
+    show(config, close, &mut backend)
 }
 
 /// Application icons, decoded on a thread and scaled for their cells.
@@ -473,9 +456,9 @@ fn navigate(layout: LauncherLayout, columns: usize, key: &raclettui::event::KeyE
 
 /// Shows the launcher window over `backend` until something is chosen,
 /// it is dismissed, or `close` is set.
-pub fn show(config: &Config, close: &AtomicBool, options: &Options, backend: &mut dyn Backend) -> Result<(), String> {
+fn show(config: &Config, close: &AtomicBool, backend: &mut Providers) -> Result<(), String> {
     let theme = config.theme;
-    let layout = options.layout;
+    let layout = config.launcher.layout;
     let builder = ui::builder(config, "rashell-launcher", config.font_size)
         .set_layer(Layer::Overlay)
         .set_keyboard_interactivity(KeyboardInteractivity::Exclusive)
@@ -488,7 +471,7 @@ pub fn show(config: &Config, close: &AtomicBool, options: &Options, backend: &mu
     };
     let builder = builder.set_width(width).set_height(height);
     let (mut term, events) = ui::open(builder).map_err(|e| e.to_string())?;
-    let mut icons = Icons::new(crate::images::theme_name(config), cell, options.icons);
+    let mut icons = Icons::new(crate::images::theme_name(config), cell, config.launcher.icons);
 
     let mut line = edit::Line::default();
     let mut selected = 0usize;
@@ -528,7 +511,7 @@ pub fn show(config: &Config, close: &AtomicBool, options: &Options, backend: &mu
                     .style(Style::new().bg(theme.bg).fg(theme.fg));
                 if layout != LauncherLayout::Spotlight {
                     block = block
-                        .title(Span::styled(format!(" {} ", options.title), Style::new().fg(theme.accent).add_modifier(Modifier::BOLD)))
+                        .title(Span::styled(" launch ", Style::new().fg(theme.accent).add_modifier(Modifier::BOLD)))
                         .title_bottom(Line::from(Span::styled(hint, Style::new().fg(theme.dim))).centered());
                 }
                 let inner = block.inner(area);

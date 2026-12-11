@@ -506,8 +506,7 @@ impl Daemon {
     /// path as the widgets', so the OSD and the bar follow.
     fn act(&self, action: Action) -> Result<Value, String> {
         let services = self.services();
-        let activate = |name: &str| self.host().activate(name, None);
-        let ctx = crate::widgets::state::ActCtx { bus: &self.bus, services: &services, activate: &activate };
+        let ctx = crate::widgets::state::ActCtx { bus: &self.bus, services: &services };
         crate::widgets::state::act(&ctx, action).map(|_| Value::Null)
     }
 
@@ -559,7 +558,6 @@ impl Daemon {
             ["widget", "list"] | ["widgets"] => Ok(self.host().status_json()),
             ["widget", "restart", name] => self.host().restart(name).map(|()| Value::Null),
             ["widget", "log", name] => self.host().log(name).map(|lines| lines.into_iter().map(Value::String).collect()),
-            ["widget", "send", name, json] => self.host().send_external(name, json).map(|()| Value::Null),
             ["notifications", "dnd"] => Ok(crate::services::notifications::dnd().ok_or("the notification daemon is not running")?.into()),
             ["notifications", "dnd", state @ ("on" | "off" | "toggle")] => {
                 let current = crate::services::notifications::dnd().ok_or("the notification daemon is not running")?;
@@ -666,8 +664,8 @@ const COMMANDS: &[&str] = &[
     "wallpaper [get|list]",
     "wallpaper set <name>|next|prev",
     "wallpaper pick",
-    "theme dark|light|toggle         until the schedule changes",
-    "theme palette <name> | theme mode dark|light|auto | theme reset   kept until reset",
+    "theme dark|light|toggle         until the next start",
+    "theme palette <name> | theme mode dark|light | theme reset   kept until reset",
     "dim [level]                     software dimming, 0 to 1 (or NN%)",
     "toast <text> [NN%]              a message, or a level when it ends in NN%",
     "volume [up|down [NN%] | set NN% | mute]   the default output (5% steps)",
@@ -680,8 +678,7 @@ const COMMANDS: &[&str] = &[
     "widget list                     running widgets",
     "widget activate <name>          the same as popup <name>",
     "widget restart <name>",
-    "widget log <name>               a widget's output and build errors",
-    "widget send <name> <json>       a message for the widget",
+    "widget log <name>               a widget's log and last error",
 ];
 
 /// `40`, `40%` or `0.4` as a percentage.

@@ -39,8 +39,6 @@ pub struct Stream {
     pub muted: bool,
     /// Whether it is running (not corked or idle).
     pub active: bool,
-    /// The device it goes to or comes from.
-    pub device: Option<u32>,
 }
 
 /// Audio state.
@@ -51,10 +49,6 @@ pub struct Audio {
     pub sinks: Vec<Device>,
     pub sources: Vec<Device>,
     pub streams: Vec<Stream>,
-    /// Applications using a camera right now.
-    pub camera_users: Vec<String>,
-    /// Applications capturing the screen right now.
-    pub screen_users: Vec<String>,
 }
 
 impl Audio {
@@ -64,14 +58,6 @@ impl Audio {
 
     pub fn default_source(&self) -> Option<&Device> {
         self.sources.iter().find(|d| d.is_default)
-    }
-
-    /// Applications recording audio right now.
-    pub fn mic_users(&self) -> Vec<&str> {
-        let mut users: Vec<&str> =
-            self.streams.iter().filter(|s| s.direction == Direction::Record && s.active).map(|s| s.app.as_str()).collect();
-        users.dedup();
-        users
     }
 }
 

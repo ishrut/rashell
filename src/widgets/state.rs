@@ -64,9 +64,7 @@ impl Topics {
             TopicKind::Calendar => StateUpdate::Calendar(self.services.shared.lock().calendar.clone()),
             TopicKind::Power => StateUpdate::Power(self.services.shared.lock().power.clone()),
             TopicKind::Brightness => {
-                let mut brightness = self.services.shared.lock().brightness.clone();
-                brightness.dim = (crate::dim::user_level() * 100.0).round() as u8;
-                StateUpdate::Brightness(brightness)
+                StateUpdate::Brightness(self.services.shared.lock().brightness.clone())
             }
         }
     }
@@ -78,7 +76,7 @@ impl Topics {
             && *cached == key
         {
             let status = self.services.shared.lock();
-            return api::Shell { caffeine: status.caffeine, caffeine_until: status.caffeine_until, night_light: status.night_light, dark: status.dark, location: crate::location::current(), ..value.clone() };
+            return api::Shell { caffeine: status.caffeine, night_light: status.night_light, dark: status.dark, location: crate::location::current(), ..value.clone() };
         }
         let (palette, theme_mode) = crate::theme::current(&self.bus.config().get().theme_settings);
         let value = api::Shell {
@@ -97,7 +95,7 @@ impl Topics {
         };
         *cache = Some((key, value.clone()));
         let status = self.services.shared.lock();
-        api::Shell { caffeine: status.caffeine, caffeine_until: status.caffeine_until, night_light: status.night_light, dark: status.dark, location: crate::location::current(), ..value }
+        api::Shell { caffeine: status.caffeine, night_light: status.night_light, dark: status.dark, location: crate::location::current(), ..value }
     }
 }
 
@@ -241,8 +239,6 @@ fn notifications_state(center: &notifications::Center) -> api::Notifications {
 pub struct ActCtx<'a> {
     pub bus: &'a Bus,
     pub services: &'a Services,
-    /// Opens another widget's popup.
-    pub activate: &'a dyn Fn(&str) -> Result<(), String>,
 }
 
 /// Performs an action of a widget.
@@ -257,8 +253,6 @@ pub fn act(ctx: &ActCtx, action: Action) -> Result<Reply, String> {
                 CompositorAction::FocusWorkspace(id) => backend.focus_workspace(id),
                 CompositorAction::CycleWorkspace { down } => backend.cycle_workspace(down),
                 CompositorAction::FocusWindow(id) => backend.focus_window(id),
-                CompositorAction::Spawn(command) if command.is_empty() => Err("nothing to spawn".into()),
-                CompositorAction::Spawn(command) => backend.spawn(&command),
                 CompositorAction::SpawnShell(line) => {
                     compositor::spawn_sh(&line);
                     Ok(())
@@ -267,9 +261,7 @@ pub fn act(ctx: &ActCtx, action: Action) -> Result<Reply, String> {
         }
         Action::Shell(action) => match action {
             ShellAction::Launcher(open) => send(Command::Launcher(open)),
-            ShellAction::Activate(name) => done((ctx.activate)(&name)),
             ShellAction::Session(session) => done(session_action(session)),
-            ShellAction::Reload => done(crate::core::daemon::reload(ctx.bus)),
             ShellAction::WallpaperPicker => {
                 crate::wallpaper::picker::toggle(ctx.bus);
                 Ok(Reply::Done)
@@ -283,8 +275,7 @@ pub fn act(ctx: &ActCtx, action: Action) -> Result<Reply, String> {
                 Ok(Reply::Message(name))
             }
             ShellAction::PowerOffMonitors => done(compositor::get().power_off_monitors()),
-            ShellAction::Caffeine(on) => done(s.set_caffeine(on.then_some(None))),
-            ShellAction::CaffeineFor(minutes) => done(s.set_caffeine(Some(Some(chrono::Local::now().timestamp() + i64::from(minutes) * 60)))),
+            ShellAction::Caffeine(on) => done(s.set_caffeine(on)),
             ShellAction::NightLight(kelvin) => done(s.display.send(crate::services::display::Request::NightLight(kelvin))),
             ShellAction::WallpaperFolder(path) => {
                 crate::wallpaper::set_folder(&path)?;
@@ -309,12 +300,6 @@ pub fn act(ctx: &ActCtx, action: Action) -> Result<Reply, String> {
                     s.shared.lock().dark = dark;
                 }
                 done(result)
-            }
-            ShellAction::Dim(percent) => {
-                if crate::dim::set(f32::from(percent.min(95)) / 100.0) { Ok(Reply::Done) } else { Err("the dimmer isn't running".into()) }
-            }
-            ShellAction::Toast(text) => {
-                if crate::osd::show(crate::osd::toast(&text)) { Ok(Reply::Done) } else { Err("the on-screen display isn't running".into()) }
             }
         },
         Action::Audio(action) => done(s.audio.act(action)),
@@ -388,7 +373,6 @@ pub fn act(ctx: &ActCtx, action: Action) -> Result<Reply, String> {
             match action {
                 ClipboardAction::Copy(text) => s.clipboard.copy(text),
                 ClipboardAction::Remove(text) => s.shared.lock().clipboard.retain(|t| *t != text),
-                ClipboardAction::Clear => s.shared.lock().clipboard.clear(),
             }
             Ok(Reply::Done)
         }
@@ -423,7 +407,6 @@ pub fn act(ctx: &ActCtx, action: Action) -> Result<Reply, String> {
                 NotificationAction::Dismiss(id) => notifications::dismiss(id),
                 NotificationAction::Clear => notifications::clear(),
                 NotificationAction::Invoke(id, key) => notifications::invoke(id, &key),
-                NotificationAction::Toast { summary, body } => toast(&summary, &body),
             }
             s.notifications.kick();
             Ok(Reply::Done)
@@ -447,15 +430,3 @@ fn session_action(session: Session) -> Result<(), String> {
     Ok(())
 }
 
-/// Shows a notification through the session's notification daemon.
-fn toast(summary: &str, body: &str) {
-    let result = crate::core::dbus::session().and_then(|conn| {
-        let proxy = zbus::blocking::Proxy::new(&conn, notifications::BUS, notifications::PATH, notifications::BUS)?;
-        let hints: std::collections::HashMap<&str, zbus::zvariant::Value> = std::collections::HashMap::new();
-        proxy.call_method("Notify", &("rashell", 0u32, "", summary, body, Vec::<&str>::new(), hints, -1i32))?;
-        Ok(())
-    });
-    if let Err(e) = result {
-        crate::core::log::warn!("toast: {e}");
-    }
-}

@@ -41,6 +41,4 @@ pub enum NotificationAction {
     Clear,
     /// Runs an action of a notification (`default` for a click).
     Invoke(u32, String),
-    /// Shows a notification.
-    Toast { summary: String, body: String },
 }

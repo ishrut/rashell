@@ -105,10 +105,6 @@ impl SurfaceInfo {
         matches!(self.kind, SurfaceKind::Popup { .. })
     }
 
-    pub fn is_desktop(&self) -> bool {
-        matches!(self.kind, SurfaceKind::Desktop { .. })
-    }
-
     /// A bar along a screen side.
     pub fn is_vertical(&self) -> bool {
         matches!(self.kind, SurfaceKind::Bar { vertical: true, .. })

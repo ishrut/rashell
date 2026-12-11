@@ -6,8 +6,6 @@
 //!   their volume and mute from their `Props` param;
 //! - devices: their `Route` params, where the hardware volume of a sink or
 //!   source lives;
-//! - links: which device a stream plays to or records from, and who uses a
-//!   camera or captures the screen;
 //! - the `default` metadata: the default sink and source.
 //!
 //! Volumes are set like wireplumber's mixer does: on the device's route
@@ -28,7 +26,6 @@ use std::time::Duration;
 
 use pipewire as pw;
 use pw::device::{Device, DeviceListener};
-use pw::link::{Link, LinkListener};
 use pw::metadata::{Metadata, MetadataListener};
 use pw::node::{Node, NodeListener, NodeState};
 use pw::spa::param::ParamType;
@@ -113,8 +110,6 @@ struct Route {
 struct Graph {
     nodes: HashMap<u32, NodeEntry>,
     devices: HashMap<u32, DeviceEntry>,
-    /// Link id → (output node, input node).
-    links: HashMap<u32, (u32, u32, Link, LinkListener)>,
     default_metadata: Option<(Rc<Metadata>, MetadataListener)>,
     default_sink: Option<String>,
     default_source: Option<String>,
@@ -125,8 +120,6 @@ const SINK: &str = "Audio/Sink";
 const SOURCE: &str = "Audio/Source";
 const PLAYBACK: &str = "Stream/Output/Audio";
 const RECORD: &str = "Stream/Input/Audio";
-const VIDEO_SOURCE: &str = "Video/Source";
-const VIDEO_STREAM: &str = "Stream/Input/Video";
 
 /// A change to make once the graph is no longer borrowed: PipeWire emits
 /// the resulting events synchronously, and their handlers borrow the graph.
@@ -155,7 +148,7 @@ impl Op {
 }
 
 fn interesting(class: &str) -> bool {
-    matches!(class, SINK | SOURCE | PLAYBACK | RECORD | VIDEO_SOURCE | VIDEO_STREAM)
+    matches!(class, SINK | SOURCE | PLAYBACK | RECORD)
 }
 
 /// Linear to perceived (cubic) volume.
@@ -197,11 +190,6 @@ impl Graph {
                 SOURCE => audio.sources.push(device(id, n, &self.default_source)),
                 PLAYBACK | RECORD => {
                     let direction = if n.class == PLAYBACK { Direction::Playback } else { Direction::Record };
-                    let device = self.links.values().find_map(|(out, input, ..)| match direction {
-                        Direction::Playback if *out == id => Some(*input),
-                        Direction::Record if *input == id => Some(*out),
-                        _ => None,
-                    });
                     audio.streams.push(Stream {
                         id,
                         direction,
@@ -210,18 +198,7 @@ impl Graph {
                         volume: perceived(average(&n.volumes)),
                         muted: n.muted,
                         active: n.running,
-                        device,
                     });
-                }
-                VIDEO_STREAM if n.running => {
-                    // a camera has a device, a screen cast doesn't
-                    let source = self.links.values().find_map(|(out, input, ..)| (*input == id).then_some(*out));
-                    let camera = source.and_then(|s| self.nodes.get(&s)).is_some_and(|s| s.device.is_some());
-                    let app = if n.app.is_empty() { n.name.clone() } else { n.app.clone() };
-                    let list = if camera { &mut audio.camera_users } else { &mut audio.screen_users };
-                    if !list.contains(&app) {
-                        list.push(app);
-                    }
                 }
                 _ => {}
             }
@@ -513,23 +490,6 @@ fn run(shared: &Shared, rx: pw::channel::Receiver<AudioAction>) -> Result<pw::ch
                     device.subscribe_params(&[ParamType::Route]);
                     bind_graph.borrow_mut().devices.insert(id, DeviceEntry { proxy: Rc::new(device), _listener: listener, routes: Vec::new() });
                 }
-                ObjectType::Link => {
-                    let Ok(link) = registry.bind::<Link, _>(global) else { return };
-                    let link_graph = Rc::downgrade(&bind_graph);
-                    let listener = link
-                        .add_listener_local()
-                        .info(move |info| {
-                            let Some(graph) = link_graph.upgrade() else { return };
-                            let mut graph = graph.borrow_mut();
-                            if let Some(entry) = graph.links.get_mut(&info.id()) {
-                                entry.0 = info.output_node_id();
-                                entry.1 = info.input_node_id();
-                                graph.dirty = true;
-                            }
-                        })
-                        .register();
-                    bind_graph.borrow_mut().links.insert(id, (0, 0, link, listener));
-                }
                 ObjectType::Metadata => {
                     if props.and_then(|p| p.get("metadata.name")) != Some("default") {
                         return;
@@ -567,7 +527,7 @@ fn run(shared: &Shared, rx: pw::channel::Receiver<AudioAction>) -> Result<pw::ch
             let graph = graph.clone();
             move |id| {
                 let mut graph = graph.borrow_mut();
-                let removed = graph.nodes.remove(&id).is_some() | graph.links.remove(&id).is_some() | graph.devices.remove(&id).is_some();
+                let removed = graph.nodes.remove(&id).is_some() | graph.devices.remove(&id).is_some();
                 if removed {
                     graph.dirty = true;
                 }

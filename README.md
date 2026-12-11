@@ -141,7 +141,6 @@ rashell msg volume up|down [5%] | set 40% | mute   the default output, for media
 rashell msg brightness up|down [5%] | set 40%      every display: backlight or DDC/CI
 rashell msg dim 30%                            dim below the lowest brightness (0 to undo)
 rashell msg widget list|restart|log <name>
-rashell msg widget send <name> '<json>'
 rashell msg lock
 rashell msg quit
 ```
@@ -251,8 +250,8 @@ application, with keys for everything (see `rashell widget list`).
 
 ### Power
 
-Keep awake (the control center's toggle) holds off idling for 30
-minutes, 1 or 2 hours, or until turned off, and stays on across restarts.
+Keep awake (the control center's toggle) holds off idling until turned
+off, and stays on across restarts.
 `rashell msg dim 30%` dims below the screen's lowest brightness. The
 power popup offers hibernation when the system supports it, and counts
 down before logging out, rebooting or shutting down.
@@ -268,7 +267,7 @@ The `player` popup shows the album art (the picture itself by default,
 Volume, microphone, brightness, caps lock, keyboard layout and power
 profile changes show briefly at the right edge (`[osd] position`), however
 they were made, media keys included. Scripts show their own with
-`rashell msg toast <text>`, and widgets with `ShellAction::Toast`.
+`rashell msg toast <text>`.
 
 ### Control center
 
@@ -476,9 +475,9 @@ wallpaper = "fire"   # this wallpaper instead of the selected one, "none" for no
 | player | MPRIS over D-Bus |
 | clipboard | `wlr-data-control` (built in, history kept in memory) |
 | power | `systemctl` |
-| battery, power-profile | UPower, power-profiles-daemon over D-Bus |
-| brightness | backlight through logind, `ddcutil` for external monitors |
-| weather | `curl` and open-meteo.com |
+| batteries, power profile (control center) | UPower, power-profiles-daemon over D-Bus |
+| brightness (control center, brightness keys) | backlight through logind, `ddcutil` for external monitors |
+| weather (control center) | `curl` and open-meteo.com |
 
 Missing services simply hide their widget.
 

@@ -54,11 +54,6 @@ impl Ui {
         }
     }
 
-    /// The id of the topmost area at `pos`.
-    pub fn hit_at(&self, pos: Position) -> Option<u64> {
-        self.hits.iter().rev().find(|(rect, _)| rect.contains(pos)).map(|(_, id)| *id)
-    }
-
     /// Draws `spans` as one bar segment, highlighted while hovered,
     /// clickable as `id`, and returns how far it reaches along the bar.
     ///
@@ -277,15 +272,14 @@ mod tests {
     }
 
     #[test]
-    fn hits_are_topmost_first() {
+    fn segments_are_clickable() {
         let mut buf = Buffer::empty(Rect::new(0, 0, 10, 1));
         let mut ui = Ui::new(Theme::default(), None);
         let w = ui.segment(&mut buf, 0, 0, &[Span::raw("abcd")], Some(1));
         assert_eq!(w, 4);
         ui.hit(Rect::new(2, 0, 1, 1), 2);
-        assert_eq!(ui.hit_at(Position::new(0, 0)), Some(1));
-        assert_eq!(ui.hit_at(Position::new(2, 0)), Some(2));
-        assert_eq!(ui.hit_at(Position::new(5, 0)), None);
+        // later hits are on top: the runtime looks them up from the end
+        assert_eq!(ui.hits, [(Rect::new(0, 0, 4, 1), 1), (Rect::new(2, 0, 1, 1), 2)]);
     }
 
     #[test]

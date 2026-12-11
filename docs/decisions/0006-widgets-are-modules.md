@@ -52,3 +52,9 @@ Details: `docs/design/single-crate.md`.
   of polled.
 - `rashell widget new|build`, user widget scripts and the SDK go away;
   `rashell widget run` becomes a preview of a built-in widget.
+
+## Update (2026-12-11)
+
+Slimming rashell down to what is in use removed the `command` widget and
+`rashell msg widget send`. External programs remain usable through the
+`list` launcher provider and `rashell msg`.

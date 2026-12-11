@@ -43,9 +43,6 @@ pub struct Status {
     /// Spectrum levels while the bars wallpaper asks, see [`Shared::spectrum_wanted`].
     pub spectrum: Vec<f32>,
     pub caffeine: bool,
-    /// When caffeine ends (unix seconds), `None` while it holds until
-    /// turned off.
-    pub caffeine_until: Option<i64>,
     pub night_light: Option<u32>,
     /// `prefer-dark` in GNOME's `color-scheme`.
     pub dark: bool,
@@ -236,20 +233,10 @@ impl Services {
         };
 
         services.shared.lock().dark = color_scheme_dark();
-        // caffeine survives restarts, and ends on its own when timed
-        if let Some(until) = load_caffeine() {
-            let _ = services.set_caffeine(Some(until));
+        // caffeine survives restarts
+        if caffeine_file().is_file() {
+            let _ = services.set_caffeine(true);
         }
-        let caffeine = services.clone();
-        spawn("caffeine", move || {
-            loop {
-                std::thread::sleep(Duration::from_secs(5));
-                let expired = caffeine.shared.lock().caffeine_until.is_some_and(|t| t <= chrono::Local::now().timestamp());
-                if expired {
-                    let _ = caffeine.set_caffeine(None);
-                }
-            }
-        });
         let (calendar_bus, shared) = (bus.clone(), services.shared.clone());
         spawn("calendar", move || calendar::run(&calendar_bus, shared));
         let shared = services.shared.clone();
@@ -280,28 +267,12 @@ fn caffeine_file() -> std::path::PathBuf {
     crate::core::config::state_dir().join("caffeine")
 }
 
-/// The caffeine saved by the last run: `Some(None)` until turned off,
-/// `Some(Some(t))` until unix time `t`.
-fn load_caffeine() -> Option<Option<i64>> {
-    let text = std::fs::read_to_string(caffeine_file()).ok()?;
-    match text.trim() {
-        "on" => Some(None),
-        t => t.parse::<i64>().ok().filter(|t| *t > chrono::Local::now().timestamp()).map(Some),
-    }
-}
-
 impl Services {
-    /// Caffeine on until a unix time (`Some(None)` until turned off), or
-    /// off with `None`. Remembered across restarts.
-    pub fn set_caffeine(&self, on: Option<Option<i64>>) -> Result<(), String> {
-        self.display.send(display::Request::Caffeine(on.is_some()))?;
-        self.shared.lock().caffeine_until = on.flatten();
+    /// Caffeine on or off, remembered across restarts.
+    pub fn set_caffeine(&self, on: bool) -> Result<(), String> {
+        self.display.send(display::Request::Caffeine(on))?;
         let file = caffeine_file();
-        let _ = match on {
-            None => std::fs::remove_file(&file),
-            Some(None) => std::fs::write(&file, "on"),
-            Some(Some(t)) => std::fs::write(&file, t.to_string()),
-        };
+        let _ = if on { std::fs::write(&file, "on") } else { std::fs::remove_file(&file) };
         Ok(())
     }
 }

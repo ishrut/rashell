@@ -14,5 +14,4 @@ pub enum ClipboardAction {
     Copy(String),
     /// Removes an entry from the history.
     Remove(String),
-    Clear,
 }

@@ -110,8 +110,6 @@ pub enum HostMsg {
     Theme(Theme),
     /// New params (JSON) after the configuration changed.
     Params(String),
-    /// A message for the widget from `rashell msg widget send` (JSON).
-    External(String),
     /// Exit now.
     Shutdown,
     /// The user asked for the widget, e.g. `rashell popup <name>` bound to

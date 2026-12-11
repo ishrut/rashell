@@ -298,12 +298,6 @@ impl<W: RashellWidget> Ctx<W> {
         self.images.get(source).map(|(id, _)| *id)
     }
 
-    /// Frees an image.
-    pub fn drop_image(&mut self, id: crate::widgets::kit::image::ImageId) {
-        self.images.retain(|_, (i, _)| *i != id);
-        self.send(WidgetMsg::DropImage(id));
-    }
-
     pub(crate) fn image_loaded(&mut self, id: crate::widgets::kit::image::ImageId, ok: bool) {
         if let Some((_, ready)) = self.images.values_mut().find(|(i, _)| *i == id) {
             *ready = Some(ok);

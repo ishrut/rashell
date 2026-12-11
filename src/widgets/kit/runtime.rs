@@ -227,7 +227,6 @@ impl<W: RashellWidget> Runtime<W> {
                 ctx.set_params(params);
                 self.update(ctx, Event::Params, dirty);
             }
-            HostMsg::External(text) => self.update(ctx, Event::External(text), dirty),
             HostMsg::Activate { output } => self.update(ctx, Event::Activate { output }, dirty),
             HostMsg::ImageLoaded { id, ok } => {
                 ctx.image_loaded(id, ok);

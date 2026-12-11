@@ -60,7 +60,6 @@ fn state(code: u32) -> &'static str {
 fn read(conn: &Connection) -> Power {
     let mut power = Power::default();
     if let Ok(upower) = Proxy::new(conn, UPOWER, "/org/freedesktop/UPower", UPOWER) {
-        power.on_battery = upower.get_property("OnBattery").unwrap_or(false);
         let devices: Vec<OwnedObjectPath> = upower.call("EnumerateDevices", &()).unwrap_or_default();
         for path in devices {
             let Ok(props) = Proxy::new(conn, UPOWER, path.as_str(), "org.freedesktop.DBus.Properties")

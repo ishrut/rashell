@@ -1,5 +1,4 @@
-//! Sunrise and sunset, for things that follow the sun: dark themes, night
-//! light.
+//! Sunrise and sunset, for the wallpaper scenes that follow daylight.
 //! NOAA's general solar position approximation: good to a few minutes.
 
 /// Sunrise and sunset of day `day_of_year` (1 to 366) at a place, in
@@ -20,24 +19,6 @@ pub fn times(day_of_year: u32, latitude: f64, longitude: f64) -> Option<(f64, f6
     Some((720.0 - 4.0 * (longitude + ha) - eqtime, 720.0 - 4.0 * (longitude - ha) - eqtime))
 }
 
-/// Whether the sun is up at `minute_utc` (minutes after midnight UTC) of
-/// a day; polar days are light, polar nights dark.
-pub fn is_day(day_of_year: u32, minute_utc: f64, latitude: f64, longitude: f64) -> bool {
-    match times(day_of_year, latitude, longitude) {
-        Some((rise, set)) => {
-            // times may fall on the previous or next UTC day
-            let m = minute_utc.rem_euclid(1440.0);
-            let (rise, set) = (rise.rem_euclid(1440.0), set.rem_euclid(1440.0));
-            if rise < set { m >= rise && m < set } else { m >= rise || m < set }
-        }
-        // between the equinoxes the northern pole has its day
-        None => {
-            let summer = (80..266).contains(&day_of_year);
-            if latitude >= 0.0 { summer } else { !summer }
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -48,13 +29,7 @@ mod tests {
         let (rise, set) = times(172, 48.85, 2.35).unwrap();
         assert!((rise - (3.0 * 60.0 + 47.0)).abs() < 8.0, "{rise}");
         assert!((set - (19.0 * 60.0 + 58.0)).abs() < 8.0, "{set}");
-        assert!(is_day(172, 12.0 * 60.0, 48.85, 2.35));
-        assert!(!is_day(172, 23.0 * 60.0, 48.85, 2.35));
-        // Tokyo: the day straddles midnight UTC
-        assert!(is_day(172, 0.0, 35.68, 139.69));
-        assert!(!is_day(172, 12.0 * 60.0, 35.68, 139.69));
         // polar day and night
         assert!(times(172, 80.0, 0.0).is_none());
-        assert!(is_day(172, 0.0, 80.0, 0.0) && !is_day(355, 720.0, 80.0, 0.0));
     }
 }

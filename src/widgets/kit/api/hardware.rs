@@ -25,7 +25,6 @@ pub struct Battery {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Power {
     pub batteries: Vec<Battery>,
-    pub on_battery: bool,
     /// The active power profile (`power-saver`, `balanced`, `performance`).
     pub profile: Option<String>,
     pub profiles: Vec<String>,
@@ -52,8 +51,6 @@ pub struct Display {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Brightness {
     pub displays: Vec<Display>,
-    /// Software dimming below the lowest brightness, in percent.
-    pub dim: u8,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

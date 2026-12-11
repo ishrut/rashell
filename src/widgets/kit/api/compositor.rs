@@ -80,8 +80,6 @@ pub enum CompositorAction {
     /// Focus the next (`down`) or previous workspace.
     CycleWorkspace { down: bool },
     FocusWindow(u64),
-    /// Start a program (not as a child of the widget or the shell).
-    Spawn(Vec<String>),
     /// Start a `sh -c` command line.
     SpawnShell(String),
 }

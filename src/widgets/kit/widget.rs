@@ -132,8 +132,6 @@ pub enum Event<M> {
     Timer(TimerId),
     /// From the widget's own threads, see [`Ctx::sender`].
     Message(M),
-    /// From `rashell msg widget send <name> <json>`, the JSON text.
-    External(String),
     /// The params changed (configuration reload), read them with [`Ctx::params`].
     Params,
     /// The theme changed, see [`Ctx::theme`].

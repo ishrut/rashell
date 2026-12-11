@@ -456,19 +456,6 @@ impl Host {
         Ok(())
     }
 
-    /// Delivers `json` to a widget as `Event::External`.
-    pub fn send_external(&self, name: &str, json: &str) -> Result<(), String> {
-        serde_json::from_str::<Value>(json).map_err(|e| format!("invalid JSON: {e}"))?;
-        let conn = self.widget(name)?.lock().conn.clone();
-        match conn.filter(|c| c.ready.load(Ordering::Acquire)) {
-            Some(conn) => {
-                conn.send(HostMsg::External(json.to_string()));
-                Ok(())
-            }
-            None => Err(format!("widget `{name}` is not running")),
-        }
-    }
-
     /// The last lines a widget logged, and its error.
     pub fn log(&self, name: &str) -> Result<Vec<String>, String> {
         let widget = self.widget(name)?;
@@ -704,10 +691,8 @@ impl Link for WidgetLink {
 
     fn act(&self, _surface: Option<SurfaceId>, action: Action) -> Result<Reply, String> {
         let host = self.widget.host.upgrade().ok_or("the shell is stopping")?;
-        let output = self.widget.lock().surfaces.values().find_map(|s| s.info.lock().unwrap_or_else(|e| e.into_inner()).output().map(String::from));
         let host = Host(host);
-        let activate = |name: &str| host.activate(name, output.clone());
-        let ctx = state::ActCtx { bus: &self.bus, services: host.services(), activate: &activate };
+        let ctx = state::ActCtx { bus: &self.bus, services: host.services() };
         state::act(&ctx, action)
     }
 }
@@ -1054,8 +1039,8 @@ mod tests {
     use crate::widgets::Meta;
     use crate::widgets::kit::prelude::*;
 
-    /// A widget to test the host with: shows " hello ", counts clicks, and
-    /// on `rashell msg widget send` panics (`"crash"`) or blocks (`"hang"`).
+    /// A widget to test the host with: shows " hello ", counts left clicks,
+    /// panics on a middle click and blocks on a right click.
     struct Probe {
         clicks: u32,
     }
@@ -1069,14 +1054,14 @@ mod tests {
 
         fn update(&mut self, _ctx: &mut Ctx<Self>, event: Event<()>) -> Redraw {
             match event {
+                Event::Click { button: crate::widgets::kit::Button::Middle, .. } => panic!("asked to crash"),
+                Event::Click { button: crate::widgets::kit::Button::Right, .. } => {
+                    std::thread::sleep(Duration::from_secs(6));
+                    Redraw::No
+                }
                 Event::Click { .. } => {
                     self.clicks += 1;
                     Redraw::Yes
-                }
-                Event::External(text) if text.contains("crash") => panic!("asked to crash"),
-                Event::External(text) if text.contains("hang") => {
-                    std::thread::sleep(Duration::from_secs(6));
-                    Redraw::No
                 }
                 _ => Redraw::No,
             }
@@ -1120,17 +1105,16 @@ mod tests {
         wait_for("the first frame", || handle.status() == Status::Running && text(&handle) == " hello ");
         handle.input(Input::Click { x: 1, y: 0, button: crate::widgets::kit::Button::Left });
         wait_for("the click", || text(&handle) == " hello ×1 ");
-        assert!(host.send_external("probe", "not json").is_err());
 
         // a panic restarts it with a fresh state; the shell goes on
-        host.send_external("probe", "\"crash\"").unwrap();
+        handle.input(Input::Click { x: 1, y: 0, button: crate::widgets::kit::Button::Middle });
         wait_for("the restart", || handle.status() == Status::Running && text(&handle) == " hello ");
         assert!(host.log("probe").unwrap().iter().any(|l| l.contains("asked to crash")));
 
         // stuck in its code: marked, its last frame kept, back when done
         handle.input(Input::Click { x: 1, y: 0, button: crate::widgets::kit::Button::Left });
         wait_for("the click", || text(&handle) == " hello ×1 ");
-        host.send_external("probe", "\"hang\"").unwrap();
+        handle.input(Input::Click { x: 1, y: 0, button: crate::widgets::kit::Button::Right });
         wait_for("the watchdog", || handle.status() == Status::NotResponding);
         assert_eq!(text(&handle), " hello ×1 ");
         wait_for("the recovery", || handle.status() == Status::Running);

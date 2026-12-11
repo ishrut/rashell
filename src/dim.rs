@@ -20,10 +20,6 @@ static USER: Mutex<f32> = Mutex::new(0.0);
 pub fn set(level: f32) -> bool {
     let level = level.clamp(0.0, 0.95);
     *USER.lock().unwrap_or_else(|e| e.into_inner()) = level;
-    // the control center shows it
-    if let Some(shared) = crate::services::global() {
-        shared.touch();
-    }
     SENDER.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|tx| tx.send(level).is_ok())
 }
 

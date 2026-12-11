@@ -284,9 +284,7 @@ mod tests {
             available: true,
             sinks: vec![device(1, "speakers", true), device(2, "headphones", false)],
             sources: vec![device(3, "mic", true)],
-            streams: vec![Stream { id: 9, direction: Direction::Playback, app: "Firefox".into(), title: "music".into(), volume: 0.8, muted: false, active: true, device: Some(1) }],
-            camera_users: vec![],
-            screen_users: vec![],
+            streams: vec![Stream { id: 9, direction: Direction::Playback, app: "Firefox".into(), title: "music".into(), volume: 0.8, muted: false, active: true }],
         })
     }
 
