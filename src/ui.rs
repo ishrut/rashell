@@ -176,12 +176,11 @@ pub fn ellipsize(text: &str, width: usize) -> String {
     out
 }
 
-/// The colors of a [`chip`]: text, fill, and whether the text is bold.
+/// The colors of a [`chip`]: text and fill.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ChipStyle {
     pub fg: ratatui::style::Color,
     pub bg: ratatui::style::Color,
-    pub bold: bool,
 }
 
 /// Draws a button as a chip at `(x, y)`: the label on a filled background,
@@ -189,16 +188,13 @@ pub struct ChipStyle {
 /// with a space otherwise. It takes as many cells as `[label]` would.
 /// Returns where it is, clipped to `buf`.
 pub fn chip(buf: &mut ratatui::buffer::Buffer, x: u16, y: u16, label: &str, style: ChipStyle, rounded: bool) -> Rect {
-    use ratatui::style::{Modifier, Style};
+    use ratatui::style::Style;
     let width = label.chars().count() as u16 + 2;
     let rect = Rect::new(x, y, width, 1).intersection(buf.area);
     if rect.is_empty() {
         return rect;
     }
-    let mut fill = Style::new().fg(style.fg).bg(style.bg);
-    if style.bold {
-        fill = fill.add_modifier(Modifier::BOLD);
-    }
+    let fill = Style::new().fg(style.fg).bg(style.bg);
     let (left, right) = if rounded { ("\u{e0b6}", "\u{e0b4}") } else { (" ", " ") };
     // the ends take the fill as their color when rounded
     let end = if rounded { Style::new().fg(style.bg) } else { fill };

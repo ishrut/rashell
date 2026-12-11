@@ -15,7 +15,7 @@ use raclettui::{Anchor, KeyboardInteractivity, Layer};
 use crate::widgets::kit::messages::{Button, Input as WidgetInput, Key, KeyCode as WidgetKey};
 use crate::widgets::kit::PopupSpec;
 use ratatui::layout::Rect;
-use ratatui::style::{Modifier, Style};
+use ratatui::style::Style;
 use ratatui::text::Span;
 use ratatui::widgets::Widget;
 
@@ -127,7 +127,7 @@ pub fn show(handle: &SurfaceHandle, spec: &PopupSpec, place: Option<Place>, conf
             let block = theme
                 .block()
                 .border_style(Style::new().fg(theme.accent))
-                .title(Span::styled(format!(" {} ", spec.title), Style::new().fg(theme.accent).add_modifier(Modifier::BOLD)))
+                .title(Span::styled(format!(" {} ", spec.title), Style::new().fg(theme.accent)))
                 .style(Style::new().bg(theme.bg).fg(theme.fg));
             inner = block.inner(area);
             block.render(area, buf);

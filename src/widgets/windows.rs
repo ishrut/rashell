@@ -103,7 +103,7 @@ impl Windows {
                     let mut spans = if icons {
                         vec![Span::raw(" "), Span::raw(ICON)]
                     } else {
-                        vec![Span::styled(format!(" {}", short(w)), Style::new().fg(theme.accent).add_modifier(Modifier::BOLD))]
+                        vec![Span::styled(format!(" {}", short(w)), Style::new().fg(theme.accent))]
                     };
                     if !title.is_empty() || !icons {
                         spans.push(Span::styled(format!(" {title} "), theme.text()));
@@ -187,7 +187,7 @@ impl RashellWidget for Windows {
                         // not loaded, or no icon: the app's initial
                         None => {
                             let letter = segment.app.rsplit('.').next().and_then(|a| a.chars().next()).unwrap_or('?').to_uppercase().to_string();
-                            buf.set_stringn(icon.x, icon.y, letter, icon.width as usize, Style::new().fg(theme.accent).add_modifier(Modifier::BOLD));
+                            buf.set_stringn(icon.x, icon.y, letter, icon.width as usize, Style::new().fg(theme.accent));
                         }
                     }
                 }

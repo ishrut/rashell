@@ -18,7 +18,7 @@ impl ControlCenter {
         if area.height > 3 {
             let now = Line::from(vec![
                 Span::styled(format!(" {glyph}  "), Style::new().fg(theme.accent)),
-                Span::styled(format!("{:.0}°", report.temperature), theme.text().add_modifier(Modifier::BOLD)),
+                Span::styled(format!("{:.0}°", report.temperature), theme.text()),
                 ui.dim(format!("  {text}  ·  wind {:.0} km/h", report.wind)),
             ]);
             buf.set_line(0, 3, &now, area.width);

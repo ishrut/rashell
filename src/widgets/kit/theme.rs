@@ -1,6 +1,6 @@
 //! The shell's look, sent to every widget so it blends in.
 
-use ratatui::style::{Color, Modifier, Style};
+use ratatui::style::{Color, Style};
 use serde::{Deserialize, Serialize};
 
 use crate::widgets::kit::cells::color;
@@ -80,7 +80,7 @@ impl Theme {
 
     /// Highlighted: the active workspace, the focused item.
     pub fn highlight(&self) -> Style {
-        Style::new().fg(self.bg).bg(self.accent).add_modifier(Modifier::BOLD)
+        Style::new().fg(self.bg).bg(self.accent)
     }
 
     /// Something under the pointer.

@@ -141,7 +141,7 @@ impl<W: RashellWidget> Harness<W> {
     /// shows a popup (in its border, `title` on it) with the real fonts, to
     /// `<dir>/<name>.png`. Needs a GPU; does nothing otherwise.
     pub fn preview(&mut self, surface: SurfaceId, title: &str, name: &str) {
-        use ratatui::style::{Modifier, Style};
+        use ratatui::style::Style;
         use ratatui::text::Span;
         use ratatui::widgets::{Block, BorderType, Widget};
         let Some(dir) = std::env::var_os("RASHELL_PREVIEW_DIR").map(std::path::PathBuf::from) else { return };
@@ -153,7 +153,7 @@ impl<W: RashellWidget> Harness<W> {
         Block::bordered()
             .border_type(BorderType::Rounded)
             .border_style(Style::new().fg(theme.accent))
-            .title(Span::styled(format!(" {title} "), Style::new().fg(theme.accent).add_modifier(Modifier::BOLD)))
+            .title(Span::styled(format!(" {title} "), Style::new().fg(theme.accent)))
             .render(area, &mut buf);
         for y in 0..content.area.height {
             for x in 0..content.area.width {

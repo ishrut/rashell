@@ -31,7 +31,7 @@ use crate::widgets::kit::image::ImageSource;
 use crate::widgets::kit::launcher::Item;
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Constraint, Layout, Rect, Size};
-use ratatui::style::{Modifier, Style};
+use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Paragraph, Widget};
 
@@ -337,7 +337,7 @@ impl View<'_> {
             let marker = if is_selected { " ▌" } else { "  " };
             buf.set_stringn(rect.x, rect.y, marker, rect.width as usize, Style::new().fg(theme.accent));
             self.icon(icons, item, Rect::new(rect.x + 2, rect.y, 2, 1).intersection(content), buf);
-            let title_style = Style::new().fg(if is_selected { theme.accent } else { theme.fg }).add_modifier(if is_selected { Modifier::BOLD } else { Modifier::empty() });
+            let title_style = Style::new().fg(if is_selected { theme.accent } else { theme.fg });
             let badge = item.badge.as_ref().map(|b| format!(" {b}")).unwrap_or_default();
             let pin = if item.pinned { " ★" } else { "" };
             let more = if item.actions.is_empty() { "" } else { " ›" };
@@ -401,7 +401,7 @@ impl View<'_> {
             let title = ui::ellipsize(&entry.item.title, TILE.0 as usize - 2);
             let x = tile.x + (TILE.0.saturating_sub(title.chars().count() as u16)) / 2;
             if tile.height > 2 {
-                let style = if is_selected { Style::new().fg(theme.accent).add_modifier(Modifier::BOLD) } else { Style::new().fg(theme.fg) };
+                let style = if is_selected { Style::new().fg(theme.accent) } else { Style::new().fg(theme.fg) };
                 buf.set_stringn(x, tile.y + 2, title, tile.right().saturating_sub(x) as usize, style);
             }
             hits.push(tile, Hit::Item(i));
@@ -417,7 +417,7 @@ impl View<'_> {
         if area.is_empty() {
             return;
         }
-        let header = Line::from(vec![Span::styled(" ‹ ", Style::new().fg(theme.dim)), Span::styled(entry.item.title.clone(), Style::new().fg(theme.accent).add_modifier(Modifier::BOLD))]);
+        let header = Line::from(vec![Span::styled(" ‹ ", Style::new().fg(theme.dim)), Span::styled(entry.item.title.clone(), Style::new().fg(theme.accent))]);
         header.render(Rect::new(area.x, area.y, area.width, 1), buf);
         for (i, (_, label)) in actions(&entry.item).iter().enumerate() {
             let y = area.y + 2 + i as u16;
@@ -426,7 +426,7 @@ impl View<'_> {
             }
             let rect = Rect::new(area.x, y, area.width, 1);
             let hovered = self.pointer.is_some_and(|p| rect.contains(p.into()));
-            let style = if i == selected { Style::new().fg(theme.accent).bg(theme.surface).add_modifier(Modifier::BOLD) } else { Style::new().fg(theme.fg) };
+            let style = if i == selected { Style::new().fg(theme.accent).bg(theme.surface) } else { Style::new().fg(theme.fg) };
             if hovered || i == selected {
                 buf.set_style(rect, Style::new().bg(theme.surface));
             }
@@ -511,7 +511,7 @@ fn show(config: &Config, close: &AtomicBool, backend: &mut Providers) -> Result<
                     .style(Style::new().bg(theme.bg).fg(theme.fg));
                 if layout != LauncherLayout::Spotlight {
                     block = block
-                        .title(Span::styled(format!(" {} Launch ", crate::widgets::kit::icons::get(config.icons).launcher), Style::new().fg(theme.accent).add_modifier(Modifier::BOLD)))
+                        .title(Span::styled(format!(" {} Launch ", crate::widgets::kit::icons::get(config.icons).launcher), Style::new().fg(theme.accent)))
                         .title_bottom(Line::from(Span::styled(hint, Style::new().fg(theme.dim))).centered());
                 }
                 let inner = block.inner(area);
@@ -521,7 +521,7 @@ fn show(config: &Config, close: &AtomicBool, backend: &mut Providers) -> Result<
                 // the input line with its cursor
                 let (before, after): (String, String) = (text.chars().take(line.cursor()).collect(), text.chars().skip(line.cursor()).collect());
                 let prompt = Line::from(vec![
-                    Span::styled(" › ", Style::new().fg(theme.accent).add_modifier(Modifier::BOLD)),
+                    Span::styled(" › ", Style::new().fg(theme.accent)),
                     Span::styled(before, Style::new().fg(theme.fg)),
                     Span::styled("▏", Style::new().fg(theme.accent)),
                     Span::styled(after, Style::new().fg(theme.fg)),

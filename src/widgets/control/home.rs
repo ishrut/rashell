@@ -12,7 +12,7 @@ impl ControlCenter {
         let who = shell.map(|s| format!(" {}@{}", s.user, s.host)).unwrap_or_default();
         let now = Local::now().format("%a %d %b  %H:%M").to_string();
         if y < area.height {
-            buf.set_stringn(0, y, &who, area.width as usize, Style::new().fg(theme.fg).add_modifier(Modifier::BOLD));
+            buf.set_stringn(0, y, &who, area.width as usize, Style::new().fg(theme.fg));
             let x = area.width.saturating_sub(now.chars().count() as u16 + 1);
             buf.set_stringn(x, y, &now, area.width.saturating_sub(x) as usize, theme.dimmed());
         }
@@ -28,7 +28,7 @@ impl ControlCenter {
             }
             let (on, label) = self.toggle_on(ctx, *toggle);
             let style = match (on, ui.hovered(rect)) {
-                (true, _) => Style::new().fg(theme.bg).bg(theme.accent).add_modifier(Modifier::BOLD),
+                (true, _) => Style::new().fg(theme.bg).bg(theme.accent),
                 (false, true) => theme.hover(),
                 (false, false) => Style::new().fg(theme.fg).bg(theme.surface),
             };

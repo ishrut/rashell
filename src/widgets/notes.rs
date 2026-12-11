@@ -181,7 +181,7 @@ impl Notes {
         let mut block = Block::bordered().border_type(BorderType::Rounded).border_style(Style::new().fg(theme.accent));
         if !self.params.title.is_empty() {
             let title = ellipsize(&self.params.title, buf.area.width.saturating_sub(4) as usize);
-            block = block.title(Span::styled(format!(" {title} "), Style::new().fg(theme.accent).add_modifier(Modifier::BOLD)));
+            block = block.title(Span::styled(format!(" {title} "), Style::new().fg(theme.accent)));
         }
         let area = block.inner(buf.area);
         block.render(buf.area, buf);

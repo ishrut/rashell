@@ -103,7 +103,7 @@ impl RashellWidget for Dock {
                     let letter = tile.app.rsplit('.').next().and_then(|a| a.chars().next()).unwrap_or('?').to_uppercase().to_string();
                     let (lx, ly) = (x + 1 + ICON.0 / 2 - 1, ICON.1 / 2);
                     if lx < area.right() && ly < area.bottom() {
-                        buf.set_string(lx, ly, letter, Style::new().fg(theme.accent).add_modifier(Modifier::BOLD));
+                        buf.set_string(lx, ly, letter, Style::new().fg(theme.accent));
                     }
                 }
             }

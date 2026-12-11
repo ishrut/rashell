@@ -86,10 +86,10 @@ impl Clock {
         }
         let mut spans = vec![Span::styled(format!(" {} ", theme.icons().calendar), Style::new().fg(theme.accent))];
         if !self.date.is_empty() {
-            spans.push(Span::styled(format!("{} ", self.date), Style::new().fg(theme.fg).add_modifier(Modifier::BOLD)));
+            spans.push(Span::styled(format!("{} ", self.date), Style::new().fg(theme.fg)));
         }
         if !self.time.is_empty() {
-            spans.push(Span::styled(format!(" {} ", self.time), Style::new().fg(theme.bg).bg(theme.accent).add_modifier(Modifier::BOLD)));
+            spans.push(Span::styled(format!(" {} ", self.time), Style::new().fg(theme.bg).bg(theme.accent)));
         }
         spans
     }
@@ -122,7 +122,7 @@ impl Clock {
         let icons = theme.icons();
         let header = first.format("%B %Y").to_string();
         let x = area.width.saturating_sub(header.chars().count() as u16) / 2;
-        buf.set_stringn(x, 0, &header, area.width as usize, theme.text().add_modifier(Modifier::BOLD));
+        buf.set_stringn(x, 0, &header, area.width as usize, theme.text());
         ui.button(buf, 0, 0, icons.back, PREV, false);
         ui.button(buf, area.width.saturating_sub(icons.forward.chars().count() as u16 + 2), 0, icons.forward, NEXT, false);
 
@@ -146,7 +146,7 @@ impl Clock {
             let style = if date == Some(today) {
                 theme.highlight()
             } else if busy {
-                Style::new().fg(theme.yellow).add_modifier(Modifier::BOLD)
+                Style::new().fg(theme.yellow)
             } else if col >= 5 {
                 theme.dimmed()
             } else {

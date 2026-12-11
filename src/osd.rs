@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 use raclettui::{Anchor, KeyboardInteractivity, Layer};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
-use ratatui::style::{Modifier, Style};
+use ratatui::style::Style;
 use ratatui::widgets::Widget;
 
 use crate::core::bus::Bus;
@@ -184,7 +184,7 @@ pub fn draw(show: &Show, position: OsdPosition, theme: &crate::core::config::The
             if vertical {
                 // the number on top, the icon below, the bar between
                 let center = |text: &str| inner.x + inner.width.saturating_sub(text.chars().count() as u16) / 2;
-                buf.set_stringn(center(&percent), inner.y, &percent, inner.width as usize, Style::new().fg(theme.fg).add_modifier(Modifier::BOLD));
+                buf.set_stringn(center(&percent), inner.y, &percent, inner.width as usize, Style::new().fg(theme.fg));
                 let bottom = inner.bottom() - 1;
                 buf.set_stringn(center(icon), bottom, icon, inner.width as usize, accent);
                 let bar = Rect::new(inner.x + inner.width.saturating_sub(2) / 2, inner.y + 2, 2.min(inner.width), inner.height.saturating_sub(4));

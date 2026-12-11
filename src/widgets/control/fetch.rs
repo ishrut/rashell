@@ -119,9 +119,9 @@ impl ControlCenter {
                 }
                 // neofetch draws NixOS in two blues, alternating lambdas
                 let spans: Vec<Span> = if nixos {
-                    line.chars().map(|c| Span::styled(c.to_string(), Style::new().fg(if c == '/' { theme.blue } else { theme.cyan }).add_modifier(Modifier::BOLD))).collect()
+                    line.chars().map(|c| Span::styled(c.to_string(), Style::new().fg(if c == '/' { theme.blue } else { theme.cyan }))).collect()
                 } else {
-                    vec![Span::styled(line.to_string(), Style::new().fg(theme.fg).add_modifier(Modifier::BOLD))]
+                    vec![Span::styled(line.to_string(), Style::new().fg(theme.fg))]
                 };
                 buf.set_line(2, y, &Line::from(spans), area.width.saturating_sub(2));
             }
@@ -148,7 +148,7 @@ impl ControlCenter {
         ];
         let mut y = top;
         if y < area.height {
-            buf.set_stringn(x, y, &who, w as usize, Style::new().fg(theme.accent).add_modifier(Modifier::BOLD));
+            buf.set_stringn(x, y, &who, w as usize, Style::new().fg(theme.accent));
             y += 1;
         }
         if y < area.height {
@@ -159,7 +159,7 @@ impl ControlCenter {
             if y >= area.height {
                 return;
             }
-            let line = Line::from(vec![Span::styled(format!("{label}: "), Style::new().fg(theme.accent).add_modifier(Modifier::BOLD)), ui.text(ellipsize(&value, (w as usize).saturating_sub(label.len() + 2)))]);
+            let line = Line::from(vec![Span::styled(format!("{label}: "), Style::new().fg(theme.accent)), ui.text(ellipsize(&value, (w as usize).saturating_sub(label.len() + 2)))]);
             buf.set_line(x, y, &line, w);
             y += 1;
         }

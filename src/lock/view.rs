@@ -187,7 +187,7 @@ pub(super) fn password_box(buf: &mut Buffer, rect: Rect, v: &View) {
     let field = field_color(v);
     let title = Line::from(vec![
         Span::styled(format!(" {} ", padlock(v)), Style::new().fg(field)),
-        Span::styled(format!(" {}@{} ", v.user, v.host), Style::new().fg(theme.accent).add_modifier(Modifier::BOLD)),
+        Span::styled(format!(" {}@{} ", v.user, v.host), Style::new().fg(theme.accent)),
     ]);
     let block = theme.block().border_style(Style::new().fg(field)).title(title).style(Style::new().bg(theme.surface));
     let inner = block.inner(rect);
@@ -198,7 +198,7 @@ pub(super) fn password_box(buf: &mut Buffer, rect: Rect, v: &View) {
     let dots: String = "•".repeat(v.typed.min(max_dots));
     let cursor = if ((v.t * 2.0) as u64).is_multiple_of(2) { "▏" } else { " " };
     // only a warning: the check is told by the colors
-    let message = if v.caps { Span::styled("caps lock is on", Style::new().fg(theme.yellow).add_modifier(Modifier::BOLD)) } else { Span::raw("") };
+    let message = if v.caps { Span::styled("caps lock is on", Style::new().fg(theme.yellow)) } else { Span::raw("") };
     let dots_color = if v.check == Check::Idle { theme.fg } else { field };
     let lines = vec![
         Line::default(),

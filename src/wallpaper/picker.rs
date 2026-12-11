@@ -10,7 +10,7 @@ use raclettui::event::KeyCode;
 use raclettui::{KeyboardInteractivity, Layer};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
-use ratatui::style::{Modifier, Style};
+use ratatui::style::Style;
 use ratatui::widgets::Widget;
 
 use super::{Ctx, Scene, Signals};
@@ -73,7 +73,7 @@ fn draw(tiles: &mut [Tile], selected: usize, offset: usize, cx: &Ctx, buf: &mut 
         }
         theme.block().border_style(style).render(frame, buf);
         let label = ui::ellipsize(tile.name.rsplit('/').next().unwrap_or(&tile.name), rect.width as usize - 2);
-        let label_style = if i == selected { Style::new().fg(theme.accent).add_modifier(Modifier::BOLD) } else { Style::new().fg(theme.fg) };
+        let label_style = if i == selected { Style::new().fg(theme.accent) } else { Style::new().fg(theme.fg) };
         let lx = rect.x + rect.width.saturating_sub(label.chars().count() as u16) / 2;
         buf.set_stringn(lx, rect.bottom() - 1, label, rect.width as usize, label_style);
         hits.push(rect, i);

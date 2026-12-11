@@ -3,7 +3,7 @@
 //! Notifications are shown as a stack of cards in the top right corner,
 //! one per application when `group` is on. Left click runs the default
 //! action and dismisses, right click dismisses, middle click dismisses all
-//! of them. Expiry is paused while hovered. Bodies may use markup (bold,
+//! of them. Expiry is paused while hovered. Bodies may use markup (bold, drawn as brighter text,
 //! italic, underline, links); pictures (`image-data`, `image-path`, the app
 //! icon) show beside the text. Notifications offering `inline-reply` get a
 //! reply field. Sounds come from the freedesktop sound theme.
@@ -553,7 +553,7 @@ fn cards(active: &[Notification], group: bool, max: usize, cols: usize, replying
 fn style_of(flags: markup::Flags, theme: &Theme) -> Style {
     let mut style = Style::new().fg(if flags.link { theme.blue } else { theme.dim });
     if flags.bold {
-        style = style.fg(theme.fg).add_modifier(Modifier::BOLD);
+        style = style.fg(theme.fg);
     }
     if flags.italic {
         style = style.add_modifier(Modifier::ITALIC);
@@ -752,7 +752,7 @@ impl Popups {
                     let text_w = inner.right().saturating_sub(text_x);
                     let buf = f.buffer_mut();
                     if inner.height > 0 {
-                        buf.set_stringn(text_x, inner.y, ui::ellipsize(&n.summary, text_w as usize), text_w as usize, Style::new().fg(theme.fg).add_modifier(Modifier::BOLD));
+                        buf.set_stringn(text_x, inner.y, ui::ellipsize(&n.summary, text_w as usize), text_w as usize, Style::new().fg(theme.fg));
                     }
                     let mut row = inner.y + 1;
                     for line in &card.body {
@@ -785,7 +785,7 @@ impl Popups {
                                 break;
                             }
                             let hovered = pointer.pos.is_some_and(|p| Rect::new(x, row, w, 1).contains(p));
-                            let style = if hovered { ui::ChipStyle { fg: theme.bg, bg: theme.accent, bold: true } } else { ui::ChipStyle { fg: theme.fg, bg: theme.surface, bold: false } };
+                            let style = if hovered { ui::ChipStyle { fg: theme.bg, bg: theme.accent } } else { ui::ChipStyle { fg: theme.fg, bg: theme.surface } };
                             let rect = ui::chip(buf, x, row, &label, style, rounded);
                             hitboxes.push(rect, action);
                             x += w + 1;

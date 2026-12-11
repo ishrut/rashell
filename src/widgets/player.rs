@@ -153,7 +153,7 @@ impl Player {
         };
         let lines = [
             Line::from(vec![Span::styled(format!("{}  ", icons.music), Style::new().fg(theme.accent)), ui.dim(format!("{} · {index}/{players}", p.identity))]),
-            Line::from(Span::styled(ellipsize(if p.title.is_empty() { "Unknown title" } else { &p.title }, w), theme.text().add_modifier(Modifier::BOLD))),
+            Line::from(Span::styled(ellipsize(if p.title.is_empty() { "Unknown title" } else { &p.title }, w), theme.text())),
             if p.artist.is_empty() { Line::default() } else { with_icon(icons.artist, &p.artist, theme.text()) },
             if p.album.is_empty() { Line::default() } else { with_icon(icons.album, &p.album, theme.dimmed()) },
         ];

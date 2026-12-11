@@ -8,7 +8,7 @@
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Position, Rect};
-use ratatui::style::{Color, Modifier, Style};
+use ratatui::style::{Color, Style};
 use ratatui::text::{Line, Span};
 
 use crate::widgets::kit::theme::Theme;
@@ -136,11 +136,11 @@ impl Ui {
         let t = &self.theme;
         let full = Rect::new(x, y, label.chars().count() as u16 + 2, 1);
         let style = if active {
-            crate::ui::ChipStyle { fg: t.bg, bg: t.accent, bold: true }
+            crate::ui::ChipStyle { fg: t.bg, bg: t.accent }
         } else if self.hovered(full) {
-            crate::ui::ChipStyle { fg: t.fg, bg: t.border, bold: true }
+            crate::ui::ChipStyle { fg: t.fg, bg: t.border }
         } else {
-            crate::ui::ChipStyle { fg: t.fg, bg: t.surface, bold: false }
+            crate::ui::ChipStyle { fg: t.fg, bg: t.surface }
         };
         let rounded = t.icon_set == crate::widgets::kit::icons::IconSet::Nerd;
         let rect = crate::ui::chip(buf, x, y, label, style, rounded);
@@ -158,7 +158,7 @@ impl Ui {
             return;
         }
         let highlighted = self.highlighted(rect, selected);
-        let style = if highlighted { self.theme.hover().add_modifier(Modifier::BOLD) } else { Style::new() };
+        let style = if highlighted { self.theme.hover() } else { Style::new() };
         buf.set_style(rect, style);
         buf.set_line(rect.x, rect.y, &line, rect.width);
         self.hit(rect, id);
@@ -202,8 +202,8 @@ impl Ui {
         self.hit(rect, id);
     }
 
-    /// A section heading across `width` cells: an accent icon, the name in
-    /// bold, and a rule to the edge.
+    /// A section heading across `width` cells: an accent icon, the name,
+    /// and a rule to the edge.
     pub fn heading(&mut self, buf: &mut Buffer, x: u16, y: u16, width: u16, icon: &str, text: &str) {
         let rect = Rect::new(x, y, width, 1).intersection(buf.area);
         if rect.is_empty() {
@@ -212,7 +212,7 @@ impl Ui {
         let t = &self.theme;
         let line = Line::from(vec![
             Span::styled(format!("{icon}  "), Style::new().fg(t.accent)),
-            Span::styled(format!("{text} "), Style::new().fg(t.fg).add_modifier(Modifier::BOLD)),
+            Span::styled(format!("{text} "), Style::new().fg(t.fg)),
         ]);
         let used = self::width(&line.spans).min(rect.width);
         buf.set_line(rect.x, rect.y, &line, rect.width);
@@ -229,7 +229,7 @@ impl Ui {
         }
         let t = self.theme;
         let rounded = t.icon_set == crate::widgets::kit::icons::IconSet::Nerd;
-        let style = crate::ui::ChipStyle { fg: t.accent, bg: t.surface, bold: false };
+        let style = crate::ui::ChipStyle { fg: t.accent, bg: t.surface };
         let mut x = buf.area.x + 1;
         for (key, action) in keys {
             let width = key.chars().count() as u16 + 2 + 1 + action.chars().count() as u16;

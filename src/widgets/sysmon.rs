@@ -379,7 +379,7 @@ fn panel(buf: &mut Buffer, area: Rect, title: &str, detail: &str, theme: &Theme)
     let block = Block::bordered()
         .border_type(BorderType::Rounded)
         .border_style(Style::new().fg(theme.border))
-        .title(Line::from(vec![Span::styled(format!(" {title} "), Style::new().fg(theme.accent).add_modifier(Modifier::BOLD)), Span::styled(detail.to_string(), theme.dimmed())]));
+        .title(Line::from(vec![Span::styled(format!(" {title} "), Style::new().fg(theme.accent)), Span::styled(detail.to_string(), theme.dimmed())]));
     let inner = block.inner(area);
     block.render(area, buf);
     inner
@@ -603,7 +603,7 @@ impl Sysmon {
         }
         let name_w = (inner.width as usize).saturating_sub(24);
         let header = format!("{:>7}  {:<name_w$}{:>7}{:>8}", "pid", "name", "cpu%", "mem");
-        buf.set_stringn(inner.x, inner.y, header, inner.width as usize, Style::new().fg(theme.accent).add_modifier(Modifier::BOLD));
+        buf.set_stringn(inner.x, inner.y, header, inner.width as usize, Style::new().fg(theme.accent));
         for (i, p) in self.processes.iter().enumerate().take(inner.height.saturating_sub(1) as usize) {
             let line = Line::from(vec![
                 Span::styled(format!("{:>7}  ", p.pid), theme.dimmed()),

@@ -17,7 +17,7 @@ use raclettui::event::KeyCode;
 use raclettui::{KeyboardInteractivity, Layer};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
-use ratatui::style::{Modifier, Style};
+use ratatui::style::Style;
 use ratatui::widgets::Widget;
 use zbus::zvariant::{OwnedValue, Value};
 
@@ -211,11 +211,11 @@ pub fn draw(view: &View, theme: &Theme, buf: &mut Buffer, area: Rect) {
         y += 1;
     };
     // the message on up to two lines
-    let bold = Style::new().fg(theme.fg).add_modifier(Modifier::BOLD);
+    let strong = Style::new().fg(theme.fg);
     let (first, rest) = split_line(&view.message, w);
-    line(buf, &first, bold);
+    line(buf, &first, strong);
     if !rest.is_empty() {
-        line(buf, &rest, bold);
+        line(buf, &rest, strong);
     }
     line(buf, &view.action, Style::new().fg(theme.dim));
     if rest.is_empty() {

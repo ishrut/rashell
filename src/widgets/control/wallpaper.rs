@@ -31,7 +31,7 @@ impl ControlCenter {
             let buttons = [format!("{} prev", icons.back), format!("next {}", icons.forward), format!("{} picker", icons.picker)];
             let width: u16 = buttons.iter().map(|b| b.chars().count() as u16 + 3).sum();
             let now = if shell.wallpaper.contains('/') { file_name(&shell.wallpaper).to_string() } else { shell.wallpaper.clone() };
-            buf.set_line(1, y, &Line::from(vec![Span::styled(format!("{}  ", icons.image), Style::new().fg(theme.accent)), Span::styled(now, theme.text().add_modifier(Modifier::BOLD))]), area.width.saturating_sub(width + 2));
+            buf.set_line(1, y, &Line::from(vec![Span::styled(format!("{}  ", icons.image), Style::new().fg(theme.accent)), Span::styled(now, theme.text())]), area.width.saturating_sub(width + 2));
             let mut x = area.width.saturating_sub(width);
             for (i, label) in buttons.iter().enumerate() {
                 x += ui.button(buf, x, y, label, id(WALLPAPER_NAV, i), false) + 1;
@@ -125,7 +125,7 @@ impl ControlCenter {
             }
             if tile.height > PREVIEW.1 {
                 let name = ellipsize(stem(path), (TILE.0 - 2) as usize);
-                let style = if current { Style::new().fg(theme.accent).add_modifier(Modifier::BOLD) } else { theme.dimmed() };
+                let style = if current { Style::new().fg(theme.accent) } else { theme.dimmed() };
                 buf.set_stringn(tile.x + 1, tile.y + PREVIEW.1, if current { format!("● {}", ellipsize(stem(path), (TILE.0 - 4) as usize)) } else { name }, (TILE.0 - 1) as usize, style);
             }
             ui.hit(tile, id(PICTURE, i));
