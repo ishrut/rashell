@@ -1478,7 +1478,9 @@ checksum = "f8dcc9c7d52a811697d2151c701e0d08956f92b0e24136cf4cf27b57a6a0d9bf"
 
 [[package]]
 name = "raclettui"
-version = "0.5.5"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "eecfe83665fd7822d1f81d5fbf7e38ee79b4bcfb8e44bbea8220a68b2d05ce2e"
 dependencies = [
  "bitflags",
  "bytemuck",

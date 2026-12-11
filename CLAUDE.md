@@ -57,14 +57,16 @@ start a new `rashell lock` and signal that one.
 - Source is at `../raclettui` (a sibling repo, also ours), and online at
   https://github.com/ishrut/raclettui. **Read `../raclettui/CHANGELOG.md`
   and `README.md` before touching UI code.**
-- rashell uses a **path dependency** on `../raclettui`. Its `main` branch
-  (merged from `rashell-foundations` in December 2026, not released yet) adds `set_output`/`outputs()`, `lock::SessionLock`,
+- rashell depends on the **crates.io release** of raclettui (0.6.0). It
+  adds `set_output`/`outputs()`, `lock::SessionLock`,
   `offscreen::Offscreen`, `EventReader::pointer_cell`,
   `WindowBuilder::cell_size`, `WindowBuilder::set_click_through`,
   `WgpuWindow::is_hidden`/`is_closed` and the
-  image widget `widgets::image` (feature `image`). `nix build` fails
-  until rashell depends on a raclettui release again.
-- The API of 0.5:
+  image widget `widgets::image` (feature `image`). To work on both at
+  once, override it locally without committing the override (see the
+  README's Development section); a change rashell needs ships as a new
+  raclettui release.
+- The API:
   - Crossterm-style events (`raclettui::event`), with mouse positions and
     `Resize` in **cells**.
   - `WindowBuilder::build()` with only the Vulkan backend, rendering only

@@ -93,10 +93,6 @@ driver (with `libvulkan` loadable):
 cargo install --path .
 ```
 
-During development rashell depends on raclettui as a path dependency
-(`../raclettui`), so a checkout of raclettui must sit next to rashell, and
-`nix build` only works again once rashell depends on a raclettui release.
-
 ## Usage
 
 ```
@@ -506,6 +502,14 @@ rashell msg widget list                  # the widget threads and their state
 rashell msg widget log clock             # a widget's log and last error
 ```
 
+To work on raclettui at the same time, point rashell at a local checkout
+without committing it, e.g. in `.cargo/config.toml` (ignored by git):
+
+```toml
+[patch.crates-io]
+raclettui = { path = "../raclettui" }
+```
+
 To try it without touching your setup, point `XDG_CONFIG_HOME` and
 `XDG_STATE_HOME` at a scratch directory. Outside the dev shell the bare
 binary can't load Vulkan, so run it as `nix develop -c ./target/release/rashell …`.
@@ -679,8 +683,8 @@ rather than workarounds here.
 - **A compositor backend trait, niri only for now.** `Generic` hides the
   workspace and window modules elsewhere; other backends are a single file
   each once they can be tested.
-- **raclettui as a path dependency** (`../raclettui`) until its `main`
-  branch is released, so `nix build` fails until then.
+- **raclettui from crates.io.** Features rashell needs go into raclettui
+  and ship as a raclettui release.
 - **Components degrade gracefully**: a missing service hides its module and
   never crashes the shell.
 - **Lean dependencies**: D-Bus (zbus, blocking) or Wayland protocols over
