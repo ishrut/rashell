@@ -451,22 +451,37 @@ pub fn run(bus: &Bus) -> Result<(), String> {
     })));
 
     crate::core::log::debug!("requesting {BUS}");
-    let conn = zbus::blocking::connection::Builder::session()
-        .and_then(|b| b.serve_at(PATH, Server(handle.clone())))
-        .and_then(|b| b.serve_at(PATH, CenterServer(handle.clone())))
-        .and_then(|b| b.name(BUS))
-        // zbus replaces an owner that allows it by default: never take the
-        // name from another notification daemon, and don't give it away
-        .map(|b| b.replace_existing_names(false).allow_name_replacements(false))
-        .and_then(|b| b.build())
-        .map_err(|e| match e {
-            zbus::Error::NameTaken => format!("{BUS} is owned by another notification daemon, stop it first"),
-            e => format!("could not start the notification daemon: {e}"),
-        })?;
+    // on the shared session connection; served only while this runs, as
+    // the daemon restarts with every configuration change
+    let conn = crate::core::dbus::session().map_err(|e| format!("could not start the notification daemon: {e}"))?;
+    let _served = Served(conn.clone());
+    let server = conn.object_server();
+    server.at(PATH, Server(handle.clone())).and_then(|_| server.at(PATH, CenterServer(handle.clone()))).map_err(|e| format!("could not start the notification daemon: {e}"))?;
+    drop(server);
+    // never take the name from another notification daemon, and don't
+    // give it away
+    match conn.request_name_with_flags(BUS, zbus::fdo::RequestNameFlags::DoNotQueue.into()) {
+        Ok(zbus::fdo::RequestNameReply::PrimaryOwner | zbus::fdo::RequestNameReply::AlreadyOwner) => {}
+        Ok(_) => return Err(format!("{BUS} is owned by another notification daemon, stop it first")),
+        Err(e) => return Err(format!("could not start the notification daemon: {e}")),
+    }
     let _ = CENTER;
     crate::core::log::info!("serving notifications");
 
     Popups { config, handle, conn, bus: bus.clone(), protocols: HashMap::new() }.run()
+}
+
+/// Gives up the name and the objects when the daemon stops: the shared
+/// connection stays.
+struct Served(zbus::blocking::Connection);
+
+impl Drop for Served {
+    fn drop(&mut self) {
+        let _ = self.0.release_name(BUS);
+        let server = self.0.object_server();
+        let _ = server.remove::<Server, _>(PATH);
+        let _ = server.remove::<CenterServer, _>(PATH);
+    }
 }
 
 /// What a click on a card does.
@@ -577,10 +592,15 @@ impl Popups {
             return;
         }
         let key = (n.id, rect.width, rect.height);
+        // a new window needed it after its pixels were released
+        if self.protocols.get(&key).is_some_and(Protocol::is_lost) {
+            self.protocols.remove(&key);
+        }
         let protocol = match self.protocols.entry(key) {
             std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
             std::collections::hash_map::Entry::Vacant(e) => {
-                let picker = Picker::from_fontsize(FontSize::from(cell));
+                let mut picker = Picker::from_fontsize(FontSize::from(cell));
+                picker.set_release_after_upload(true);
                 let Ok(protocol) = picker.new_protocol((**image).clone(), Size::new(rect.width, rect.height), Resize::Scale(None)) else { return };
                 e.insert(protocol)
             }

@@ -250,8 +250,12 @@ impl Icons {
             return false;
         };
         let key = (name.to_string(), rect.width, rect.height);
+        if self.protocols.get(&key).is_some_and(Protocol::is_lost) {
+            self.protocols.remove(&key);
+        }
         if !self.protocols.contains_key(&key) {
-            let picker = Picker::from_fontsize(FontSize::from(self.cell));
+            let mut picker = Picker::from_fontsize(FontSize::from(self.cell));
+            picker.set_release_after_upload(true);
             let Ok(protocol) = picker.new_protocol(image.clone(), Size::new(rect.width, rect.height), Resize::Scale(None)) else { return false };
             self.protocols.insert(key.clone(), protocol);
         }

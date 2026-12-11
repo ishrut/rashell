@@ -5,7 +5,7 @@
 //! surfaces that changed after each batch. A panic ends the thread only;
 //! the host sees it when joining and restarts the widget.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc;
@@ -59,7 +59,7 @@ pub fn start<W: RashellWidget>(setup: Setup) -> Result<Started, String> {
             thread_busy.store(now_ms(), Ordering::Relaxed);
             let widget = W::new(&mut ctx);
             thread_busy.store(0, Ordering::Relaxed);
-            Runtime { widget, surfaces: HashMap::new(), busy: Some(thread_busy) }.run(&mut ctx);
+            Runtime { busy: Some(thread_busy), ..Runtime::new(widget) }.run(&mut ctx);
         })
         .map_err(|e| e.to_string())?;
     let send = Box::new(move |msg| tx.send(Incoming::Host(msg)).is_ok());
@@ -75,16 +75,62 @@ struct SurfaceState {
     hover: Option<Position>,
 }
 
+/// Images not drawn for this long are released, and loaded again (under
+/// the same id) when a frame draws them: old album art, previews of a
+/// closed popup and the like don't stay in memory.
+const RELEASE_AFTER: Duration = Duration::from_secs(20);
+
 pub(crate) struct Runtime<W: RashellWidget> {
     pub widget: W,
     surfaces: HashMap<SurfaceId, SurfaceState>,
     /// See [`Started::busy`]; `None` in tests.
     busy: Option<Arc<AtomicU64>>,
+    /// When each image was last drawn (or loaded), by id.
+    image_seen: HashMap<u32, Instant>,
+    /// Images released: the shell dropped them, the widget doesn't know.
+    released: HashSet<u32>,
+    release_after: Duration,
 }
 
 impl<W: RashellWidget> Runtime<W> {
     pub fn new(widget: W) -> Self {
-        Self { widget, surfaces: HashMap::new(), busy: None }
+        Self { widget, surfaces: HashMap::new(), busy: None, image_seen: HashMap::new(), released: HashSet::new(), release_after: RELEASE_AFTER }
+    }
+
+    /// Notes the images a frame draws, and loads those released again.
+    fn images_drawn(&mut self, ctx: &mut Ctx<W>, buf: &Buffer) {
+        let now = Instant::now();
+        for id in drawn(buf) {
+            self.image_seen.insert(id, now);
+            if self.released.remove(&id)
+                && let Some(source) = ctx.images.iter().find(|(_, (i, _))| i.0 == id).map(|(s, _)| s.clone())
+            {
+                ctx.send(WidgetMsg::LoadImage { id: crate::widgets::kit::image::ImageId(id), source });
+            }
+        }
+    }
+
+    /// Releases the loaded images no frame drew lately; those in the
+    /// frames on screen are in use, even when nothing was redrawn.
+    fn release_images(&mut self, ctx: &mut Ctx<W>) {
+        let now = Instant::now();
+        for id in self.surfaces.values().filter_map(|s| s.sent.as_ref()).flat_map(drawn) {
+            self.image_seen.insert(id, now);
+        }
+        let loaded: Vec<u32> = ctx.images.values().filter(|(_, ready)| *ready == Some(true)).map(|(id, _)| id.0).collect();
+        // forgotten images (dropped by the widget) leave the bookkeeping
+        self.image_seen.retain(|id, _| loaded.contains(id));
+        self.released.retain(|id| loaded.contains(id));
+        for id in loaded {
+            if self.released.contains(&id) {
+                continue;
+            }
+            let seen = *self.image_seen.entry(id).or_insert(now);
+            if now.duration_since(seen) >= self.release_after {
+                self.released.insert(id);
+                ctx.send(WidgetMsg::DropImage(crate::widgets::kit::image::ImageId(id)));
+            }
+        }
     }
 
     fn set_busy(&self, busy: bool) {
@@ -101,6 +147,9 @@ impl<W: RashellWidget> Runtime<W> {
                 .map(|t| t.next)
                 .min()
                 .map_or(Duration::from_secs(3600), |next| next.saturating_duration_since(Instant::now()));
+            // images held: wake up now and then to release the unused ones
+            let holding = ctx.images.values().any(|(id, ready)| *ready == Some(true) && !self.released.contains(&id.0));
+            let timeout = if holding { timeout.min(self.release_after / 2) } else { timeout };
             let mut dirty = BTreeSet::new();
             let mut incoming = ctx.recv_timeout(timeout);
             self.set_busy(true);
@@ -117,6 +166,7 @@ impl<W: RashellWidget> Runtime<W> {
             for id in dirty {
                 self.render(ctx, id);
             }
+            self.release_images(ctx);
             self.set_busy(false);
         }
     }
@@ -248,8 +298,19 @@ impl<W: RashellWidget> Runtime<W> {
             state.sent = Some(buf.clone());
             ctx.send(WidgetMsg::Frame { surface: id, buffer: buf.clone() });
         }
+        self.images_drawn(ctx, &buf);
         Some(buf)
     }
+}
+
+/// The ids of the images a frame draws.
+fn drawn(buf: &Buffer) -> HashSet<u32> {
+    use crate::widgets::kit::image::{decode_block_placeholder, decode_placeholder, placeholder_id};
+    buf.content()
+        .iter()
+        .filter(|cell| decode_placeholder(cell.symbol()).is_some() || decode_block_placeholder(cell.symbol()).is_some())
+        .filter_map(|cell| placeholder_id(cell.fg))
+        .collect()
 }
 
 /// Renders `info` at the size the widget asks for, within the surface's maximum.
@@ -285,4 +346,66 @@ pub(crate) fn offline<W: RashellWidget>(params: &str) -> (Runtime<W>, Ctx<W>) {
     ctx.offline = true;
     let widget = W::new(&mut ctx);
     (Runtime::new(widget), ctx)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::widgets::kit::image::{ImageId, ImageSource};
+    use crate::widgets::kit::prelude::*;
+
+    /// Shows one picture while `show`.
+    struct Picture {
+        id: ImageId,
+        show: bool,
+    }
+
+    impl RashellWidget for Picture {
+        type Message = ();
+
+        fn new(ctx: &mut Ctx<Self>) -> Self {
+            Picture { id: ctx.load_image(ImageSource::File("/a.png".into())), show: true }
+        }
+
+        fn update(&mut self, _: &mut Ctx<Self>, _: Event<()>) -> Redraw {
+            Redraw::Yes
+        }
+
+        fn render(&mut self, ctx: &Ctx<Self>, _: &SurfaceInfo, buf: &mut Buffer, ui: &mut Ui) {
+            if self.show && ctx.image_ready(self.id) == Some(true) {
+                ui.image(buf, buf.area, self.id);
+            }
+        }
+    }
+
+    #[test]
+    fn images_not_drawn_are_released_and_come_back() {
+        let (mut runtime, mut ctx) = offline::<Picture>("{}");
+        runtime.release_after = Duration::from_millis(40);
+        let id = runtime.widget.id;
+        runtime.host(&mut ctx, HostMsg::ImageLoaded { id, ok: true }, &mut BTreeSet::new());
+        runtime.host(&mut ctx, HostMsg::SurfaceOpened(SurfaceInfo { id: SurfaceId(1), kind: SurfaceKind::bar(None), max: (4, 2) }), &mut BTreeSet::new());
+        let image_msgs = |ctx: &mut Ctx<Picture>| -> Vec<String> {
+            std::mem::take(&mut ctx.recorded).into_iter().filter(|m| matches!(m, WidgetMsg::LoadImage { .. } | WidgetMsg::DropImage(_))).map(|m| format!("{m:?}")).collect()
+        };
+        runtime.render(&mut ctx, SurfaceId(1));
+        image_msgs(&mut ctx);
+        // on screen: kept, even without a redraw
+        std::thread::sleep(Duration::from_millis(60));
+        runtime.release_images(&mut ctx);
+        assert!(image_msgs(&mut ctx).is_empty());
+        // no longer drawn: released once, the widget none the wiser
+        runtime.widget.show = false;
+        runtime.render(&mut ctx, SurfaceId(1));
+        std::thread::sleep(Duration::from_millis(60));
+        runtime.release_images(&mut ctx);
+        runtime.release_images(&mut ctx);
+        assert_eq!(image_msgs(&mut ctx), [format!("{:?}", WidgetMsg::DropImage(id))]);
+        assert_eq!(ctx.image_ready(id), Some(true));
+        // drawn again: loaded again under the same id
+        runtime.widget.show = true;
+        runtime.render(&mut ctx, SurfaceId(1));
+        let msgs = image_msgs(&mut ctx);
+        assert!(msgs.len() == 1 && msgs[0].starts_with("LoadImage") && msgs[0].contains(&format!("{id:?}")), "{msgs:?}");
+    }
 }

@@ -35,7 +35,6 @@ pub mod power;
 pub mod sysmon;
 pub mod volume;
 pub mod vpn;
-pub mod window;
 pub mod windows;
 pub mod workspaces;
 
@@ -94,7 +93,6 @@ pub const WIDGETS: &[Entry] = &[
     Entry { meta: volume::META, start: runtime::start::<volume::Volume> },
     Entry { meta: vpn::META, start: runtime::start::<vpn::Vpn> },
     Entry { meta: crate::launcher::providers::web::META, start: runtime::start::<crate::launcher::providers::web::Web> },
-    Entry { meta: window::META, start: runtime::start::<window::Window> },
     Entry { meta: windows::META, start: runtime::start::<windows::Windows> },
     Entry { meta: workspaces::META, start: runtime::start::<workspaces::Workspaces> },
 ];

@@ -119,7 +119,7 @@ fn read_info(show: &[String]) -> Info {
     let wants = |k: &str| show.iter().any(|s| s == k);
     let mut info = Info::default();
     if wants("battery")
-        && let Ok(conn) = zbus::blocking::Connection::system()
+        && let Ok(conn) = crate::core::dbus::system()
         && let Ok(display) = zbus::blocking::Proxy::new(&conn, "org.freedesktop.UPower", "/org/freedesktop/UPower/devices/DisplayDevice", "org.freedesktop.UPower.Device")
         && display.get_property::<bool>("IsPresent").unwrap_or(false)
     {
@@ -128,7 +128,7 @@ fn read_info(show: &[String]) -> Info {
         let state = display.get_property::<u32>("State").unwrap_or(0);
         info.battery = Some((percent, matches!(state, 1 | 4)));
     }
-    if let Ok(conn) = zbus::blocking::Connection::session() {
+    if let Ok(conn) = crate::core::dbus::session() {
         if wants("media") {
             info.media = crate::services::mpris::read_all(&conn).iter().any(|p| p.status == "Playing");
         }

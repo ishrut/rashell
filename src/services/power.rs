@@ -16,7 +16,7 @@ const PROFILES_PATH: &str = "/net/hadess/PowerProfiles";
 
 pub fn run(shared: Shared, kick: Kick) {
     loop {
-        let power = Connection::system().ok().map(|c| read(&c)).unwrap_or_default();
+        let power = crate::core::dbus::system().ok().map(|c| read(&c)).unwrap_or_default();
         shared.lock().power = power;
         // UPower and power-profiles-daemon signals wake it on changes
         kick.wait(Duration::from_secs(60));
@@ -100,7 +100,7 @@ fn read(conn: &Connection) -> Power {
 }
 
 pub fn set_profile(profile: &str) -> Result<(), String> {
-    let conn = Connection::system().map_err(|e| e.to_string())?;
+    let conn = crate::core::dbus::system().map_err(|e| e.to_string())?;
     let proxy = Proxy::new(&conn, PROFILES, PROFILES_PATH, "org.freedesktop.DBus.Properties").map_err(|e| e.to_string())?;
     proxy.call_method("Set", &(PROFILES, "ActiveProfile", Value::from(profile))).map(drop).map_err(|e| e.to_string())
 }

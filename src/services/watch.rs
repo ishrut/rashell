@@ -7,7 +7,7 @@
 
 use std::time::Duration;
 
-use zbus::blocking::{Connection, MessageIterator};
+use zbus::blocking::MessageIterator;
 use zbus::{MatchRule, message::Type};
 
 use super::Kick;
@@ -26,7 +26,7 @@ pub fn system_signals(name: &'static str, sender: &'static str, kick: Kick) {
 }
 
 fn follow(sender: &str, kick: &Kick) -> zbus::Result<()> {
-    let conn = Connection::system()?;
+    let conn = crate::core::dbus::system()?;
     let rule = MatchRule::builder().msg_type(Type::Signal).sender(sender)?.build();
     for message in MessageIterator::for_match_rule(rule, &conn, Some(64))? {
         if message.is_ok() {

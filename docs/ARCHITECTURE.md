@@ -101,7 +101,7 @@ command table is `Daemon::handle` plus `COMMANDS` in `src/core/daemon.rs`.
 | Path | Role |
 | --- | --- |
 | `main.rs` | CLI dispatch, IPC forwarding with local fallbacks |
-| `core/` | The plumbing: `daemon` (supervisor, per-output reconciliation, IPC commands), `bus` (`Bus`, `Watch<T>`, `Command`, `Lifetime`), `ipc`, `log`, `config` (`Config`, `[output.<name>]`, XDG helpers), `outputs` |
+| `core/` | The plumbing: `daemon` (supervisor, per-output reconciliation, IPC commands), `bus` (`Bus`, `Watch<T>`, `Command`, `Lifetime`), `ipc`, `log`, `config` (`Config`, `[output.<name>]`, XDG helpers), `outputs`, `dbus` (the one system and session connection everything shares) |
 | `bar.rs` | The bar of one output: widget slots laid out left/center/right, borders, auto-hide |
 | `popup/` | The window of a widget's popup surface |
 | `desktop.rs` | `[[desktop]]` panels: widget surfaces below the windows |

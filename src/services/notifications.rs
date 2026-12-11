@@ -37,7 +37,7 @@ pub struct Entry {
 }
 
 pub fn run(shared: Shared, kick: Kick) {
-    let Ok(conn) = Connection::session() else { return };
+    let Ok(conn) = crate::core::dbus::session() else { return };
     loop {
         let center = read(&conn).unwrap_or_default();
         shared.lock().notifications = center;
@@ -58,7 +58,7 @@ fn read(conn: &Connection) -> Option<Center> {
 }
 
 fn call<B: serde::Serialize + zbus::zvariant::DynamicType>(method: &str, body: &B) {
-    let result = Connection::session().and_then(|conn| {
+    let result = crate::core::dbus::session().and_then(|conn| {
         Proxy::new(&conn, BUS, PATH, CENTER)?.call_method(method, body)?;
         Ok(())
     });
@@ -83,7 +83,7 @@ pub fn dnd_until(hour: u32, minute: u32) {
 }
 
 fn call_returning(method: &str, body: &(impl serde::Serialize + zbus::zvariant::DynamicType)) -> Result<u32, String> {
-    let conn = Connection::session().map_err(|e| e.to_string())?;
+    let conn = crate::core::dbus::session().map_err(|e| e.to_string())?;
     let proxy = Proxy::new(&conn, BUS, PATH, CENTER).map_err(|e| e.to_string())?;
     proxy.call(method, body).map_err(|e| format!("the notification daemon is not running ({e})"))
 }
@@ -109,7 +109,7 @@ pub fn clear() {
 /// Whether do not disturb is on, `None` when the notification daemon of
 /// rashell is not running.
 pub fn dnd() -> Option<bool> {
-    let conn = Connection::session().ok()?;
+    let conn = crate::core::dbus::session().ok()?;
     Proxy::new(&conn, BUS, PATH, CENTER).ok()?.call("Dnd", &()).ok()
 }
 

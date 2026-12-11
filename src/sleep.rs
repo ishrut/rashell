@@ -21,7 +21,7 @@ fn wanted(bus: &Bus) -> bool {
 
 /// Locks before the machine sleeps and when logind asks.
 pub fn watch(bus: &Bus) {
-    let Ok(conn) = zbus::blocking::Connection::system() else { return };
+    let Ok(conn) = crate::core::dbus::system() else { return };
     // the lock-session signal of our session
     let session_conn = conn.clone();
     let session_bus = bus.clone();

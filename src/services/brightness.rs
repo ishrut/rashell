@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use crate::widgets::kit::api::hardware::{Brightness, Display};
-use zbus::blocking::{Connection, Proxy};
+use zbus::blocking::Proxy;
 
 use super::{Kick, Shared};
 
@@ -33,7 +33,7 @@ mod ddc {
     use std::time::{Duration, Instant};
 
     use crate::widgets::kit::api::hardware::Display;
-    use zbus::blocking::{Connection, Proxy};
+    use zbus::blocking::Proxy;
 
     use super::super::Kick;
 
@@ -71,7 +71,7 @@ mod ddc {
     }
 
     fn service() -> Option<Proxy<'static>> {
-        let conn = Connection::session().ok()?;
+        let conn = crate::core::dbus::session().ok()?;
         let proxy = Proxy::new(&conn, SERVICE, OBJECT, INTERFACE).ok()?;
         proxy.introspect().ok().map(|_| proxy)
     }
@@ -174,7 +174,7 @@ pub fn set(id: &str, percent: u8) -> Result<(), String> {
     if let Some(name) = id.strip_prefix("backlight:") {
         let max = read_number(&Path::new(BACKLIGHT).join(name).join("max_brightness")).ok_or("no such backlight")?;
         let value = (max * u64::from(percent) / 100).max(1) as u32;
-        let conn = Connection::system().map_err(|e| e.to_string())?;
+        let conn = crate::core::dbus::system().map_err(|e| e.to_string())?;
         let session = Proxy::new(&conn, "org.freedesktop.login1", "/org/freedesktop/login1/session/auto", "org.freedesktop.login1.Session")
             .map_err(|e| e.to_string())?;
         return session.call_method("SetBrightness", &("backlight", name, value)).map(drop).map_err(|e| e.to_string());

@@ -453,7 +453,12 @@ fn subject(conn: &zbus::blocking::Connection) -> Option<(&'static str, HashMap<&
 /// Serves as the session's agent whenever no other one does.
 pub fn run(bus: &Bus) {
     let agent = Agent { bus: bus.clone(), cancels: Arc::default() };
-    let conn = match zbus::blocking::connection::Builder::system().and_then(|b| b.serve_at(AGENT_PATH, agent)).and_then(|b| b.build()) {
+    // on the shared system connection
+    let serve = |conn: zbus::blocking::Connection| {
+        let served = conn.object_server().at(AGENT_PATH, agent);
+        served.map(|_| conn)
+    };
+    let conn = match crate::core::dbus::system().and_then(serve) {
         Ok(conn) => conn,
         Err(e) => {
             crate::core::log::debug!("no polkit agent: {e}");
@@ -502,6 +507,8 @@ pub fn run(bus: &Bus) {
     if registered && let Ok(authority) = zbus::blocking::Proxy::new(&conn, AUTHORITY, AUTHORITY_PATH, "org.freedesktop.PolicyKit1.Authority") {
         let _ = authority.call_method("UnregisterAuthenticationAgent", &(&subject, AGENT_PATH));
     }
+    // the connection outlives the agent
+    let _ = conn.object_server().remove::<Agent, _>(AGENT_PATH);
 }
 
 #[cfg(test)]

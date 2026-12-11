@@ -216,6 +216,12 @@ impl SurfaceHandle {
 
     /// Calls `f` with the widget's latest frame of this surface.
     pub fn frame<R>(&self, f: impl FnOnce(&Buffer) -> R) -> R {
+        // an image a new window needed after its pixels were released:
+        // made again from the widget's copy
+        let lost = self.surface.protocols.lock().unwrap_or_else(|e| e.into_inner()).values().any(|(p, _)| p.is_lost());
+        if lost {
+            resolve_images(&self.widget, &self.surface);
+        }
         f(&self.surface.frame.lock().unwrap_or_else(|e| e.into_inner()))
     }
 
@@ -853,7 +859,7 @@ fn resolve_images(widget: &Widget, surface: &Surface) {
     let images = widget.lock().images.clone();
     let cell = *surface.cell_size.lock().unwrap_or_else(|e| e.into_inner());
     let mut protocols = surface.protocols.lock().unwrap_or_else(|e| e.into_inner());
-    protocols.retain(|(id, w, h), _| sizes.get(id) == Some(&(*w, *h)));
+    protocols.retain(|(id, w, h), (protocol, _)| sizes.get(id) == Some(&(*w, *h)) && !protocol.is_lost());
     let mut colors: HashMap<u32, ratatui::style::Color> = HashMap::new();
     for (&id, &(w, h)) in &sizes {
         if let Some((_, color)) = protocols.get(&(id, w, h)) {
@@ -863,7 +869,9 @@ fn resolve_images(widget: &Widget, surface: &Surface) {
         let Some(image) = images.get(&id) else { continue };
         use raclettui::widgets::image::{FontSize, Image, Picker, Resize};
         use ratatui::widgets::Widget as _;
-        let picker = Picker::from_fontsize(FontSize::from(cell));
+        let mut picker = Picker::from_fontsize(FontSize::from(cell));
+        // the window keeps the tiles; the widget's copy makes it again
+        picker.set_release_after_upload(true);
         let Ok(protocol) = picker.new_protocol((**image).clone(), ratatui::layout::Size::new(w, h), Resize::Scale(None)) else { continue };
         // the shell's placeholder color, read from a rendering of it
         let mut probe = cells::empty(w, h);

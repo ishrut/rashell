@@ -43,16 +43,23 @@ fn cover(image: &DynamicImage, area: Rect, cell: (u32, u32)) -> DynamicImage {
 }
 
 pub struct ImageScene {
-    image: DynamicImage,
+    /// The picture's file, read again if the area ever changes.
+    path: Option<PathBuf>,
+    /// The picture as decoded, only until it is scaled: then the scaled
+    /// copy is all that's kept.
+    image: Option<DynamicImage>,
     cell: (u32, u32),
     /// The picture scaled for an area and cell size.
     scaled: Option<(Rect, (u32, u32), Protocol)>,
 }
 
+fn decode(path: &Path) -> Result<DynamicImage, String> {
+    crate::images::load(&crate::widgets::kit::image::ImageSource::File(path.to_string_lossy().into_owned()), "hicolor")
+}
+
 impl ImageScene {
     pub fn load(path: &Path) -> Result<Self, String> {
-        let image = crate::images::load(&crate::widgets::kit::image::ImageSource::File(path.to_string_lossy().into_owned()), "hicolor")?;
-        Ok(Self { image, cell: (8, 16), scaled: None })
+        Ok(Self { image: Some(decode(path)?), path: Some(path.to_path_buf()), cell: (8, 16), scaled: None })
     }
 }
 
@@ -66,10 +73,24 @@ impl Scene for ImageScene {
             return;
         }
         self.cell = cx.cell;
-        let fresh = self.scaled.as_ref().is_none_or(|(a, c, _)| *a != area || *c != self.cell);
+        // lost: a new window needed the pixels after they were released
+        let fresh = self.scaled.as_ref().is_none_or(|(a, c, p)| *a != area || *c != self.cell || p.is_lost());
         if fresh {
-            let picture = cover(&self.image, area, self.cell);
-            let picker = Picker::from_fontsize(FontSize::from(self.cell));
+            let image = match (self.image.take(), &self.path) {
+                (Some(image), _) => image,
+                (None, Some(path)) => match decode(path) {
+                    Ok(image) => image,
+                    Err(e) => {
+                        crate::core::log::warn!("the wallpaper picture: {e}");
+                        return;
+                    }
+                },
+                (None, None) => return,
+            };
+            let picture = cover(&image, area, self.cell);
+            drop(image);
+            let mut picker = Picker::from_fontsize(FontSize::from(self.cell));
+            picker.set_release_after_upload(true);
             match picker.new_protocol(picture, Size::new(area.width, area.height), Resize::Scale(None)) {
                 Ok(protocol) => self.scaled = Some((area, self.cell, protocol)),
                 Err(e) => {
@@ -102,12 +123,17 @@ mod tests {
 
     #[test]
     fn draws_at_any_size() {
-        let mut scene = ImageScene { image: DynamicImage::new_rgba8(64, 32), cell: (8, 16), scaled: None };
+        let path = std::env::temp_dir().join(format!("rashell-wall-{}.png", std::process::id()));
+        DynamicImage::new_rgba8(64, 32).save(&path).unwrap();
+        let mut scene = ImageScene::load(&path).unwrap();
+        let (theme, signals, params) = (crate::core::config::Theme::default(), crate::wallpaper::Signals::default(), toml::Table::new());
         for (w, h) in [(0, 0), (1, 1), (3, 2), (80, 24)] {
             let area = Rect::new(0, 0, w, h);
             let mut buf = Buffer::empty(area);
-            let (theme, signals, params) = (crate::core::config::Theme::default(), crate::wallpaper::Signals::default(), toml::Table::new());
             scene.draw(&mut buf, area, &Ctx::simple(0.0, &theme, &signals, &params));
+            // once scaled, only the scaled copy is kept
+            assert!(area.is_empty() || (scene.image.is_none() && scene.scaled.is_some()));
         }
+        let _ = std::fs::remove_file(&path);
     }
 }

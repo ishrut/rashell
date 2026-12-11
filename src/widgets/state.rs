@@ -449,7 +449,7 @@ fn session_action(session: Session) -> Result<(), String> {
 
 /// Shows a notification through the session's notification daemon.
 fn toast(summary: &str, body: &str) {
-    let result = zbus::blocking::Connection::session().and_then(|conn| {
+    let result = crate::core::dbus::session().and_then(|conn| {
         let proxy = zbus::blocking::Proxy::new(&conn, notifications::BUS, notifications::PATH, notifications::BUS)?;
         let hints: std::collections::HashMap<&str, zbus::zvariant::Value> = std::collections::HashMap::new();
         proxy.call_method("Notify", &("rashell", 0u32, "", summary, body, Vec::<&str>::new(), hints, -1i32))?;

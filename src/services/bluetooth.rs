@@ -39,7 +39,7 @@ pub fn run(shared: Shared, kick: Kick) {
     let mut conn: Option<Connection> = None;
     loop {
         if conn.is_none() {
-            conn = Connection::system().ok();
+            conn = crate::core::dbus::system().ok();
             discovering = false;
         }
         let read = conn.as_ref().and_then(read);
@@ -117,7 +117,7 @@ fn read(conn: &Connection) -> Option<Bluetooth> {
 }
 
 pub fn set_powered(adapter: &str, powered: bool) {
-    let result = Connection::system().and_then(|conn| {
+    let result = crate::core::dbus::system().and_then(|conn| {
         let proxy = Proxy::new(&conn, "org.bluez", adapter, "org.freedesktop.DBus.Properties")?;
         proxy.call_method("Set", &("org.bluez.Adapter1", "Powered", Value::from(powered)))?;
         Ok(())
@@ -140,7 +140,7 @@ fn set_discovering(conn: &Connection, adapter: &str, discovering: bool) -> bool 
 
 /// Calls a method of a device, returning the error.
 fn device_call(path: &str, method: &str) -> Result<(), String> {
-    let conn = Connection::system().map_err(|e| e.to_string())?;
+    let conn = crate::core::dbus::system().map_err(|e| e.to_string())?;
     let proxy = Proxy::new(&conn, "org.bluez", path, "org.bluez.Device1").map_err(|e| e.to_string())?;
     proxy.call_method(method, &()).map(drop).map_err(|e| format!("bluetooth {method}: {e}"))
 }
@@ -161,14 +161,14 @@ pub fn pair(path: &str) -> Result<(), String> {
 }
 
 pub fn set_trusted(path: &str, trusted: bool) -> Result<(), String> {
-    let conn = Connection::system().map_err(|e| e.to_string())?;
+    let conn = crate::core::dbus::system().map_err(|e| e.to_string())?;
     let proxy = Proxy::new(&conn, "org.bluez", path, "org.freedesktop.DBus.Properties").map_err(|e| e.to_string())?;
     proxy.call_method("Set", &("org.bluez.Device1", "Trusted", Value::from(trusted))).map(drop).map_err(|e| e.to_string())
 }
 
 /// Forgets a device.
 pub fn remove(adapter: &str, path: &str) -> Result<(), String> {
-    let conn = Connection::system().map_err(|e| e.to_string())?;
+    let conn = crate::core::dbus::system().map_err(|e| e.to_string())?;
     let proxy = Proxy::new(&conn, "org.bluez", adapter, "org.bluez.Adapter1").map_err(|e| e.to_string())?;
     let device = zbus::zvariant::ObjectPath::try_from(path).map_err(|e| e.to_string())?;
     proxy.call_method("RemoveDevice", &(device,)).map(drop).map_err(|e| e.to_string())

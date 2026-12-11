@@ -60,7 +60,7 @@ impl Players {
 }
 
 pub fn run(shared: Shared, kick: Kick) {
-    let Ok(conn) = Connection::session() else {
+    let Ok(conn) = crate::core::dbus::session() else {
         crate::core::log::warn!("no session bus, the player widget is disabled");
         return;
     };
@@ -126,7 +126,7 @@ fn player(conn: &Connection, bus: &str) -> Option<Player> {
 
 /// Calls `PlayPause`, `Next`, `Previous` or `Stop` on a player.
 pub fn control(bus: &str, method: &str) {
-    let result = Connection::session().and_then(|conn| {
+    let result = crate::core::dbus::session().and_then(|conn| {
         Proxy::new(&conn, bus, PATH, PLAYER)?.call_method(method, &())?;
         Ok(())
     });
@@ -137,7 +137,7 @@ pub fn control(bus: &str, method: &str) {
 
 /// Seeks by `millis` milliseconds.
 pub fn seek_millis(bus: &str, millis: i64) {
-    let result = Connection::session().and_then(|conn| {
+    let result = crate::core::dbus::session().and_then(|conn| {
         Proxy::new(&conn, bus, PATH, PLAYER)?.call_method("Seek", &(millis * 1000,))?;
         Ok(())
     });

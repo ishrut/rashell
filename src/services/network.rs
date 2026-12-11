@@ -94,7 +94,7 @@ pub fn run(shared: Shared, kick: Kick) {
     let mut last_scan: Option<Instant> = None;
     loop {
         if conn.is_none() {
-            conn = Connection::system().ok();
+            conn = crate::core::dbus::system().ok();
         }
         let popup_open = shared.wanted(super::Want::NetworkScan);
         let mut network = match &conn {
@@ -208,7 +208,7 @@ fn active_connections(conn: &Connection) -> zbus::Result<Vec<(String, OwnedObjec
 
 /// Brings a saved connection up or down, by name.
 pub fn set_connection(name: &str, up: bool) -> Result<(), String> {
-    let conn = Connection::system().map_err(|e| e.to_string())?;
+    let conn = crate::core::dbus::system().map_err(|e| e.to_string())?;
     let nm = proxy(&conn, NM_PATH, NM).map_err(|e| e.to_string())?;
     if up {
         let (_, _, path) = saved_connections(&conn).map_err(|e| e.to_string())?.into_iter().find(|(n, ..)| n == name).ok_or_else(|| format!("no connection named {name}"))?;
@@ -223,7 +223,7 @@ pub fn set_connection(name: &str, up: bool) -> Result<(), String> {
 
 /// Starts a wifi hotspot on the first wifi device, or stops it with `None`.
 pub fn hotspot(config: Option<(&str, &str)>) -> Result<(), String> {
-    let conn = Connection::system().map_err(|e| e.to_string())?;
+    let conn = crate::core::dbus::system().map_err(|e| e.to_string())?;
     let nm = proxy(&conn, NM_PATH, NM).map_err(|e| e.to_string())?;
     // a hotspot is recreated with the new settings each time
     for (name, _, path) in saved_connections(&conn).map_err(|e| e.to_string())? {
@@ -257,7 +257,7 @@ pub fn hotspot(config: Option<(&str, &str)>) -> Result<(), String> {
 
 /// Connects to an 802.1X (enterprise) wifi network.
 pub fn connect_enterprise(ssid: &str, method: &str, identity: &str, password: &str, phase2: Option<&str>) -> Result<(), String> {
-    let conn = Connection::system().map_err(|e| e.to_string())?;
+    let conn = crate::core::dbus::system().map_err(|e| e.to_string())?;
     let nm = proxy(&conn, NM_PATH, NM).map_err(|e| e.to_string())?;
     let network = read(&conn).map_err(|e| e.to_string())?;
     let device = network.devices.iter().find(|d| d.kind == "wifi").ok_or("no wifi device")?;
@@ -350,14 +350,14 @@ fn report(what: &str, result: zbus::Result<()>) {
 pub fn set_wifi(enabled: bool) {
     report(
         "wifi radio",
-        Connection::system().and_then(|conn| proxy(&conn, NM_PATH, NM)?.set_property("WirelessEnabled", enabled).map_err(Into::into)),
+        crate::core::dbus::system().and_then(|conn| proxy(&conn, NM_PATH, NM)?.set_property("WirelessEnabled", enabled).map_err(Into::into)),
     );
 }
 
 pub fn disconnect(interface: &str) {
     report(
         "disconnect",
-        Connection::system().and_then(|conn| {
+        crate::core::dbus::system().and_then(|conn| {
             let network = read(&conn)?;
             let device = network.devices.iter().find(|d| d.name == interface).ok_or_else(|| zbus::Error::Failure(format!("no device {interface}")))?;
             proxy(&conn, device.path.as_str(), DEVICE)?.call_method("Disconnect", &())?;
@@ -376,7 +376,7 @@ pub fn connect(ap: &AccessPoint, password: Option<&str>) -> String {
 }
 
 fn try_connect(ap: &AccessPoint, password: Option<&str>) -> zbus::Result<String> {
-    let conn = Connection::system()?;
+    let conn = crate::core::dbus::system()?;
     let nm = proxy(&conn, NM_PATH, NM)?;
     let saved = saved_wifi(&conn)?.into_iter().find(|(ssid, _)| *ssid == ap.ssid).map(|(_, path)| path);
     let active: OwnedObjectPath = match (saved, password) {
@@ -432,7 +432,7 @@ mod tests {
     #[test]
     #[ignore = "needs NetworkManager on the system bus"]
     fn reads_networkmanager() {
-        let conn = Connection::system().unwrap();
+        let conn = crate::core::dbus::system().unwrap();
         let network = read(&conn).unwrap();
         assert!(network.available);
         for d in &network.devices {
